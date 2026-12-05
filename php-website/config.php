@@ -5,6 +5,28 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+foreach ([__DIR__ . '/.env', dirname(__DIR__) . '/.env'] as $__envFile) {
+    if (is_file($__envFile) && is_readable($__envFile)) {
+        foreach ((array)file($__envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $__line) {
+            $__trimmed = trim((string)$__line);
+            if ($__trimmed === '' || str_starts_with($__trimmed, '#') || !str_contains($__trimmed, '=')) {
+                continue;
+            }
+            [$__k, $__v] = explode('=', $__trimmed, 2);
+            $__k = trim($__k);
+            $__v = trim($__v);
+            if (strlen($__v) >= 2 && (($__v[0] === '"' && $__v[-1] === '"') || ($__v[0] === "'" && $__v[-1] === "'"))) {
+                $__v = substr($__v, 1, -1);
+            }
+            if ($__k !== '' && getenv($__k) === false) {
+                putenv("{$__k}={$__v}");
+                $_ENV[$__k] = $__v;
+            }
+        }
+        break;
+    }
+}
+
 $DB_HOST = getenv('DB_HOST') ?: '127.0.0.1';
 $DB_NAME = getenv('DB_NAME') ?: 'advitya_sanatani';
 $DB_USER = getenv('DB_USER') ?: 'root';

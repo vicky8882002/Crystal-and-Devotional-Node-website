@@ -221,11 +221,16 @@ th, td {
 }
 .showcase-wing { flex: 1; max-width: 150px; height: 26px; display: flex; align-items: center; }
 .countdown-chip {
-  display: inline-flex; align-items: center; gap: 8px; background: #FFF8EC;
-  border: 1px solid #DFC48C; color: var(--accent-crimson); border-radius: 6px;
-  padding: 6px 10px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
-  margin-bottom: 10px;
+  display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 6px 10px; background: #FFF8EC; border: 1px solid #DFC48C;
+  color: var(--accent-crimson); border-radius: 6px; padding: 7px 10px;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  line-height: 1.35; max-width: 100%; margin-bottom: 10px; word-break: break-word;
 }
+.card .countdown-chip, .sanctum-cat-card .countdown-chip {
+  width: 100%; justify-content: space-between; text-align: left;
+}
+.countdown-chip .countdown-digits { white-space: nowrap; color: var(--ink-charcoal); }
 .sanctum-cat-card {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   padding: 14px; background: linear-gradient(180deg, #FFFFFF, #FAF5EC);
