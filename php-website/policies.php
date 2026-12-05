@@ -7,7 +7,7 @@ $cartCount = array_sum($_SESSION['cart'] ?? []);
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Policies &amp; Terms — Advitya Sanatani Store</title>
+  <title>Policies &amp; Terms — Petals Crystal Store</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
