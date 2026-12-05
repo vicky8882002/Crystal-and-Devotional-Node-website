@@ -1,0 +1,1036 @@
+import {
+  KeyRound,
+  LogOut,
+  MailCheck,
+  Package,
+  QrCode,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  User,
+} from 'lucide-react';
+import {useCallback, useEffect, useState, type FormEvent} from 'react';
+import {
+  formatCurrency,
+  type CurrencyCode,
+  type CustomerProfile,
+  type Order,
+} from '../lib/storeTypes.ts';
+
+interface CustomerAccountPageProps {
+  token: string;
+  user: CustomerProfile | null;
+  currency: CurrencyCode;
+  rates: Record<CurrencyCode, number>;
+  onAuthSuccess: (token: string, user: CustomerProfile) => void;
+  onLogout: () => void;
+}
+
+type AuthView =
+  | 'login'
+  | 'register'
+  | 'forgot'
+  | 'reset'
+  | 'totp_challenge'
+  | 'recovery_email'
+  | 'recovery_otp'
+  | 'recovery_new_totp';
+
+interface OAuthProviderFlags {
+  googleEnabled: boolean;
+  googleConfigured: boolean;
+  microsoftEnabled: boolean;
+  microsoftConfigured: boolean;
+  authenticatorEnabled: boolean;
+}
+
+interface TotpSetupPayload {
+  secret: string;
+  otpauthUrl: string;
+  qrDataUrl: string;
+}
+
+export function CustomerAccountPage({
+  token,
+  user,
+  currency,
+  rates,
+  onAuthSuccess,
+  onLogout,
+}: CustomerAccountPageProps) {
+  const [view, setView] = useState<AuthView>('login');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [recoveryToken, setRecoveryToken] = useState('');
+  const [recoverySetup, setRecoverySetup] = useState<TotpSetupPayload | null>(null);
+  const [newTotpVerifyCode, setNewTotpVerifyCode] = useState('');
+
+  const [providers, setProviders] = useState<OAuthProviderFlags | null>(null);
+  const [oauthBusy, setOauthBusy] = useState<'google' | 'microsoft' | ''>('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  // Dashboard 2FA setup state
+  const [dashTotpSetup, setDashTotpSetup] = useState<TotpSetupPayload | null>(null);
+  const [dashTotpCode, setDashTotpCode] = useState('');
+  const [dashSecBusy, setDashSecBusy] = useState(false);
+  const [dashSecMsg, setDashSecMsg] = useState('');
+  const [dashSecErr, setDashSecErr] = useState('');
+
+  const loadProviders = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/oauth/providers');
+      if (res.ok) {
+        const data = (await res.json()) as OAuthProviderFlags;
+        setProviders(data);
+      }
+    } catch {
+      // Ignore network hiccup
+    }
+  }, []);
+
+  const loadOrders = useCallback(async () => {
+    if (!token) return;
+    const res = await fetch('/api/auth/me', {
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {user?: CustomerProfile; orders?: Order[]};
+      setOrders(data.orders || []);
+      if (data.user) {
+        onAuthSuccess(token, data.user);
+      }
+    } else if (res.status === 403 || res.status === 401) {
+      onLogout();
+    }
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    void loadProviders();
+  }, [loadProviders]);
+
+  useEffect(() => {
+    void loadOrders();
+  }, [loadOrders]);
+
+  // Listen for Google / Microsoft OAuth popup callback messages
+  useEffect(() => {
+    function handleOAuthMessage(event: MessageEvent) {
+      const origin = event.origin || '';
+      const allowedOrigin =
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.includes('localhost');
+      if (!allowedOrigin || !event.data || typeof event.data !== 'object') return;
+
+      const data = event.data as {
+        type?: string;
+        role?: string;
+        provider?: string;
+        token?: string;
+        user?: CustomerProfile;
+        requiresTotp?: boolean;
+        challengeToken?: string;
+        email?: string;
+        error?: string;
+      };
+
+      if (data.type === 'OAUTH_AUTH_ERROR' && (!data.role || data.role === 'customer')) {
+        setOauthBusy('');
+        setErrorMsg(data.error || 'OAuth sign-in failed.');
+        return;
+      }
+
+      if (data.type === 'OAUTH_AUTH_SUCCESS' && data.role === 'customer') {
+        setOauthBusy('');
+        setErrorMsg('');
+        if (data.requiresTotp && data.challengeToken) {
+          setChallengeToken(data.challengeToken);
+          if (data.email) setEmail(data.email);
+          setTotpCode('');
+          setInfoMsg('Enter the 6-digit code from your Authenticator App to finish signing in.');
+          setView('totp_challenge');
+          return;
+        }
+        if (data.token && data.user) {
+          onAuthSuccess(data.token, data.user);
+        }
+      }
+    }
+
+    window.addEventListener('message', handleOAuthMessage);
+    return () => window.removeEventListener('message', handleOAuthMessage);
+  }, [onAuthSuccess]);
+
+  async function startOAuthPopup(provider: 'google' | 'microsoft') {
+    setErrorMsg('');
+    setInfoMsg('');
+    setOauthBusy(provider);
+    try {
+      const res = await fetch(`/api/auth/oauth/url?provider=${provider}&role=customer`);
+      const data = (await res.json()) as {url?: string; error?: string};
+      if (!res.ok || !data.url) {
+        setOauthBusy('');
+        setErrorMsg(
+          data.error ||
+            `${provider === 'google' ? 'Google' : 'Microsoft'} sign-in is unavailable right now.`,
+        );
+        return;
+      }
+      const popup = window.open(
+        data.url,
+        `advitya_${provider}_oauth`,
+        'width=520,height=650,scrollbars=yes,resizable=yes',
+      );
+      if (!popup) {
+        setOauthBusy('');
+        setErrorMsg('Popup was blocked by your browser. Please allow popups and try again.');
+        return;
+      }
+      const timer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(timer);
+          setOauthBusy((curr) => (curr === provider ? '' : curr));
+        }
+      }, 600);
+    } catch {
+      setOauthBusy('');
+      setErrorMsg('Could not initiate SSO sign-in.');
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    setLoading(true);
+    try {
+      if (view === 'login') {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email, password}),
+        });
+        const data = (await res.json()) as {
+          token?: string;
+          user?: CustomerProfile;
+          requiresTotp?: boolean;
+          challengeToken?: string;
+          email?: string;
+          message?: string;
+          error?: string;
+        };
+        if (res.ok && data.requiresTotp && data.challengeToken) {
+          setChallengeToken(data.challengeToken);
+          setTotpCode('');
+          setInfoMsg(data.message || 'Enter the 6-digit code from your Authenticator App.');
+          setView('totp_challenge');
+          return;
+        }
+        if (!res.ok || !data.token || !data.user) {
+          setErrorMsg(data.error || 'Login failed.');
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+      } else if (view === 'register') {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name, email, phone, password}),
+        });
+        const data = (await res.json()) as {
+          token?: string;
+          user?: CustomerProfile;
+          error?: string;
+        };
+        if (!res.ok || !data.token || !data.user) {
+          setErrorMsg(data.error || 'Could not create account.');
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+      } else if (view === 'forgot') {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email}),
+        });
+        const data = (await res.json()) as {message?: string; error?: string};
+        if (!res.ok) {
+          setErrorMsg(data.error || 'Could not send reset code.');
+          return;
+        }
+        setInfoMsg(
+          data.message || 'Check your email inbox for the 6-digit password reset code.',
+        );
+        setView('reset');
+      } else if (view === 'reset') {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email, otp, newPassword}),
+        });
+        const data = (await res.json()) as {message?: string; error?: string};
+        if (!res.ok) {
+          setErrorMsg(data.error || 'Invalid or expired reset code.');
+          return;
+        }
+        setInfoMsg(data.message || 'Password updated. Please sign in with your new password.');
+        setPassword('');
+        setOtp('');
+        setNewPassword('');
+        setView('login');
+      } else if (view === 'totp_challenge') {
+        const res = await fetch('/api/auth/totp/verify-login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({challengeToken, code: totpCode.trim()}),
+        });
+        const data = (await res.json()) as {
+          token?: string;
+          user?: CustomerProfile;
+          error?: string;
+        };
+        if (!res.ok || !data.token || !data.user) {
+          setErrorMsg(data.error || 'Invalid 6-digit Authenticator code.');
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+      } else if (view === 'recovery_email') {
+        const res = await fetch('/api/auth/totp/recovery/send-otp', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email: email.trim(), role: 'customer'}),
+        });
+        const data = (await res.json()) as {message?: string; error?: string};
+        if (!res.ok) {
+          setErrorMsg(data.error || 'Could not send recovery OTP.');
+          return;
+        }
+        setOtp('');
+        setInfoMsg(
+          data.message || 'Check your email inbox for the 6-digit Authenticator recovery OTP.',
+        );
+        setView('recovery_otp');
+      } else if (view === 'recovery_otp') {
+        const res = await fetch('/api/auth/totp/recovery/verify-otp', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email: email.trim(), role: 'customer', otp: otp.trim()}),
+        });
+        const data = (await res.json()) as {
+          recoveryToken?: string;
+          setup?: TotpSetupPayload;
+          error?: string;
+        };
+        if (!res.ok || !data.recoveryToken || !data.setup) {
+          setErrorMsg(data.error || 'Invalid or expired Email OTP.');
+          return;
+        }
+        setRecoveryToken(data.recoveryToken);
+        setRecoverySetup(data.setup);
+        setNewTotpVerifyCode('');
+        setInfoMsg(
+          'Email verified & old lost authenticator removed. Scan this QR code in your new Authenticator App and confirm with its 6-digit code.',
+        );
+        setView('recovery_new_totp');
+      } else if (view === 'recovery_new_totp') {
+        await completeRecovery(false);
+      }
+    } catch {
+      setErrorMsg('Network error. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function completeRecovery(skipNewSetup: boolean) {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/totp/recovery/complete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          recoveryToken,
+          code: newTotpVerifyCode.trim(),
+          skipNewSetup,
+        }),
+      });
+      const data = (await res.json()) as {
+        token?: string;
+        user?: CustomerProfile;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        setErrorMsg(data.error || 'Could not verify new Authenticator App code.');
+        return;
+      }
+      setRecoveryToken('');
+      setRecoverySetup(null);
+      setNewTotpVerifyCode('');
+      setChallengeToken('');
+      onAuthSuccess(data.token, data.user);
+    } catch {
+      setErrorMsg('Network error while registering new authenticator.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function startDashboardTotpSetup() {
+    setDashSecErr('');
+    setDashSecMsg('');
+    setDashSecBusy(true);
+    try {
+      const res = await fetch('/api/auth/totp/setup', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as TotpSetupPayload & {error?: string};
+      if (!res.ok || !data.qrDataUrl) {
+        setDashSecErr(data.error || 'Could not start Authenticator setup.');
+        return;
+      }
+      setDashTotpSetup(data);
+      setDashTotpCode('');
+    } finally {
+      setDashSecBusy(false);
+    }
+  }
+
+  async function confirmDashboardTotpSetup(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    setDashSecErr('');
+    setDashSecMsg('');
+    setDashSecBusy(true);
+    try {
+      const res = await fetch('/api/auth/totp/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({code: dashTotpCode.trim()}),
+      });
+      const data = (await res.json()) as {totpEnabled?: boolean; error?: string};
+      if (!res.ok || !data.totpEnabled) {
+        setDashSecErr(data.error || 'Code did not match.');
+        return;
+      }
+      setDashTotpSetup(null);
+      setDashTotpCode('');
+      setDashSecMsg('Authenticator App 2FA is now active on your account.');
+      onAuthSuccess(token, {...user, totpEnabled: true});
+    } finally {
+      setDashSecBusy(false);
+    }
+  }
+
+  async function disableDashboardTotp() {
+    if (!user) return;
+    setDashSecErr('');
+    setDashSecMsg('');
+    setDashSecBusy(true);
+    try {
+      const res = await fetch('/api/auth/totp/disable', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (res.ok) {
+        setDashTotpSetup(null);
+        setDashSecMsg('Authenticator App 2FA has been disabled on your account.');
+        onAuthSuccess(token, {...user, totpEnabled: false});
+      } else {
+        const data = (await res.json().catch(() => ({}))) as {error?: string};
+        setDashSecErr(data.error || 'Could not disable Authenticator.');
+      }
+    } finally {
+      setDashSecBusy(false);
+    }
+  }
+
+  if (token && user) {
+    const providerLabel =
+      user.authProvider === 'google'
+        ? 'Google SSO'
+        : user.authProvider === 'microsoft'
+          ? 'Microsoft SSO'
+          : 'Email ID & Password';
+
+    return (
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
+              <User className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">{user.name}</h1>
+              <p className="text-xs text-[#6B5E52]">
+                {user.email} {user.phone ? `· ${user.phone}` : ''} · Signed in via {providerLabel}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#1F1A16] border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+
+        {/* Authenticator App (2FA) Security Card */}
+        <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Authenticator App Security (2FA)
+                </h2>
+                <p className="text-xs text-[#6B5E52]">
+                  {user.totpEnabled
+                    ? 'Active — 6-digit Authenticator App code required at sign-in.'
+                    : 'Optional extra protection with Google Authenticator, Microsoft Authenticator, or Authy.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {user.totpEnabled ? (
+                <button
+                  type="button"
+                  disabled={dashSecBusy}
+                  onClick={disableDashboardTotp}
+                  className="px-4 py-2 text-xs font-semibold text-[#7A241D] border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
+                >
+                  Disable Authenticator
+                </button>
+              ) : (
+                providers?.authenticatorEnabled !== false &&
+                !dashTotpSetup && (
+                  <button
+                    type="button"
+                    disabled={dashSecBusy}
+                    onClick={startDashboardTotpSetup}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>{dashSecBusy ? 'Generating QR...' : 'Link Authenticator App'}</span>
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {dashSecMsg && (
+            <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 px-3 py-2 rounded font-medium">
+              {dashSecMsg}
+            </p>
+          )}
+          {dashSecErr && (
+            <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 px-3 py-2 rounded font-medium">
+              {dashSecErr}
+            </p>
+          )}
+
+          {dashTotpSetup && (
+            <div className="p-4 sm:p-5 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+              <div className="md:col-span-4 flex flex-col items-center">
+                <img
+                  src={dashTotpSetup.qrDataUrl}
+                  alt="Scan Authenticator QR Code"
+                  className="w-40 h-40 rounded-lg border border-[#E4D9C8] bg-white p-2"
+                />
+              </div>
+              <form onSubmit={confirmDashboardTotpSetup} className="md:col-span-8 space-y-3">
+                <p className="text-xs text-[#4A3F35] leading-relaxed">
+                  1. Scan this QR code in Google Authenticator, Microsoft Authenticator, or Authy.
+                  <br />
+                  2. Or enter manual key:{' '}
+                  <code className="px-1.5 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular font-semibold text-[#1F1A16]">
+                    {dashTotpSetup.secret}
+                  </code>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    required
+                    type="text"
+                    maxLength={6}
+                    value={dashTotpCode}
+                    onChange={(e) => setDashTotpCode(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    className="w-44 px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={dashSecBusy}
+                    className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                  >
+                    Verify &amp; Activate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDashTotpSetup(null)}
+                    className="px-3 py-2 text-xs text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E4D9C8] bg-[#FAF7F2] flex items-center gap-2">
+            <Package className="w-4 h-4 text-[#9A6F26]" />
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Your Orders ({orders.length})
+            </h2>
+          </div>
+
+          {orders.length === 0 ? (
+            <div className="p-8 text-sm text-[#6B5E52]">
+              No orders linked to {user.email} yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#F3ECE1]">
+              {orders.map((ord) => (
+                <div key={ord.id} className="p-6 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
+                      {ord.orderNumber}
+                    </p>
+                    <p className="text-xs text-[#6B5E52] mt-0.5">
+                      {ord.items.length} item(s) · {ord.paymentGatewayName} ·{' '}
+                      <span className="capitalize font-medium text-[#7A241D]">{ord.status}</span>
+                    </p>
+                    {ord.shipment && (
+                      <p className="text-xs text-[#2E6F40] mt-1 font-medium">
+                        {ord.shipment.courierName} · AWB: {ord.shipment.awbCode}
+                      </p>
+                    )}
+                  </div>
+                  <p className="font-bold text-base tabular-nums text-[#1F1A16]">
+                    {formatCurrency(ord.totalAmount, currency, rates)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const showSsoButtons =
+    (view === 'login' || view === 'register') &&
+    providers &&
+    (providers.googleEnabled || providers.microsoftEnabled);
+
+  return (
+    <main className="max-w-md mx-auto px-4 py-12">
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
+        <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-4">
+          {view === 'totp_challenge' ? (
+            <ShieldCheck className="w-5 h-5" />
+          ) : view.startsWith('recovery_') ? (
+            <MailCheck className="w-5 h-5" />
+          ) : (
+            <KeyRound className="w-5 h-5" />
+          )}
+        </div>
+
+        <h1 className="font-display text-3xl font-semibold text-[#1F1A16] mb-1">
+          {view === 'login' && 'Devotee Sign In'}
+          {view === 'register' && 'Create Your Account'}
+          {view === 'forgot' && 'Forgot Password'}
+          {view === 'reset' && 'Reset Password'}
+          {view === 'totp_challenge' && 'Authenticator Verification'}
+          {view === 'recovery_email' && 'Lost Mobile Recovery'}
+          {view === 'recovery_otp' && 'Verify Email OTP'}
+          {view === 'recovery_new_totp' && 'Register New Authenticator'}
+        </h1>
+        <p className="text-xs text-[#6B5E52] mb-5 leading-relaxed">
+          {view === 'login' &&
+            'Sign in with Email ID & Password, or continue with Google or Microsoft.'}
+          {view === 'register' && 'Register with your Email ID or social sign-in for faster checkout.'}
+          {view === 'forgot' && 'Enter your registered Email ID to receive a 6-digit reset code.'}
+          {view === 'reset' && 'Enter the 6-digit code sent to your email and choose a new password.'}
+          {view === 'totp_challenge' &&
+            'Open your Authenticator App and enter the current 6-digit code.'}
+          {view === 'recovery_email' &&
+            'Mobile lost or Authenticator app unavailable? Verify your Email ID via online OTP to clear the lost authenticator and set up a new phone.'}
+          {view === 'recovery_otp' &&
+            'Enter the 6-digit Email OTP dispatched to your registered Email ID.'}
+          {view === 'recovery_new_totp' &&
+            'Scan the QR code below with your new mobile Authenticator App and confirm with its 6-digit code.'}
+        </p>
+
+        {/* Google / Microsoft SSO Buttons */}
+        {showSsoButtons && (
+          <div className="space-y-2.5 mb-5">
+            {providers.googleEnabled && (
+              <button
+                type="button"
+                disabled={oauthBusy !== ''}
+                onClick={() => startOAuthPopup('google')}
+                className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.1 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
+                  />
+                </svg>
+                <span>
+                  {oauthBusy === 'google' ? 'Connecting Google...' : 'Continue with Google'}
+                </span>
+              </button>
+            )}
+
+            {providers.microsoftEnabled && (
+              <button
+                type="button"
+                disabled={oauthBusy !== ''}
+                onClick={() => startOAuthPopup('microsoft')}
+                className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2" y="2" width="9" height="9" fill="#F25022" />
+                  <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
+                  <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
+                  <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
+                </svg>
+                <span>
+                  {oauthBusy === 'microsoft'
+                    ? 'Connecting Microsoft...'
+                    : 'Continue with Microsoft'}
+                </span>
+              </button>
+            )}
+
+            <div className="relative py-2 flex items-center">
+              <div className="flex-grow border-t border-[#E4D9C8]" />
+              <span className="px-3 text-[11px] uppercase tracking-wider text-[#8C7B6B]">
+                or with Email
+              </span>
+              <div className="flex-grow border-t border-[#E4D9C8]" />
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {view === 'register' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  Full Name *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Aarav Sharma"
+                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="9876543210"
+                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+            </>
+          )}
+
+          {(view === 'login' ||
+            view === 'register' ||
+            view === 'forgot' ||
+            view === 'reset' ||
+            view === 'recovery_email' ||
+            view === 'recovery_otp') && (
+            <div>
+              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">Email ID *</label>
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="devotee@example.com"
+                className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+              />
+            </div>
+          )}
+
+          {(view === 'login' || view === 'register') && (
+            <div>
+              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                Password *
+              </label>
+              <input
+                required
+                type="password"
+                minLength={view === 'register' ? 6 : 1}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+              />
+            </div>
+          )}
+
+          {view === 'reset' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  6-Digit Reset Code *
+                </label>
+                <input
+                  required
+                  type="text"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  placeholder="123456"
+                  className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  New Password (6+ chars) *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Choose new password"
+                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+            </>
+          )}
+
+          {view === 'totp_challenge' && (
+            <div>
+              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                6-Digit Authenticator Code *
+              </label>
+              <input
+                required
+                autoFocus
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                placeholder="000000"
+                className="w-full px-3 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+              />
+            </div>
+          )}
+
+          {view === 'recovery_otp' && (
+            <div>
+              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                6-Digit Online Email OTP *
+              </label>
+              <input
+                required
+                autoFocus
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="123456"
+                className="w-full px-3 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+              />
+            </div>
+          )}
+
+          {view === 'recovery_new_totp' && recoverySetup && (
+            <div className="space-y-4">
+              <div className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg flex flex-col items-center text-center space-y-2.5">
+                <img
+                  src={recoverySetup.qrDataUrl}
+                  alt="New Authenticator QR Code"
+                  className="w-44 h-44 rounded-lg border border-[#E4D9C8] bg-white p-2"
+                />
+                <p className="text-[11px] text-[#6B5E52]">
+                  Manual setup key:{' '}
+                  <code className="px-1.5 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular font-semibold text-[#1F1A16]">
+                    {recoverySetup.secret}
+                  </code>
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  Enter 6-Digit Code from New Authenticator *
+                </label>
+                <input
+                  required
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={newTotpVerifyCode}
+                  onChange={(e) => setNewTotpVerifyCode(e.target.value)}
+                  placeholder="000000"
+                  className="w-full px-3 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+          )}
+
+          {infoMsg && (
+            <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 px-3 py-2 rounded font-medium">
+              {infoMsg}
+            </p>
+          )}
+          {errorMsg && (
+            <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 px-3 py-2 rounded font-medium">
+              {errorMsg}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
+          >
+            {loading
+              ? 'Please wait...'
+              : view === 'login'
+                ? 'Sign In'
+                : view === 'register'
+                  ? 'Create Account'
+                  : view === 'forgot'
+                    ? 'Send Reset Code'
+                    : view === 'reset'
+                      ? 'Update Password'
+                      : view === 'totp_challenge'
+                        ? 'Verify & Sign In'
+                        : view === 'recovery_email'
+                          ? 'Send Email Recovery OTP'
+                          : view === 'recovery_otp'
+                            ? 'Verify OTP & Generate New QR'
+                            : 'Activate New Authenticator & Sign In'}
+          </button>
+
+          {view === 'recovery_new_totp' && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void completeRecovery(true)}
+              className="w-full py-2 text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+            >
+              Sign in without linking a new Authenticator right now
+            </button>
+          )}
+        </form>
+
+        <div className="mt-5 pt-4 border-t border-[#F3ECE1] flex flex-wrap items-center justify-between gap-2 text-xs">
+          {view === 'login' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setView('register');
+                }}
+                className="text-[#7A241D] font-semibold hover:underline cursor-pointer"
+              >
+                Create an account
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setView('forgot');
+                }}
+                className="text-[#6B5E52] hover:text-[#1F1A16] hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setView('recovery_email');
+                }}
+                className="w-full text-left pt-1 text-[11px] text-[#6B5E52] hover:text-[#7A241D] flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 text-[#9A6F26]" />
+                <span>Lost mobile / Authenticator app unavailable? Verify via Email OTP</span>
+              </button>
+            </>
+          ) : view === 'totp_challenge' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setView('recovery_email');
+                }}
+                className="text-[#7A241D] font-semibold hover:underline cursor-pointer"
+              >
+                Lost mobile / Authenticator unavailable? Verify via Email OTP
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setInfoMsg('');
+                  setView('login');
+                }}
+                className="text-[#6B5E52] hover:text-[#1F1A16] hover:underline cursor-pointer"
+              >
+                Back
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setInfoMsg('');
+                setView('login');
+              }}
+              className="text-[#7A241D] font-semibold hover:underline cursor-pointer"
+            >
+              Back to Sign In
+            </button>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

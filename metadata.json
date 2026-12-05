@@ -1,0 +1,6 @@
+{
+  "name": "Advitya Sanatani Store",
+  "description": "Handcrafted spiritual brass idols, certified Nepali Rudraksha beads, and sacred temple artifacts with a WooCommerce-style admin panel and PHP export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

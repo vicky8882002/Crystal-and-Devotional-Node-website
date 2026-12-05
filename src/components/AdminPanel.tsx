@@ -1,0 +1,6459 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  Bell,
+  Check,
+  Code2,
+  Copy,
+  CreditCard,
+  Download,
+  Edit3,
+  ExternalLink,
+  FolderTree,
+  Globe,
+  ImagePlus,
+  LayoutDashboard,
+  LayoutTemplate,
+  ListTree,
+  Lock,
+  LogOut,
+  Mail,
+  MessageSquare,
+  Package,
+  Plus,
+  QrCode,
+  Send,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingCart,
+  Smartphone,
+  Trash2,
+  Truck,
+  UploadCloud,
+  UserCheck,
+  UserX,
+  Users,
+} from 'lucide-react';
+import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  formatINR,
+  getDiscountPercent,
+  slugify,
+  type AdminAuthStatus,
+  type BannerBlock,
+  type BannerMediaType,
+  type CategoryHighlight,
+  type ContactInquiry,
+  type CountdownPageKey,
+  type CurrencyCode,
+  type CustomerProfile,
+  type EmailDispatchLog,
+  type FestivalThemeKey,
+  type GoogleReviewItem,
+  type MenuIconKey,
+  type MenuLinkType,
+  type MenuSubItemConfig,
+  type Order,
+  type OrderStatus,
+  type PhpFileEntry,
+  type Product,
+  type ProductNotificationSubscriber,
+  type ProductStatus,
+  type ProductVariant,
+  type StoreSettings,
+} from '../lib/storeTypes.ts';
+import {BannerMedia} from './BannerMedia.tsx';
+import {ResilientImage} from './ResilientImage.tsx';
+import {MenuIconGraphic} from './SacredArt.tsx';
+
+interface AdminPanelProps {
+  onCatalogUpdated: () => void;
+  onViewProduct: (slug: string) => void;
+}
+
+type AdminTab =
+  | 'overview'
+  | 'products'
+  | 'editor'
+  | 'categories'
+  | 'menu'
+  | 'homepage'
+  | 'orders'
+  | 'payments'
+  | 'security'
+  | 'notifications'
+  | 'php';
+
+interface TotpSetupPayload {
+  secret: string;
+  otpauthUrl: string;
+  qrDataUrl: string;
+}
+
+interface SecurityOverviewResponse {
+  auth: StoreSettings['auth'];
+  adminEmail: string;
+  adminTotpEnabled: boolean;
+  callbacks: {google: string; microsoft: string};
+  oauthConfigured: {google: boolean; microsoft: boolean};
+  users: CustomerProfile[];
+}
+
+const PRESET_STUDIO_IMAGES = [
+  {
+    label: 'Nirakar Rudraksha',
+    url: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+  },
+  {
+    label: '5 Mukhi Rudraksha',
+    url: '/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg',
+  },
+  {
+    label: 'Brass Ganesha Idol',
+    url: '/src/assets/images/product_brass_ganesha_1796471961255.jpg',
+  },
+  {
+    label: 'Karungali Mala',
+    url: '/src/assets/images/product_karungali_mala_1796471962038.jpg',
+  },
+  {
+    label: 'Sphatik Shivling',
+    url: '/src/assets/images/product_sphatik_shivling_1796471963545.jpg',
+  },
+];
+
+const MENU_ICON_OPTIONS: Array<{value: MenuIconKey; label: string}> = [
+  {value: 'none', label: 'No Built-in Icon'},
+  {value: 'home', label: 'Home'},
+  {value: 'grid', label: 'Collections Grid'},
+  {value: 'lotus', label: 'Sacred Lotus'},
+  {value: 'flame', label: 'Temple Flame / Diya'},
+  {value: 'sparkles', label: 'Sparkles'},
+  {value: 'gem', label: 'Crystal / Gem'},
+  {value: 'bell', label: 'Temple Bell'},
+  {value: 'sun', label: 'Surya Sun'},
+  {value: 'truck', label: 'Shiprocket Truck'},
+  {value: 'info', label: 'About / Info'},
+  {value: 'phone', label: 'Contact Phone'},
+  {value: 'shield', label: 'Shield / Admin'},
+  {value: 'user', label: 'Devotee Account'},
+  {value: 'external', label: 'External Link'},
+];
+
+function toDatetimeLocalValue(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const EMPTY_FORM = {
+  id: '',
+  name: '',
+  slug: '',
+  sku: '',
+  category: 'Rudraksha',
+  regularPrice: '1999',
+  salePrice: '1151',
+  stock: '20',
+  origin: 'Himalayan Nepal',
+  weightOrSize: '18–20 mm',
+  badge: 'Lab Certified',
+  shortDescription: '',
+  description: '',
+  ritualNote: '',
+  imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+  prepaidBonusEligible: true,
+  featured: false,
+  countdownEnabled: false,
+  countdownLabel: 'Sacred Offer Ends In',
+  countdownEndsAt: '',
+  status: 'published' as ProductStatus,
+  variants: [
+    {id: 'var-1', label: 'Natural Bead (Silk Thread)', priceDelta: 0},
+    {id: 'var-2', label: 'Temple Prana-Pratishtha (+Puja)', priceDelta: 251},
+  ] as ProductVariant[],
+};
+
+export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
+  const [token, setToken] = useState<string>('');
+  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [authView, setAuthView] = useState<
+    | 'login'
+    | 'forgot'
+    | 'reset'
+    | 'totp_challenge'
+    | 'recovery_email'
+    | 'recovery_otp'
+    | 'recovery_new_totp'
+  >('login');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [adminChallengeToken, setAdminChallengeToken] = useState('');
+  const [adminTotpCode, setAdminTotpCode] = useState('');
+  const [adminRecoveryOtp, setAdminRecoveryOtp] = useState('');
+  const [adminRecoveryToken, setAdminRecoveryToken] = useState('');
+  const [adminRecoverySetup, setAdminRecoverySetup] = useState<TotpSetupPayload | null>(null);
+  const [adminRecoveryNewCode, setAdminRecoveryNewCode] = useState('');
+  const [adminOauthBusy, setAdminOauthBusy] = useState<'google' | 'microsoft' | ''>('');
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [envSecrets, setEnvSecrets] = useState<Record<string, boolean>>({});
+  const [securityInfo, setSecurityInfo] = useState<SecurityOverviewResponse | null>(null);
+  const [allowedAdminEmailsText, setAllowedAdminEmailsText] = useState('');
+  const [adminTotpSetup, setAdminTotpSetup] = useState<TotpSetupPayload | null>(null);
+  const [adminTotpConfirmCode, setAdminTotpConfirmCode] = useState('');
+  const [otpTestEmail, setOtpTestEmail] = useState('');
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [subscribers, setSubscribers] = useState<ProductNotificationSubscriber[]>([]);
+  const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [phpFiles, setPhpFiles] = useState<PhpFileEntry[]>([]);
+  const [selectedPhpFile, setSelectedPhpFile] = useState<string>('');
+  const [copiedFile, setCopiedFile] = useState<string>('');
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingTarget, setUploadingTarget] = useState<string>('');
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatSlug, setNewCatSlug] = useState('');
+  const [newCatSubtitle, setNewCatSubtitle] = useState('');
+  const [newCatImage, setNewCatImage] = useState(
+    '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+  );
+  const [newCatShowOnHome, setNewCatShowOnHome] = useState(true);
+  const [newMenuLabel, setNewMenuLabel] = useState('');
+  const [newMenuType, setNewMenuType] = useState<MenuLinkType>('category');
+  const [newMenuCatSlug, setNewMenuCatSlug] = useState('all');
+  const [newMenuExtUrl, setNewMenuExtUrl] = useState('https://');
+  const [newMenuNewTab, setNewMenuNewTab] = useState(true);
+  const [dispatchingOrderId, setDispatchingOrderId] = useState<string>('');
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [broadcastSubject, setBroadcastSubject] = useState(
+    'Fresh Himalayan Nirakar Rudraksha Batch Now Available',
+  );
+  const [broadcastMessage, setBroadcastMessage] = useState(
+    'Namaste,\n\nA fresh lab-certified Himalayan Rudraksha batch is now live on Advitya Sanatani Store. Prepaid orders include a complimentary 5 Mukhi Nepali Rudraksha.\n\nWarm regards,\nAdvitya Sanatani Store',
+  );
+  const [broadcastProductId, setBroadcastProductId] = useState('all');
+
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const loadAdminAuthStatus = useCallback(() => {
+    fetch('/api/admin/status')
+      .then((r) => r.json())
+      .then((data: AdminAuthStatus) => setAuthStatus(data))
+      .catch(() => setAuthStatus({mode: 'bootstrap', initialized: false, hasEmail: false}));
+  }, []);
+
+  useEffect(() => {
+    loadAdminAuthStatus();
+  }, [loadAdminAuthStatus]);
+
+  // Listen for Google / Microsoft OAuth popup callback messages for Admin role
+  useEffect(() => {
+    function handleAdminOAuthMessage(event: MessageEvent) {
+      const origin = event.origin || '';
+      const allowedOrigin =
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.includes('localhost');
+      if (!allowedOrigin || !event.data || typeof event.data !== 'object') return;
+
+      const data = event.data as {
+        type?: string;
+        role?: string;
+        token?: string;
+        email?: string;
+        requiresTotp?: boolean;
+        challengeToken?: string;
+        error?: string;
+      };
+
+      if (data.type === 'OAUTH_AUTH_ERROR' && data.role === 'admin') {
+        setAdminOauthBusy('');
+        setAuthError(data.error || 'Admin SSO login failed.');
+        return;
+      }
+
+      if (data.type === 'OAUTH_AUTH_SUCCESS' && data.role === 'admin') {
+        setAdminOauthBusy('');
+        setAuthError('');
+        if (data.requiresTotp && data.challengeToken) {
+          setAdminChallengeToken(data.challengeToken);
+          if (data.email) setAdminEmail(data.email);
+          setAdminTotpCode('');
+          setAuthNotice('Enter the 6-digit code from your Admin Authenticator App.');
+          setAuthView('totp_challenge');
+          return;
+        }
+        if (data.token) {
+          setToken(data.token);
+          if (data.email) setAdminEmail(data.email);
+          setAuthView('login');
+          loadAdminAuthStatus();
+        }
+      }
+    }
+
+    window.addEventListener('message', handleAdminOAuthMessage);
+    return () => window.removeEventListener('message', handleAdminOAuthMessage);
+  }, [loadAdminAuthStatus]);
+
+  const fetchAdminData = useCallback(
+    async (authToken: string) => {
+      const headers = {Authorization: `Bearer ${authToken}`};
+      const [prodRes, ordRes, setRes, notRes, phpRes, secRes] = await Promise.all([
+        fetch('/api/admin/products', {headers}),
+        fetch('/api/admin/orders', {headers}),
+        fetch('/api/admin/settings', {headers}),
+        fetch('/api/admin/notifications', {headers}),
+        fetch('/api/admin/php-bundle', {headers}),
+        fetch('/api/admin/security', {headers}),
+      ]);
+      if (prodRes.status === 401) {
+        setToken('');
+        return;
+      }
+      if (prodRes.ok) {
+        const pData = (await prodRes.json()) as {products: Product[]};
+        setProducts(pData.products);
+      }
+      if (ordRes.ok) {
+        const oData = (await ordRes.json()) as {orders: Order[]};
+        setOrders(oData.orders);
+      }
+      if (setRes.ok) {
+        const sData = (await setRes.json()) as {
+          settings: StoreSettings;
+          envSecretsConfigured: Record<string, boolean>;
+        };
+        setSettings(sData.settings);
+        setAllowedAdminEmailsText((sData.settings.auth?.allowedAdminEmails || []).join(', '));
+        setEnvSecrets(sData.envSecretsConfigured || {});
+      }
+      if (notRes.ok) {
+        const nData = (await notRes.json()) as {
+          subscribers: ProductNotificationSubscriber[];
+          emailLogs: EmailDispatchLog[];
+          inquiries?: ContactInquiry[];
+        };
+        setSubscribers(nData.subscribers);
+        setEmailLogs(nData.emailLogs);
+        setInquiries(nData.inquiries || []);
+      }
+      if (phpRes.ok) {
+        const phData = (await phpRes.json()) as {files: PhpFileEntry[]};
+        setPhpFiles(phData.files);
+        if (phData.files.length > 0 && !selectedPhpFile) {
+          setSelectedPhpFile(phData.files[0].filename);
+        }
+      }
+      if (secRes.ok) {
+        const secData = (await secRes.json()) as SecurityOverviewResponse;
+        setSecurityInfo(secData);
+      }
+    },
+    [selectedPhpFile],
+  );
+
+  useEffect(() => {
+    if (token) {
+      void fetchAdminData(token);
+    }
+  }, [token, fetchAdminData]);
+
+  async function startAdminOAuthPopup(provider: 'google' | 'microsoft') {
+    setAuthError('');
+    setAuthNotice('');
+    setAdminOauthBusy(provider);
+    try {
+      const res = await fetch(`/api/auth/oauth/url?provider=${provider}&role=admin`);
+      const data = (await res.json()) as {url?: string; error?: string};
+      if (!res.ok || !data.url) {
+        setAdminOauthBusy('');
+        setAuthError(
+          data.error ||
+            `${provider === 'google' ? 'Google' : 'Microsoft'} Admin SSO is currently unavailable.`,
+        );
+        return;
+      }
+      const popup = window.open(
+        data.url,
+        `advitya_admin_${provider}_oauth`,
+        'width=520,height=650,scrollbars=yes,resizable=yes',
+      );
+      if (!popup) {
+        setAdminOauthBusy('');
+        setAuthError('Popup was blocked. Please allow popups for Admin SSO sign-in.');
+        return;
+      }
+      const timer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(timer);
+          setAdminOauthBusy((curr) => (curr === provider ? '' : curr));
+        }
+      }, 600);
+    } catch {
+      setAdminOauthBusy('');
+      setAuthError('Network error initiating Admin SSO.');
+    }
+  }
+
+  async function handleAuthSubmit(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const isBootstrap = authStatus && !authStatus.initialized;
+      const endpoint = isBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          password: passcodeInput,
+          passcode: passcodeInput,
+        }),
+      });
+      const data = (await res.json()) as {
+        token?: string;
+        requiresTotp?: boolean;
+        challengeToken?: string;
+        email?: string;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && data.requiresTotp && data.challengeToken) {
+        setAdminChallengeToken(data.challengeToken);
+        if (data.email) setAdminEmail(data.email);
+        setAdminTotpCode('');
+        setAuthNotice(data.message || 'Enter the 6-digit code from your Admin Authenticator App.');
+        setAuthView('totp_challenge');
+        return;
+      }
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Authentication failed.');
+        return;
+      }
+      setToken(data.token);
+      setPasscodeInput('');
+      loadAdminAuthStatus();
+    } catch {
+      setAuthError('Could not connect to admin authentication service.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminTotpChallenge(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/admin/totp/verify-login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({challengeToken: adminChallengeToken, code: adminTotpCode.trim()}),
+      });
+      const data = (await res.json()) as {token?: string; error?: string};
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Incorrect 6-digit Authenticator App code.');
+        return;
+      }
+      setToken(data.token);
+      setAdminChallengeToken('');
+      setAdminTotpCode('');
+      setAuthView('login');
+      loadAdminAuthStatus();
+    } catch {
+      setAuthError('Network error while verifying Authenticator code.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminRecoverySendOtp(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/totp/recovery/send-otp', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: adminEmail.trim(), role: 'admin'}),
+      });
+      const data = (await res.json()) as {message?: string; error?: string};
+      if (!res.ok) {
+        setAuthError(data.error || 'Could not send Admin recovery OTP.');
+        return;
+      }
+      setAdminRecoveryOtp('');
+      setAuthNotice(
+        data.message || 'Check your admin inbox for the 6-digit Authenticator recovery OTP.',
+      );
+      setAuthView('recovery_otp');
+    } catch {
+      setAuthError('Network error requesting Admin Email OTP.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminRecoveryVerifyOtp(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/totp/recovery/verify-otp', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          role: 'admin',
+          otp: adminRecoveryOtp.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        recoveryToken?: string;
+        setup?: TotpSetupPayload;
+        error?: string;
+      };
+      if (!res.ok || !data.recoveryToken || !data.setup) {
+        setAuthError(data.error || 'Invalid or expired Admin Email OTP.');
+        return;
+      }
+      setAdminRecoveryToken(data.recoveryToken);
+      setAdminRecoverySetup(data.setup);
+      setAdminRecoveryNewCode('');
+      setAuthNotice(
+        'Email verified & lost authenticator cleared. Scan this new QR code in your Authenticator App.',
+      );
+      setAuthView('recovery_new_totp');
+    } catch {
+      setAuthError('Network error verifying Admin Email OTP.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminRecoveryComplete(skipNewSetup: boolean) {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/totp/recovery/complete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          recoveryToken: adminRecoveryToken,
+          code: adminRecoveryNewCode.trim(),
+          skipNewSetup,
+        }),
+      });
+      const data = (await res.json()) as {token?: string; error?: string};
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Enter a valid 6-digit code from your new Authenticator App.');
+        return;
+      }
+      setToken(data.token);
+      setAdminRecoveryToken('');
+      setAdminRecoverySetup(null);
+      setAdminRecoveryNewCode('');
+      setAdminChallengeToken('');
+      setAuthView('login');
+      loadAdminAuthStatus();
+    } catch {
+      setAuthError('Network error completing Admin Authenticator recovery.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminForgotPassword(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/admin/forgot-password', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: adminEmail.trim()}),
+      });
+      const data = (await res.json()) as {message?: string; error?: string};
+      if (!res.ok) {
+        setAuthError(data.error || 'Unable to process password reset request.');
+        return;
+      }
+      setAuthNotice(
+        data.message || 'If that admin email matches, a 6-digit reset code was sent.',
+      );
+      setAuthView('reset');
+    } catch {
+      setAuthError('Network error while requesting reset code.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleAdminResetPassword(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/admin/reset-password', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          otp: resetOtp.trim(),
+          newPassword: resetNewPassword,
+        }),
+      });
+      const data = (await res.json()) as {token?: string; error?: string};
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Password reset failed.');
+        return;
+      }
+      setToken(data.token);
+      setResetOtp('');
+      setResetNewPassword('');
+      setAuthView('login');
+      setAuthStatus({mode: 'configured', initialized: true, hasEmail: true});
+    } catch {
+      setAuthError('Network error while resetting password.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function uploadServerMedia(
+    file: File,
+  ): Promise<{url: string; mediaType: BannerMediaType} | null> {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read media file'));
+      reader.readAsDataURL(file);
+    });
+    const res = await fetch('/api/admin/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({filename: file.name, dataBase64: dataUrl}),
+    });
+    const result = (await res.json()) as {
+      url?: string;
+      mediaType?: BannerMediaType;
+      error?: string;
+    };
+    if (!res.ok || !result.url) {
+      setErrorMsg(result.error || 'Media upload failed.');
+      return null;
+    }
+    return {
+      url: result.url,
+      mediaType: result.mediaType || (file.type.startsWith('video/') ? 'video' : 'image'),
+    };
+  }
+
+  async function uploadServerImage(file: File): Promise<string | null> {
+    const uploaded = await uploadServerMedia(file);
+    return uploaded ? uploaded.url : null;
+  }
+
+  async function handleImageUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setUploadingImage(true);
+    try {
+      const uploadedUrl = await uploadServerImage(file);
+      if (uploadedUrl) {
+        setForm((prev) => ({...prev, imageUrl: uploadedUrl}));
+        setFeedbackMsg('Product picture uploaded to server storage.');
+      }
+    } catch {
+      setErrorMsg('Failed to process selected image file.');
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  async function handleCmsImageUpload(
+    targetKey: string,
+    e: ChangeEvent<HTMLInputElement>,
+    onSuccess: (url: string) => void,
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setUploadingTarget(targetKey);
+    try {
+      const uploadedUrl = await uploadServerImage(file);
+      if (uploadedUrl) {
+        onSuccess(uploadedUrl);
+        setFeedbackMsg('Media uploaded. Click "Save Homepage Changes" / "Save Category" to publish.');
+      }
+    } catch {
+      setErrorMsg('Failed to upload media file.');
+    } finally {
+      setUploadingTarget('');
+    }
+  }
+
+  async function handleCmsMediaUpload(
+    targetKey: string,
+    e: ChangeEvent<HTMLInputElement>,
+    onSuccess: (url: string, mediaType: BannerMediaType) => void,
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setUploadingTarget(targetKey);
+    try {
+      const uploaded = await uploadServerMedia(file);
+      if (uploaded) {
+        onSuccess(uploaded.url, uploaded.mediaType);
+        setFeedbackMsg(
+          `${uploaded.mediaType === 'video' ? 'Banner video' : 'Banner image'} uploaded. Save changes to publish.`,
+        );
+      }
+    } catch {
+      setErrorMsg('Failed to upload banner media.');
+    } finally {
+      setUploadingTarget('');
+    }
+  }
+
+  function startNewProduct() {
+    setForm({...EMPTY_FORM, sku: `ADV-${Math.floor(100 + Math.random() * 899)}`});
+    setFeedbackMsg('');
+    setErrorMsg('');
+    setActiveTab('editor');
+  }
+
+  function startEditProduct(product: Product) {
+    setForm({
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      sku: product.sku,
+      category: product.category,
+      regularPrice: String(product.regularPrice),
+      salePrice: String(product.salePrice),
+      stock: String(product.stock),
+      origin: product.origin,
+      weightOrSize: product.weightOrSize,
+      badge: product.badge,
+      shortDescription: product.shortDescription,
+      description: product.description,
+      ritualNote: product.ritualNote,
+      imageUrl: product.imageUrl,
+      prepaidBonusEligible: product.prepaidBonusEligible,
+      featured: product.featured,
+      countdownEnabled: Boolean(product.countdownEnabled),
+      countdownLabel: product.countdownLabel || 'Sacred Offer Ends In',
+      countdownEndsAt: product.countdownEndsAt || '',
+      status: product.status,
+      variants:
+        product.variants.length > 0
+          ? product.variants
+          : [{id: 'var-1', label: 'Standard Edition', priceDelta: 0}],
+    });
+    setFeedbackMsg('');
+    setErrorMsg('');
+    setActiveTab('editor');
+  }
+
+  async function handleSaveProduct(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    setFeedbackMsg('');
+    setSavingProduct(true);
+    try {
+      const payload = {
+        name: form.name,
+        slug: form.slug || slugify(form.name),
+        sku: form.sku,
+        category: form.category,
+        regularPrice: Number(form.regularPrice),
+        salePrice: Number(form.salePrice),
+        stock: Number(form.stock),
+        origin: form.origin,
+        weightOrSize: form.weightOrSize,
+        badge: form.badge,
+        shortDescription: form.shortDescription,
+        description: form.description,
+        ritualNote: form.ritualNote,
+        imageUrl: form.imageUrl,
+        prepaidBonusEligible: form.prepaidBonusEligible,
+        featured: form.featured,
+        countdownEnabled: form.countdownEnabled,
+        countdownLabel: form.countdownLabel,
+        countdownEndsAt: form.countdownEndsAt,
+        status: form.status,
+        variants: form.variants,
+      };
+      const isEdit = Boolean(form.id);
+      const res = await fetch(
+        isEdit ? `/api/admin/products/${form.id}` : '/api/admin/products',
+        {
+          method: isEdit ? 'PUT' : 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = (await res.json()) as {product?: Product; error?: string};
+      if (!res.ok || !data.product) {
+        setErrorMsg(data.error || 'Could not save product.');
+        return;
+      }
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(
+        isEdit
+          ? `Updated "${data.product.name}" in catalog.`
+          : `Published "${data.product.name}" to storefront.`,
+      );
+      setActiveTab('products');
+    } catch {
+      setErrorMsg('Network error while saving product.');
+    } finally {
+      setSavingProduct(false);
+    }
+  }
+
+  async function handleDeleteProduct(product: Product) {
+    setErrorMsg('');
+    const res = await fetch(`/api/admin/products/${product.id}`, {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (res.ok) {
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Deleted "${product.name}".`);
+    }
+  }
+
+  async function handleOrderStatusChange(orderId: string, status: OrderStatus) {
+    const res = await fetch(`/api/admin/orders/${orderId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({status}),
+    });
+    if (res.ok) {
+      await fetchAdminData(token);
+    }
+  }
+
+  async function handleDispatchShiprocket(orderId: string) {
+    setDispatchingOrderId(orderId);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/shiprocket`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        setErrorMsg(data.error || 'Failed to schedule Shiprocket dispatch.');
+        return;
+      }
+      await fetchAdminData(token);
+      setFeedbackMsg(
+        `Shiprocket AWB ${data.order.shipment?.awbCode} generated for ${data.order.orderNumber}.`,
+      );
+    } finally {
+      setDispatchingOrderId('');
+    }
+  }
+
+  async function handleSaveSettings(nextSettings: StoreSettings) {
+    setSavingSettings(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(nextSettings),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {settings: StoreSettings};
+        setSettings(data.settings);
+        onCatalogUpdated();
+        setFeedbackMsg('Store settings saved.');
+      } else {
+        const errData = (await res.json().catch(() => ({}))) as {error?: string};
+        setErrorMsg(errData.error || 'Failed to save store settings.');
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleCreateCategory(e: FormEvent) {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+    setSavingCategory(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: newCatName.trim(),
+          slug: newCatSlug.trim() || slugify(newCatName.trim()),
+          subtitle: newCatSubtitle.trim() || `Handcrafted ${newCatName.trim()} offerings`,
+          imageUrl: newCatImage.trim(),
+          showOnHome: newCatShowOnHome,
+        }),
+      });
+      const data = (await res.json()) as {category?: CategoryHighlight; error?: string};
+      if (!res.ok || !data.category) {
+        setErrorMsg(data.error || 'Could not create category.');
+        return;
+      }
+      setNewCatName('');
+      setNewCatSlug('');
+      setNewCatSubtitle('');
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Created category "${data.category.name}" with split & full banners.`);
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+
+  async function handleUpdateCategory(cat: CategoryHighlight) {
+    setSavingCategory(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`/api/admin/categories/${cat.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(cat),
+      });
+      const data = (await res.json()) as {category?: CategoryHighlight; error?: string};
+      if (!res.ok || !data.category) {
+        setErrorMsg(data.error || 'Failed to update category.');
+        return;
+      }
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Saved "${data.category.name}" and its storefront banners.`);
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+
+  async function handleDeleteCategory(cat: CategoryHighlight) {
+    setErrorMsg('');
+    const res = await fetch(`/api/admin/categories/${cat.id}`, {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    const data = (await res.json()) as {error?: string};
+    if (!res.ok) {
+      setErrorMsg(data.error || 'Could not delete category.');
+      return;
+    }
+    await fetchAdminData(token);
+    onCatalogUpdated();
+    setFeedbackMsg(`Deleted category "${cat.name}".`);
+  }
+
+  function moveMenuItem(index: number, delta: -1 | 1) {
+    if (!settings) return;
+    const target = index + delta;
+    if (target < 0 || target >= settings.menu.length) return;
+    const nextMenu = [...settings.menu];
+    const [removed] = nextMenu.splice(index, 1);
+    nextMenu.splice(target, 0, removed);
+    setSettings({...settings, menu: nextMenu});
+  }
+
+  function handleAddMenuItem(e: FormEvent) {
+    e.preventDefault();
+    if (!settings || !newMenuLabel.trim()) return;
+    if (newMenuType === 'external' && !/^https?:\/\//i.test(newMenuExtUrl.trim())) {
+      setErrorMsg('External link URL must begin with https:// or http://');
+      return;
+    }
+    setErrorMsg('');
+    const nextItem = {
+      id: `menu-${Date.now().toString().slice(-6)}`,
+      label: newMenuLabel.trim(),
+      linkType: newMenuType,
+      categorySlug: newMenuType === 'category' ? newMenuCatSlug || 'all' : undefined,
+      externalUrl: newMenuType === 'external' ? newMenuExtUrl.trim() : undefined,
+      openInNewTab: newMenuType === 'external' ? newMenuNewTab : undefined,
+      enabled: true,
+    };
+    const nextSettings = {...settings, menu: [...settings.menu, nextItem]};
+    setSettings(nextSettings);
+    setNewMenuLabel('');
+    setNewMenuExtUrl('https://');
+    void handleSaveSettings(nextSettings);
+  }
+
+  async function handleSendTestEmail(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    const res = await fetch('/api/admin/notifications/test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({to: testEmailTo}),
+    });
+    const data = (await res.json()) as {log?: EmailDispatchLog; error?: string};
+    if (!res.ok) {
+      setErrorMsg(data.error || 'Could not send test email.');
+      return;
+    }
+    await fetchAdminData(token);
+    setFeedbackMsg(
+      data.log?.status === 'sent'
+        ? `Test email delivered to ${testEmailTo}.`
+        : `Test email logged (${data.log?.detail})`,
+    );
+    setTestEmailTo('');
+  }
+
+  async function handleBroadcastAlerts(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    const res = await fetch('/api/admin/notifications/broadcast', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        subject: broadcastSubject,
+        message: broadcastMessage,
+        productId: broadcastProductId,
+      }),
+    });
+    const data = (await res.json()) as {sentCount?: number; error?: string};
+    if (!res.ok) {
+      setErrorMsg(data.error || 'Broadcast failed.');
+      return;
+    }
+    await fetchAdminData(token);
+    setFeedbackMsg(`Dispatched product notification to ${data.sentCount || 0} subscriber(s).`);
+  }
+
+  async function handleStartAdminTotpSetup() {
+    setErrorMsg('');
+    setSecurityBusy(true);
+    try {
+      const res = await fetch('/api/admin/totp/setup', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as TotpSetupPayload & {error?: string};
+      if (!res.ok || !data.qrDataUrl) {
+        setErrorMsg(data.error || 'Could not initiate Admin Authenticator setup.');
+        return;
+      }
+      setAdminTotpSetup(data);
+      setAdminTotpConfirmCode('');
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleConfirmAdminTotpSetup(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    setSecurityBusy(true);
+    try {
+      const res = await fetch('/api/admin/totp/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({code: adminTotpConfirmCode.trim()}),
+      });
+      const data = (await res.json()) as {totpEnabled?: boolean; error?: string};
+      if (!res.ok || !data.totpEnabled) {
+        setErrorMsg(data.error || 'Verification code did not match.');
+        return;
+      }
+      setAdminTotpSetup(null);
+      setAdminTotpConfirmCode('');
+      await fetchAdminData(token);
+      loadAdminAuthStatus();
+      setFeedbackMsg('Admin Authenticator App 2FA is now active.');
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleDisableAdminTotp() {
+    setErrorMsg('');
+    setSecurityBusy(true);
+    try {
+      const res = await fetch('/api/admin/totp/disable', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (res.ok) {
+        setAdminTotpSetup(null);
+        await fetchAdminData(token);
+        loadAdminAuthStatus();
+        setFeedbackMsg('Admin Authenticator App 2FA has been disabled.');
+      }
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleUpdateUserAccess(
+    userId: string,
+    patch: {disabled?: boolean; resetTotp?: boolean},
+  ) {
+    setErrorMsg('');
+    setSecurityBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json()) as {user?: CustomerProfile; error?: string};
+      if (!res.ok || !data.user) {
+        setErrorMsg(data.error || 'Could not update user account status.');
+        return;
+      }
+      await fetchAdminData(token);
+      setFeedbackMsg(
+        patch.resetTotp
+          ? `Reset Authenticator 2FA for ${data.user.email}.`
+          : `${data.user.disabled ? 'Disabled' : 'Re-enabled'} login access for ${data.user.email}.`,
+      );
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleSendOtpTemplateTest(e: FormEvent) {
+    e.preventDefault();
+    if (!settings) return;
+    setErrorMsg('');
+    setSecurityBusy(true);
+    try {
+      await handleSaveSettings({
+        ...settings,
+        auth: {
+          ...settings.auth,
+          allowedAdminEmails: allowedAdminEmailsText
+            .split(/[,\n]+/)
+            .map((v) => v.trim().toLowerCase())
+            .filter(Boolean),
+        },
+      });
+      const res = await fetch('/api/admin/otp-template/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({to: otpTestEmail.trim()}),
+      });
+      const data = (await res.json()) as {log?: EmailDispatchLog; error?: string};
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Could not dispatch test OTP email.');
+        return;
+      }
+      await fetchAdminData(token);
+      setFeedbackMsg(
+        data.log?.status === 'sent'
+          ? `Test OTP template email sent to ${otpTestEmail}.`
+          : `Test OTP template logged (${data.log?.detail})`,
+      );
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleDownloadZipBundle() {
+    setDownloadingZip(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/download-bundle', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (!res.ok) {
+        setErrorMsg('Could not generate ZIP archive.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'advitya-sanatani-php-website-with-db.zip';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setFeedbackMsg('Downloaded complete PHP website + MySQL database ZIP bundle.');
+    } finally {
+      setDownloadingZip(false);
+    }
+  }
+
+  function downloadFile(filename: string, content: string) {
+    const blob = new Blob([content], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function copyFileContent(filename: string, content: string) {
+    await navigator.clipboard.writeText(content);
+    setCopiedFile(filename);
+    setTimeout(() => setCopiedFile(''), 1800);
+  }
+
+  if (!token) {
+    const isBootstrap = authStatus && !authStatus.initialized;
+    const requireEmailOnLogin = isBootstrap || Boolean(authStatus?.hasEmail);
+    const showAdminSso =
+      !isBootstrap &&
+      authView === 'login' &&
+      authStatus?.allowAdminSso &&
+      (authStatus?.googleEnabled || authStatus?.microsoftEnabled);
+
+    return (
+      <main className="max-w-md mx-auto px-4 py-14">
+        <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
+          <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-5">
+            {authView === 'totp_challenge' ? (
+              <ShieldCheck className="w-5 h-5" />
+            ) : authView.startsWith('recovery_') ? (
+              <ShieldAlert className="w-5 h-5" />
+            ) : (
+              <Lock className="w-5 h-5" />
+            )}
+          </div>
+          <h1 className="font-display text-3xl font-semibold text-[#1F1A16] mb-2">
+            {authView === 'forgot'
+              ? 'Forgot Admin Password'
+              : authView === 'reset'
+                ? 'Reset Admin Password'
+                : authView === 'totp_challenge'
+                  ? 'Admin Authenticator 2FA'
+                  : authView === 'recovery_email'
+                    ? 'Admin Lost-Mobile Recovery'
+                    : authView === 'recovery_otp'
+                      ? 'Verify Admin Email OTP'
+                      : authView === 'recovery_new_totp'
+                        ? 'Link New Admin Authenticator'
+                        : isBootstrap
+                          ? 'Claim Store Admin Access'
+                          : 'Merchant Admin Sign In'}
+          </h1>
+          <p className="text-sm text-[#6B5E52] mb-6 leading-relaxed">
+            {authView === 'forgot'
+              ? 'Enter your registered Admin Email ID to receive a 6-digit verification code via email.'
+              : authView === 'reset'
+                ? 'Enter the 6-digit verification code sent to your email and choose a new admin password.'
+                : authView === 'totp_challenge'
+                  ? 'Enter the current 6-digit code from your Admin Authenticator App.'
+                  : authView === 'recovery_email'
+                    ? 'Lost your mobile phone? Verify your Admin Email ID with an online OTP to remove the lost authenticator and link a new device.'
+                    : authView === 'recovery_otp'
+                      ? 'Enter the 6-digit online OTP sent to your Admin Email ID.'
+                      : authView === 'recovery_new_totp'
+                        ? 'Scan the new QR code in your Authenticator App and verify with a 6-digit code.'
+                        : isBootstrap
+                          ? 'First-run setup: register your Admin Email ID and password (minimum 6 characters) to unlock products, Homepage CMS banners, Indian gateways, Shiprocket, and PHP ZIP export.'
+                          : 'Sign in with Admin Email & Password, or authorized Google / Microsoft SSO.'}
+          </p>
+
+          {authNotice && (
+            <p className="mb-4 text-xs text-[#2E6F40] font-medium bg-[#2E6F40]/10 px-3 py-2 rounded">
+              {authNotice}
+            </p>
+          )}
+          {authError && (
+            <p className="mb-4 text-xs text-[#7A241D] font-medium bg-[#7A241D]/10 px-3 py-2 rounded">
+              {authError}
+            </p>
+          )}
+
+          {showAdminSso && (
+            <div className="space-y-2.5 mb-5">
+              {authStatus.googleEnabled && (
+                <button
+                  type="button"
+                  disabled={adminOauthBusy !== ''}
+                  onClick={() => startAdminOAuthPopup('google')}
+                  className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.1 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
+                    />
+                  </svg>
+                  <span>
+                    {adminOauthBusy === 'google'
+                      ? 'Connecting Google SSO...'
+                      : 'Sign in with Google SSO'}
+                  </span>
+                </button>
+              )}
+
+              {authStatus.microsoftEnabled && (
+                <button
+                  type="button"
+                  disabled={adminOauthBusy !== ''}
+                  onClick={() => startAdminOAuthPopup('microsoft')}
+                  className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="2" y="2" width="9" height="9" fill="#F25022" />
+                    <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
+                    <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
+                    <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
+                  </svg>
+                  <span>
+                    {adminOauthBusy === 'microsoft'
+                      ? 'Connecting Microsoft SSO...'
+                      : 'Sign in with Microsoft SSO'}
+                  </span>
+                </button>
+              )}
+
+              <div className="relative py-2 flex items-center">
+                <div className="flex-grow border-t border-[#E4D9C8]" />
+                <span className="px-3 text-[11px] uppercase tracking-wider text-[#8C7B6B]">
+                  or Email Credentials
+                </span>
+                <div className="flex-grow border-t border-[#E4D9C8]" />
+              </div>
+            </div>
+          )}
+
+          {authView === 'login' && (
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Admin Email ID {requireEmailOnLogin ? '*' : '(Optional)'}
+                </label>
+                <input
+                  required={requireEmailOnLogin}
+                  type="email"
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="admin@advityasanatani.in"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-[#4A3F35]">
+                    {isBootstrap ? 'Create Admin Password *' : 'Admin Password *'}
+                  </label>
+                  {!isBootstrap && authStatus?.mode !== 'env' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError('');
+                        setAuthNotice('');
+                        setAuthView('forgot');
+                      }}
+                      className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  required
+                  type="password"
+                  minLength={isBootstrap ? 6 : 1}
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                  placeholder="Enter password"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md transition-colors cursor-pointer"
+              >
+                {authLoading
+                  ? 'Verifying...'
+                  : isBootstrap
+                    ? 'Save Credentials & Open Admin'
+                    : 'Sign In to Admin Panel'}
+              </button>
+
+              {!isBootstrap && authStatus?.authenticatorEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthNotice('');
+                    setAuthView('recovery_email');
+                  }}
+                  className="w-full pt-1 text-left text-[11px] text-[#6B5E52] hover:text-[#7A241D] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#9A6F26]" />
+                  <span>Lost mobile / Authenticator unavailable? Verify via Admin Email OTP</span>
+                </button>
+              )}
+            </form>
+          )}
+
+          {authView === 'totp_challenge' && (
+            <form onSubmit={handleAdminTotpChallenge} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  6-Digit Admin Authenticator Code *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={adminTotpCode}
+                  onChange={(e) => setAdminTotpCode(e.target.value)}
+                  placeholder="000000"
+                  className="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                {authLoading ? 'Verifying...' : 'Verify & Open Admin'}
+              </button>
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthNotice('');
+                    setAuthView('recovery_email');
+                  }}
+                  className="text-[#7A241D] font-semibold hover:underline cursor-pointer"
+                >
+                  Lost mobile? Recover via Email OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthView('login')}
+                  className="text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                >
+                  Back
+                </button>
+              </div>
+            </form>
+          )}
+
+          {authView === 'recovery_email' && (
+            <form onSubmit={handleAdminRecoverySendOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Authorized Admin Email ID *
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="admin@advityasanatani.in"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                {authLoading ? 'Sending OTP...' : 'Send Admin Recovery OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthView('login')}
+                className="w-full text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Back to Admin Sign In
+              </button>
+            </form>
+          )}
+
+          {authView === 'recovery_otp' && (
+            <form onSubmit={handleAdminRecoveryVerifyOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  6-Digit Admin Email OTP *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={adminRecoveryOtp}
+                  onChange={(e) => setAdminRecoveryOtp(e.target.value)}
+                  placeholder="123456"
+                  className="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                {authLoading ? 'Verifying OTP...' : 'Verify Email OTP & Generate New QR'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthView('login')}
+                className="w-full text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          {authView === 'recovery_new_totp' && adminRecoverySetup && (
+            <div className="space-y-4">
+              <div className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg flex flex-col items-center text-center space-y-2">
+                <img
+                  src={adminRecoverySetup.qrDataUrl}
+                  alt="New Admin Authenticator QR"
+                  className="w-44 h-44 rounded-lg border border-[#E4D9C8] bg-white p-2"
+                />
+                <p className="text-[11px] text-[#6B5E52]">
+                  Manual key:{' '}
+                  <code className="px-1.5 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular font-semibold text-[#1F1A16]">
+                    {adminRecoverySetup.secret}
+                  </code>
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Enter 6-Digit Code from New Authenticator *
+                </label>
+                <input
+                  required
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={adminRecoveryNewCode}
+                  onChange={(e) => setAdminRecoveryNewCode(e.target.value)}
+                  placeholder="000000"
+                  className="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.25em] font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => void handleAdminRecoveryComplete(false)}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                {authLoading ? 'Activating...' : 'Activate New Authenticator & Open Admin'}
+              </button>
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => void handleAdminRecoveryComplete(true)}
+                className="w-full py-1.5 text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Open Admin without linking a new Authenticator right now
+              </button>
+            </div>
+          )}
+
+          {authView === 'forgot' && (
+            <form onSubmit={handleAdminForgotPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Registered Admin Email ID *
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="admin@advityasanatani.in"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
+              >
+                {authLoading ? 'Sending Code...' : 'Send 6-Digit Reset Code'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError('');
+                  setAuthView('login');
+                }}
+                className="w-full text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Back to Admin Sign In
+              </button>
+            </form>
+          )}
+
+          {authView === 'reset' && (
+            <form onSubmit={handleAdminResetPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Admin Email ID *
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  6-Digit Verification Code *
+                </label>
+                <input
+                  required
+                  type="text"
+                  maxLength={6}
+                  value={resetOtp}
+                  onChange={(e) => setResetOtp(e.target.value)}
+                  placeholder="Enter 6-digit OTP"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  New Password (min 6 characters) *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  value={resetNewPassword}
+                  onChange={(e) => setResetNewPassword(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md transition-colors cursor-pointer"
+              >
+                {authLoading ? 'Updating Password...' : 'Reset Password & Sign In'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthView('login')}
+                className="w-full text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const totalRevenue = orders.reduce((acc, o) => acc + o.totalAmount, 0);
+  const publishedCount = products.filter((p) => p.status === 'published').length;
+  const activePhpDoc = phpFiles.find((f) => f.filename === selectedPhpFile) || phpFiles[0];
+  const formDiscount = getDiscountPercent(Number(form.regularPrice), Number(form.salePrice));
+
+  return (
+    <div className="min-h-[calc(100vh-110px)] flex flex-col lg:flex-row bg-[#FAF7F2]">
+      {/* WooCommerce-style Dark Sidebar */}
+      <aside className="lg:w-64 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex flex-col justify-between">
+        <div>
+          <div className="px-5 py-5 border-b border-white/10">
+            <p className="text-[11px] uppercase tracking-[0.14em] text-[#B58938] font-semibold">
+              Store Manager
+            </p>
+            <p className="font-display text-xl font-semibold text-white mt-0.5">
+              Woo-Style Backend
+            </p>
+          </div>
+
+          <nav className="p-3 space-y-1" aria-label="Admin Navigation">
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              <span>Overview</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'products'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>All Products ({products.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={startNewProduct}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'editor'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Product</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('categories')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'categories'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <FolderTree className="w-4 h-4" />
+              <span>Categories ({settings?.homepage.categories.length || 0})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('menu')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'menu'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <ListTree className="w-4 h-4" />
+              <span>Menu Builder</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('homepage')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'homepage'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <LayoutTemplate className="w-4 h-4" />
+              <span>Homepage CMS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'orders'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>Orders &amp; Shiprocket ({orders.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('payments')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'payments'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Payments &amp; Currency</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('security')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'security'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span>SSO, Users &amp; OTP</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('notifications')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'notifications'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+              <span>Email &amp; Alerts ({subscribers.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('php')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'php'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Code2 className="w-4 h-4" />
+              <span>PHP + DB Download</span>
+            </button>
+          </nav>
+        </div>
+
+        <div className="p-4 border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => setToken('')}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#D6CBB8] hover:text-white border border-white/15 rounded-md cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Lock Admin Panel</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <div className="flex-1 p-6 lg:p-10 max-w-6xl">
+        {feedbackMsg && (
+          <div className="mb-6 px-4 py-3 bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-[#1F4E2C] rounded-md text-sm font-medium flex items-center justify-between">
+            <span>{feedbackMsg}</span>
+            <button
+              type="button"
+              onClick={() => setFeedbackMsg('')}
+              className="text-xs underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mb-6 px-4 py-3 bg-[#7A241D]/10 border border-[#7A241D]/30 text-[#7A241D] rounded-md text-sm font-medium">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* TAB 1: Overview */}
+        {activeTab === 'overview' && (
+          <div className="space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Catalog &amp; Store Overview
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Manage products, Indian gateways, INR/USD/EUR/GBP rates, Shiprocket, and PHP ZIP
+                  downloads.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadZipBundle}
+                  disabled={downloadingZip}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] hover:border-[#9A6F26] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{downloadingZip ? 'Packaging ZIP...' : 'Download PHP + DB ZIP'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={startNewProduct}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add New Product</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              <div className="bg-white border border-[#E4D9C8] rounded-lg p-5">
+                <p className="text-xs text-[#6B5E52] mb-1">Published Offerings</p>
+                <p className="text-2xl font-bold text-[#1F1A16] tabular-nums">
+                  {publishedCount} / {products.length}
+                </p>
+              </div>
+              <div className="bg-white border border-[#E4D9C8] rounded-lg p-5">
+                <p className="text-xs text-[#6B5E52] mb-1">Customer Orders</p>
+                <p className="text-2xl font-bold text-[#1F1A16] tabular-nums">{orders.length}</p>
+              </div>
+              <div className="bg-white border border-[#E4D9C8] rounded-lg p-5">
+                <p className="text-xs text-[#6B5E52] mb-1">Total Sales (INR Base)</p>
+                <p className="text-2xl font-bold text-[#1F1A16] tabular-nums">
+                  {formatINR(totalRevenue)}
+                </p>
+              </div>
+              <div className="bg-white border border-[#E4D9C8] rounded-lg p-5">
+                <p className="text-xs text-[#6B5E52] mb-1">Alert Subscribers</p>
+                <p className="text-2xl font-bold text-[#1F1A16] tabular-nums">
+                  {subscribers.length}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#E4D9C8] flex items-center justify-between">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Quick Catalog Preview
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('products')}
+                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                >
+                  Manage All Products
+                </button>
+              </div>
+              <div className="divide-y divide-[#F3ECE1]">
+                {products.slice(0, 5).map((p) => (
+                  <div key={p.id} className="px-6 py-3.5 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-12 h-12 rounded bg-[#F3ECE1] overflow-hidden shrink-0">
+                        <ResilientImage
+                          src={p.imageUrl}
+                          alt={p.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#1F1A16] truncate">{p.name}</p>
+                        <p className="text-xs text-[#6B5E52]">
+                          {p.category} · SKU {p.sku} · Stock {p.stock}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4 shrink-0">
+                      <span className="text-sm font-bold text-[#1F1A16] tabular-nums">
+                        {formatINR(p.salePrice)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => startEditProduct(p)}
+                        className="text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: WooCommerce-Style Products Table */}
+        {activeTab === 'products' && (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">Products</h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Add, edit, price, and upload pictures for your storefront catalog.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={startNewProduct}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Product</span>
+              </button>
+            </div>
+
+            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E4D9C8] bg-[#FAF7F2] text-xs font-semibold text-[#6B5E52]">
+                    <th className="py-3 px-4">Product</th>
+                    <th className="py-3 px-4">SKU</th>
+                    <th className="py-3 px-4">Stock</th>
+                    <th className="py-3 px-4">Price (INR)</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3ECE1] text-sm">
+                  {products.map((product) => (
+                    <tr key={product.id} className="hover:bg-[#FAF7F2]/60">
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-11 h-11 rounded bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
+                            <ResilientImage
+                              src={product.imageUrl}
+                              alt={product.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => startEditProduct(product)}
+                              className="font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left cursor-pointer"
+                            >
+                              {product.name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onViewProduct(product.slug)}
+                              className="block text-xs text-[#6B5E52] hover:underline cursor-pointer"
+                            >
+                              View on storefront
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono-tabular text-xs text-[#6B5E52]">
+                        {product.sku}
+                      </td>
+                      <td className="py-3.5 px-4 tabular-nums text-xs">
+                        <span
+                          className={
+                            product.stock > 0 ? 'text-[#2E6F40] font-medium' : 'text-[#7A241D]'
+                          }
+                        >
+                          {product.stock > 0 ? `In stock (${product.stock})` : 'Out of stock'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 tabular-nums">
+                        <span className="font-semibold text-[#1F1A16]">
+                          {formatINR(product.salePrice)}
+                        </span>
+                        {product.regularPrice > product.salePrice && (
+                          <span className="block text-xs text-[#8C7E70] line-through">
+                            {formatINR(product.regularPrice)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#4A3F35]">{product.category}</td>
+                      <td className="py-3.5 px-4 text-xs capitalize text-[#4A3F35]">
+                        {product.status}
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditProduct(product)}
+                            aria-label={`Edit ${product.name}`}
+                            className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] border border-[#E4D9C8] rounded cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(product)}
+                            aria-label={`Delete ${product.name}`}
+                            className="p-1.5 text-[#6B5E52] hover:text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: Add / Edit Product Metaboxes */}
+        {activeTab === 'editor' && (
+          <form onSubmit={handleSaveProduct} className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  {form.id ? 'Edit Product' : 'Add New Product'}
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Configure product title, upload picture, set regular &amp; sale pricing in INR,
+                  and publish.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('products')}
+                  className="px-4 py-2 text-xs font-semibold text-[#4A3F35] border border-[#CDBEAA] rounded-md cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProduct}
+                  className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+                >
+                  {savingProduct ? 'Saving...' : form.id ? 'Update Product' : 'Publish Product'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-8 space-y-6">
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
+                    Product Title &amp; Sacred Copy
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Product Name *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={form.name}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            name: val,
+                            slug: prev.id ? prev.slug : slugify(val),
+                          }));
+                        }}
+                        placeholder="e.g., 1 Mukhi Savar Rudraksha"
+                        className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        URL Slug
+                      </label>
+                      <input
+                        type="text"
+                        value={form.slug}
+                        onChange={(e) => setForm((prev) => ({...prev, slug: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Short Description
+                    </label>
+                    <input
+                      type="text"
+                      value={form.shortDescription}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, shortDescription: e.target.value}))
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Full Product Description
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={form.description}
+                      onChange={(e) => setForm((prev) => ({...prev, description: e.target.value}))}
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Wearing Vidhi / Ritual Care Instructions
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={form.ritualNote}
+                      onChange={(e) => setForm((prev) => ({...prev, ritualNote: e.target.value}))}
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
+                    Product Data — Pricing &amp; Inventory (Base INR)
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Regular Price (₹) *
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        min={1}
+                        value={form.regularPrice}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, regularPrice: e.target.value}))
+                        }
+                        className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Sale Price (₹) *
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        min={1}
+                        value={form.salePrice}
+                        onChange={(e) => setForm((prev) => ({...prev, salePrice: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                      {formDiscount > 0 && (
+                        <p className="text-[11px] text-[#7A241D] font-medium mt-1">
+                          Displays {formDiscount}% discount
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Stock Quantity *
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        min={0}
+                        value={form.stock}
+                        onChange={(e) => setForm((prev) => ({...prev, stock: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">SKU</label>
+                      <input
+                        type="text"
+                        value={form.sku}
+                        onChange={(e) => setForm((prev) => ({...prev, sku: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Origin
+                      </label>
+                      <input
+                        type="text"
+                        value={form.origin}
+                        onChange={(e) => setForm((prev) => ({...prev, origin: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Weight / Dimensions
+                      </label>
+                      <input
+                        type="text"
+                        value={form.weightOrSize}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, weightOrSize: e.target.value}))
+                        }
+                        className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#F3ECE1]">
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-xs font-semibold text-[#4A3F35]">
+                        Product Options / Energization Variants
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            variants: [
+                              ...prev.variants,
+                              {
+                                id: `var-${Date.now().toString().slice(-4)}`,
+                                label: 'New Option',
+                                priceDelta: 0,
+                              },
+                            ],
+                          }))
+                        }
+                        className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                      >
+                        + Add Option
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {form.variants.map((v, idx) => (
+                        <div key={v.id} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={v.label}
+                            onChange={(e) => {
+                              const next = [...form.variants];
+                              next[idx] = {...v, label: e.target.value};
+                              setForm((prev) => ({...prev, variants: next}));
+                            }}
+                            className="flex-1 px-3 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                          <input
+                            type="number"
+                            value={v.priceDelta}
+                            onChange={(e) => {
+                              const next = [...form.variants];
+                              next[idx] = {...v, priceDelta: Number(e.target.value || 0)};
+                              setForm((prev) => ({...prev, variants: next}));
+                            }}
+                            className="w-24 px-3 py-1.5 text-xs tabular-nums border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                          {form.variants.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  variants: prev.variants.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                              aria-label="Remove option"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 space-y-6">
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-4">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5 flex items-center gap-2">
+                    <ImagePlus className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Product Picture</span>
+                  </h2>
+
+                  <div className="aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                    <ResilientImage
+                      src={form.imageUrl}
+                      alt={form.name || 'Product preview'}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+
+                  <label className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md cursor-pointer transition-colors">
+                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                    <span>{uploadingImage ? 'Uploading...' : 'Upload Product Photo (PNG/JPG)'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleImageUpload}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#6B5E52] mb-1">
+                      Or Image Path / URL
+                    </label>
+                    <input
+                      type="text"
+                      value={form.imageUrl}
+                      onChange={(e) => setForm((prev) => ({...prev, imageUrl: e.target.value}))}
+                      className="w-full px-3 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-medium text-[#6B5E52] mb-1.5">
+                      Quick Studio Assets:
+                    </p>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {PRESET_STUDIO_IMAGES.map((img) => (
+                        <button
+                          key={img.url}
+                          type="button"
+                          title={img.label}
+                          onClick={() => setForm((prev) => ({...prev, imageUrl: img.url}))}
+                          className={`aspect-square rounded overflow-hidden border cursor-pointer ${
+                            form.imageUrl === img.url
+                              ? 'border-[#7A241D] ring-1 ring-[#7A241D]'
+                              : 'border-[#E4D9C8]'
+                          }`}
+                        >
+                          <ResilientImage
+                            src={img.url}
+                            alt={img.label}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-4">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                    Category &amp; Visibility
+                  </h2>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Category
+                    </label>
+                    <select
+                      value={form.category}
+                      onChange={(e) => setForm((prev) => ({...prev, category: e.target.value}))}
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    >
+                      {(settings?.homepage.categories || []).map((cat) => (
+                        <option key={cat.id} value={cat.name}>
+                          {cat.name}
+                        </option>
+                      ))}
+                      {form.category &&
+                        !(settings?.homepage.categories || []).some(
+                          (c) => c.name.toLowerCase() === form.category.toLowerCase(),
+                        ) && <option value={form.category}>{form.category}</option>}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Highlight Text
+                    </label>
+                    <input
+                      type="text"
+                      value={form.badge}
+                      onChange={(e) => setForm((prev) => ({...prev, badge: e.target.value}))}
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Publish Status
+                    </label>
+                    <select
+                      value={form.status}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, status: e.target.value as ProductStatus}))
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    >
+                      <option value="published">Published (Visible in Store)</option>
+                      <option value="draft">Draft (Hidden)</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs text-[#1F1A16] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.prepaidBonusEligible}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, prepaidBonusEligible: e.target.checked}))
+                      }
+                      className="accent-[#7A241D]"
+                    />
+                    <span>Eligible for Prepaid Free 5 Mukhi Gift</span>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 text-xs text-[#1F1A16] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.featured}
+                      onChange={(e) => setForm((prev) => ({...prev, featured: e.target.checked}))}
+                      className="accent-[#7A241D]"
+                    />
+                    <span>Feature in Storefront Highlights</span>
+                  </label>
+                </div>
+
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+                    <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                      Countdown Offer Timer
+                    </h2>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.countdownEnabled}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            countdownEnabled: e.target.checked,
+                            countdownEndsAt:
+                              e.target.checked && !prev.countdownEndsAt
+                                ? new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
+                                : prev.countdownEndsAt,
+                          }))
+                        }
+                        className="accent-[#7A241D]"
+                      />
+                      <span>{form.countdownEnabled ? 'ON' : 'OFF'}</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Timer Heading Label
+                    </label>
+                    <input
+                      type="text"
+                      value={form.countdownLabel}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, countdownLabel: e.target.value}))
+                      }
+                      placeholder="Sacred Offer Ends In"
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Ends At (Date &amp; Time)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={toDatetimeLocalValue(form.countdownEndsAt)}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          countdownEndsAt: e.target.value
+                            ? new Date(e.target.value).toISOString()
+                            : '',
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* TAB 3B: Homepage Banners, Categories, Story & Testimonials CMS */}
+        {activeTab === 'homepage' && settings && (
+          <div className="space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Homepage Banners, Categories &amp; Testimonials
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Upload or change the Summer Banner, Category Showcase, Heritage Story Banner image,
+                  and Customer Testimonials directly on your storefront.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => handleSaveSettings(settings)}
+                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+              >
+                {savingSettings ? 'Saving...' : 'Save Homepage Changes'}
+              </button>
+            </div>
+
+            {/* 0. Brand Logo & Server-Month Festival Backdrop */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+              <div className="border-b border-[#F3ECE1] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Store Logo &amp; Server-Month Festival Backdrop
+                </h2>
+                <p className="text-xs text-[#6B5E52]">
+                  Customize your header/search Brand Logo and seasonal ambient effects (Dec =
+                  Christmas Falling Ice/Snow, Oct–Nov = Diwali Clay Diyas &amp; Lights, etc.).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-6 space-y-3">
+                  <label className="block text-xs font-semibold text-[#4A3F35]">
+                    Store Brand Logo (Used in Header, Search &amp; Mobile Drawer)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] flex items-center justify-center overflow-hidden shrink-0">
+                      {settings.homepage.brandLogoUrl ? (
+                        <ResilientImage
+                          src={settings.homepage.brandLogoUrl}
+                          alt="Brand Logo"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <span className="text-[11px] text-[#8C7E70]">Default Lotus</span>
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        <label className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                          {uploadingTarget === 'brand-logo' ? 'Uploading...' : 'Upload Logo (PNG/JPG)'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) =>
+                              handleCmsImageUpload('brand-logo', e, (url) =>
+                                setSettings((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        homepage: {...prev.homepage, brandLogoUrl: url},
+                                      }
+                                    : prev,
+                                ),
+                              )
+                            }
+                            className="sr-only"
+                          />
+                        </label>
+                        {settings.homepage.brandLogoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                homepage: {...settings.homepage, brandLogoUrl: ''},
+                              })
+                            }
+                            className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
+                          >
+                            Reset Default
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={settings.homepage.brandLogoUrl || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {...settings.homepage, brandLogoUrl: e.target.value},
+                          })
+                        }
+                        placeholder="Optional custom logo URL or /uploads/..."
+                        className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Festival Ambient Background Theme
+                    </label>
+                    <select
+                      value={settings.homepage.festivalBackdrop?.mode || 'auto'}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            festivalBackdrop: {
+                              ...(settings.homepage.festivalBackdrop || {mode: 'auto'}),
+                              mode: e.target.value as FestivalThemeKey,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      <option value="auto">
+                        Auto — Match Server Month (Dec: Snow/Ice, Oct-Nov: Diwali Diyas, etc.)
+                      </option>
+                      <option value="christmas">Christmas &amp; Winter — Falling Snow / Ice</option>
+                      <option value="diwali">Diwali Deepotsav — Earthen Clay Diyas &amp; Lights</option>
+                      <option value="holi">Holi &amp; Vasanta — Floating Gulal Petals</option>
+                      <option value="navratri">Navratri — Marigold Temple Blooms</option>
+                      <option value="shivaratri">Maha Shivaratri — Bilva &amp; Winter Mist</option>
+                      <option value="summer">Summer Sanctum — Lotus Gold Petals</option>
+                      <option value="off">Disabled (Plain Warm Parchment)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Optional Top Festival Greeting Override
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.festivalBackdrop?.customMessage || ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            festivalBackdrop: {
+                              mode: settings.homepage.festivalBackdrop?.mode || 'auto',
+                              customMessage: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      placeholder="Leave blank to use automatic server-month festival title"
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 0B. Storefront Pages Countdown Timer (Home Hero, Category, Product, Cart & Info Pages) */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                    Storefront &amp; Pages Countdown Timer
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Switch a live countdown offer bar ON or OFF across Home, Categories, Products,
+                    Cart &amp; Checkout, Track Order, About Us, Contact Us, and Policies pages.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.homepage.pageCountdown?.enabled)}
+                    onChange={(e) => {
+                      const curr = settings.homepage.pageCountdown || {
+                        enabled: true,
+                        label: 'Sacred Sanctum & Free 5 Mukhi Prepaid Gift Offer Ends In',
+                        endsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+                        pages: ['home', 'category', 'product', 'cart', 'track', 'about', 'contact', 'policies'] as CountdownPageKey[],
+                      };
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          pageCountdown: {
+                            ...curr,
+                            enabled: e.target.checked,
+                            endsAt:
+                              e.target.checked && !curr.endsAt
+                                ? new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
+                                : curr.endsAt,
+                          },
+                        },
+                      });
+                    }}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>
+                    Page Countdowns ({settings.homepage.pageCountdown?.enabled ? 'ON' : 'OFF'})
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Countdown Offer Label
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.homepage.pageCountdown?.label || ''}
+                    onChange={(e) => {
+                      const curr = settings.homepage.pageCountdown || {
+                        enabled: true,
+                        label: '',
+                        endsAt: '',
+                        pages: ['home', 'category', 'product', 'cart', 'track', 'about', 'contact', 'policies'] as CountdownPageKey[],
+                      };
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          pageCountdown: {...curr, label: e.target.value},
+                        },
+                      });
+                    }}
+                    placeholder="Sacred Sanctum & Prepaid Gift Offer Ends In"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Ends At (Date &amp; Time)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={toDatetimeLocalValue(settings.homepage.pageCountdown?.endsAt)}
+                    onChange={(e) => {
+                      const curr = settings.homepage.pageCountdown || {
+                        enabled: true,
+                        label: 'Sacred Sanctum Offer Ends In',
+                        endsAt: '',
+                        pages: ['home', 'category', 'product', 'cart', 'track', 'about', 'contact', 'policies'] as CountdownPageKey[],
+                      };
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          pageCountdown: {
+                            ...curr,
+                            endsAt: e.target.value ? new Date(e.target.value).toISOString() : '',
+                          },
+                        },
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <p className="block text-xs font-semibold text-[#4A3F35] mb-2">
+                  Show Countdown Banner On Pages
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['home', 'Home Hero'],
+                      ['category', 'Category Pages'],
+                      ['product', 'Product Pages'],
+                      ['cart', 'Cart & Checkout'],
+                      ['track', 'Track Order'],
+                      ['about', 'About Us'],
+                      ['contact', 'Contact Us'],
+                      ['policies', 'Policies & Terms'],
+                    ] as Array<[CountdownPageKey, string]>
+                  ).map(([pageKey, pageLabel]) => {
+                    const activePages = settings.homepage.pageCountdown?.pages || [
+                      'home',
+                      'category',
+                      'product',
+                      'cart',
+                      'track',
+                      'about',
+                      'contact',
+                      'policies',
+                    ];
+                    const checked = activePages.includes(pageKey);
+                    return (
+                      <label
+                        key={pageKey}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded border cursor-pointer ${
+                          checked
+                            ? 'bg-[#FFF8EC] border-[#DFC48C] text-[#7A241D] font-semibold'
+                            : 'bg-[#FAF7F2] border-[#E4D9C8] text-[#6B5E52]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const nextPages = e.target.checked
+                              ? Array.from(new Set([...activePages, pageKey]))
+                              : activePages.filter((p) => p !== pageKey);
+                            const curr = settings.homepage.pageCountdown || {
+                              enabled: true,
+                              label: 'Sacred Sanctum Offer Ends In',
+                              endsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+                              pages: activePages,
+                            };
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                pageCountdown: {...curr, pages: nextPages},
+                              },
+                            });
+                          }}
+                          className="accent-[#7A241D]"
+                        />
+                        <span>{pageLabel}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 1. Summer Banner CMS (Image OR Video) */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Summer Season Banner (Image or Video)
+                </h2>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.homepage.summerBanner.enabled}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          summerBanner: {
+                            ...settings.homepage.summerBanner,
+                            enabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Display on Homepage</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Eyebrow Tag
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.homepage.summerBanner.eyebrow}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              summerBanner: {
+                                ...settings.homepage.summerBanner,
+                                eyebrow: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        CTA Target Category
+                      </label>
+                      <select
+                        value={settings.homepage.summerBanner.targetCategory}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              summerBanner: {
+                                ...settings.homepage.summerBanner,
+                                targetCategory: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="All">All Offerings</option>
+                        {settings.homepage.categories.map((cat) => (
+                          <option key={cat.id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Summer Banner Headline
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.summerBanner.title}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            summerBanner: {
+                              ...settings.homepage.summerBanner,
+                              title: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Subtitle Copy
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settings.homepage.summerBanner.subtitle}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            summerBanner: {
+                              ...settings.homepage.summerBanner,
+                              subtitle: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Button Label
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.summerBanner.ctaLabel}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            summerBanner: {
+                              ...settings.homepage.summerBanner,
+                              ctaLabel: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-3">
+                  <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                    <BannerMedia
+                      mediaType={settings.homepage.summerBanner.mediaType}
+                      imageUrl={settings.homepage.summerBanner.imageUrl}
+                      videoUrl={settings.homepage.summerBanner.videoUrl}
+                      alt="Summer Banner Preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            summerBanner: {...settings.homepage.summerBanner, mediaType: 'image'},
+                          },
+                        })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                        (settings.homepage.summerBanner.mediaType || 'image') === 'image'
+                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                      }`}
+                    >
+                      Photo Mode
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            summerBanner: {...settings.homepage.summerBanner, mediaType: 'video'},
+                          },
+                        })
+                      }
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                        settings.homepage.summerBanner.mediaType === 'video'
+                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                      }`}
+                    >
+                      Video Mode
+                    </button>
+                  </div>
+                  <label className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
+                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                    <span>
+                      {uploadingTarget === 'summer'
+                        ? 'Uploading...'
+                        : 'Upload Banner Photo OR Video (MP4/WebM)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                      onChange={(e) =>
+                        handleCmsMediaUpload('summer', e, (url, mediaType) =>
+                          setSettings((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  homepage: {
+                                    ...prev.homepage,
+                                    summerBanner: {
+                                      ...prev.homepage.summerBanner,
+                                      mediaType,
+                                      ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
+                                    },
+                                  },
+                                }
+                              : prev,
+                          ),
+                        )
+                      }
+                      className="sr-only"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      settings.homepage.summerBanner.mediaType === 'video'
+                        ? settings.homepage.summerBanner.videoUrl || ''
+                        : settings.homepage.summerBanner.imageUrl
+                    }
+                    placeholder={
+                      settings.homepage.summerBanner.mediaType === 'video'
+                        ? '/uploads/banner.mp4 or https://...'
+                        : '/uploads/banner.jpg'
+                    }
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          summerBanner: {
+                            ...settings.homepage.summerBanner,
+                            ...(settings.homepage.summerBanner.mediaType === 'video'
+                              ? {videoUrl: e.target.value}
+                              : {imageUrl: e.target.value}),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 1B. All Offerings Section: 1/2 + 1/2 Split Banners (Image OR Video) */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                    First &ldquo;All Offerings&rdquo; 1/2 + 1/2 Split Banners
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Displayed directly below the top &ldquo;All Categories&rdquo; shelf before
+                    Rudraksha. Supports image or video upload.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('categories')}
+                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                >
+                  Edit Category 1/2 + Full Banners →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {(['allSplitLeftBanner', 'allSplitRightBanner'] as const).map((slotKey) => {
+                  const banner = settings.homepage[slotKey];
+                  const slotLabel = slotKey === 'allSplitLeftBanner' ? 'Left 1/2 Banner' : 'Right 1/2 Banner';
+                  return (
+                    <div
+                      key={slotKey}
+                      className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#7A241D]">
+                          {slotLabel}
+                        </p>
+                        <div className="flex gap-1">
+                          {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() =>
+                                setSettings({
+                                  ...settings,
+                                  homepage: {
+                                    ...settings.homepage,
+                                    [slotKey]: {...banner, mediaType: mode},
+                                  },
+                                })
+                              }
+                              className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
+                                (banner.mediaType || 'image') === mode
+                                  ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                  : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                              }`}
+                            >
+                              {mode}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="aspect-[16/9] rounded-md overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                        <BannerMedia
+                          mediaType={banner.mediaType}
+                          imageUrl={banner.imageUrl}
+                          videoUrl={banner.videoUrl}
+                          alt={banner.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <label className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-white hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                        <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
+                        <span>
+                          {uploadingTarget === slotKey
+                            ? 'Uploading...'
+                            : `Upload ${slotLabel} Photo or Video`}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                          onChange={(e) =>
+                            handleCmsMediaUpload(slotKey, e, (url, mediaType) =>
+                              setSettings((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      homepage: {
+                                        ...prev.homepage,
+                                        [slotKey]: {
+                                          ...prev.homepage[slotKey],
+                                          mediaType,
+                                          ...(mediaType === 'video'
+                                            ? {videoUrl: url}
+                                            : {imageUrl: url}),
+                                        },
+                                      },
+                                    }
+                                  : prev,
+                              ),
+                            )
+                          }
+                          className="sr-only"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={banner.mediaType === 'video' ? banner.videoUrl || '' : banner.imageUrl}
+                        placeholder="Image or MP4/WebM URL"
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              [slotKey]: {
+                                ...banner,
+                                ...(banner.mediaType === 'video'
+                                  ? {videoUrl: e.target.value}
+                                  : {imageUrl: e.target.value}),
+                              },
+                            },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={banner.eyebrow}
+                        placeholder="Eyebrow"
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              [slotKey]: {...banner, eyebrow: e.target.value},
+                            },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={banner.title}
+                        placeholder="Headline"
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              [slotKey]: {...banner, title: e.target.value},
+                            },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={banner.subtitle}
+                        placeholder="Subtitle"
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              [slotKey]: {...banner, subtitle: e.target.value},
+                            },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={banner.ctaLabel}
+                          placeholder="CTA Label"
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                [slotKey]: {...banner, ctaLabel: e.target.value},
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        />
+                        <select
+                          value={banner.targetCategory}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                [slotKey]: {...banner, targetCategory: e.target.value},
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        >
+                          <option value="All">All Offerings</option>
+                          {settings.homepage.categories.map((cat) => (
+                            <option key={cat.id} value={cat.name}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 2. Quick Category Cards Overview */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Product Categories ({settings.homepage.categories.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('categories')}
+                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                >
+                  Open Full Category &amp; Banner Manager →
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {settings.homepage.categories.map((cat, idx) => (
+                  <div
+                    key={cat.id}
+                    className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg flex gap-4 items-center"
+                  >
+                    <div className="w-16 h-16 shrink-0 rounded overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                      <ResilientImage
+                        src={cat.imageUrl}
+                        alt={cat.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-[#1F1A16] truncate">{cat.name}</p>
+                      <p className="text-xs text-[#6B5E52] truncate">{cat.subtitle}</p>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[#4A3F35] mt-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cat.showOnHome !== false}
+                          onChange={(e) => {
+                            const next = [...settings.homepage.categories];
+                            next[idx] = {...cat, showOnHome: e.target.checked};
+                            setSettings({
+                              ...settings,
+                              homepage: {...settings.homepage, categories: next},
+                            });
+                          }}
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Show alternating shelf on Homepage</span>
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Story / Heritage Banner CMS */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+              <h2 className="font-display text-2xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
+                Heritage Story Banner
+              </h2>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Eyebrow Label
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.storyBanner.eyebrow}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            storyBanner: {
+                              ...settings.homepage.storyBanner,
+                              eyebrow: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Story Heading
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.storyBanner.title}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            storyBanner: {
+                              ...settings.homepage.storyBanner,
+                              title: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Primary Story Paragraph
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={settings.homepage.storyBanner.body}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            storyBanner: {
+                              ...settings.homepage.storyBanner,
+                              body: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Secondary Story Paragraph
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settings.homepage.storyBanner.secondaryBody}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            storyBanner: {
+                              ...settings.homepage.storyBanner,
+                              secondaryBody: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Artisan / Sanctum Caption
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.storyBanner.founderNote}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            storyBanner: {
+                              ...settings.homepage.storyBanner,
+                              founderNote: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-3">
+                  <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                    <BannerMedia
+                      mediaType={settings.homepage.storyBanner.mediaType}
+                      imageUrl={settings.homepage.storyBanner.imageUrl}
+                      videoUrl={settings.homepage.storyBanner.videoUrl}
+                      alt="Story Banner Preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              storyBanner: {...settings.homepage.storyBanner, mediaType: mode},
+                            },
+                          })
+                        }
+                        className={`px-2.5 py-1 text-[11px] font-semibold uppercase rounded border cursor-pointer ${
+                          (settings.homepage.storyBanner.mediaType || 'image') === mode
+                            ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                            : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
+                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                    <span>
+                      {uploadingTarget === 'story'
+                        ? 'Uploading...'
+                        : 'Upload Story Photo or Video (MP4/WebM)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                      onChange={(e) =>
+                        handleCmsMediaUpload('story', e, (url, mediaType) =>
+                          setSettings((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  homepage: {
+                                    ...prev.homepage,
+                                    storyBanner: {
+                                      ...prev.homepage.storyBanner,
+                                      mediaType,
+                                      ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
+                                    },
+                                  },
+                                }
+                              : prev,
+                          ),
+                        )
+                      }
+                      className="sr-only"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      settings.homepage.storyBanner.mediaType === 'video'
+                        ? settings.homepage.storyBanner.videoUrl || ''
+                        : settings.homepage.storyBanner.imageUrl
+                    }
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          storyBanner: {
+                            ...settings.homepage.storyBanner,
+                            ...(settings.homepage.storyBanner.mediaType === 'video'
+                              ? {videoUrl: e.target.value}
+                              : {imageUrl: e.target.value}),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Devotee Testimonials CMS */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Customer Testimonials ({settings.homepage.testimonials.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      homepage: {
+                        ...settings.homepage,
+                        testimonials: [
+                          ...settings.homepage.testimonials,
+                          {
+                            id: `test-${Date.now().toString().slice(-4)}`,
+                            customerName: 'New Devotee',
+                            locationRole: 'India · Verified Buyer',
+                            productPurchased: 'Nirakar Rudraksha',
+                            quote: 'Exceptional quality, timely delivery, and peaceful energy.',
+                          },
+                        ],
+                      },
+                    })
+                  }
+                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                >
+                  + Add Testimonial
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {settings.homepage.testimonials.map((t, idx) => (
+                  <div
+                    key={t.id}
+                    className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={t.customerName}
+                        placeholder="Customer Name"
+                        onChange={(e) => {
+                          const next = [...settings.homepage.testimonials];
+                          next[idx] = {...t, customerName: e.target.value};
+                          setSettings({
+                            ...settings,
+                            homepage: {...settings.homepage, testimonials: next},
+                          });
+                        }}
+                        className="flex-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                      />
+                      {settings.homepage.testimonials.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                testimonials: settings.homepage.testimonials.filter(
+                                  (_, i) => i !== idx,
+                                ),
+                              },
+                            })
+                          }
+                          className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                          aria-label="Remove testimonial"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={t.locationRole}
+                      placeholder="City · Role"
+                      onChange={(e) => {
+                        const next = [...settings.homepage.testimonials];
+                        next[idx] = {...t, locationRole: e.target.value};
+                        setSettings({
+                          ...settings,
+                          homepage: {...settings.homepage, testimonials: next},
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={t.productPurchased}
+                      placeholder="Product Purchased"
+                      onChange={(e) => {
+                        const next = [...settings.homepage.testimonials];
+                        next[idx] = {...t, productPurchased: e.target.value};
+                        setSettings({
+                          ...settings,
+                          homepage: {...settings.homepage, testimonials: next},
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                    />
+                    <textarea
+                      rows={3}
+                      value={t.quote}
+                      onChange={(e) => {
+                        const next = [...settings.homepage.testimonials];
+                        next[idx] = {...t, quote: e.target.value};
+                        setSettings({
+                          ...settings,
+                          homepage: {...settings.homepage, testimonials: next},
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 5. Google Business Reviews CMS */}
+            {settings.homepage.googleReviews && (
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                      Google Business Profile Reviews
+                    </h2>
+                    <p className="text-xs text-[#6B5E52]">
+                      Update your Google rating, review count, Google Maps URL, and verified
+                      review cards shown on the storefront.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.homepage.googleReviews.enabled}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              googleReviews: {
+                                ...settings.homepage.googleReviews!,
+                                enabled: e.target.checked,
+                              },
+                            },
+                          })
+                        }
+                        className="accent-[#7A241D]"
+                      />
+                      <span>Show on Storefront</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newRev: GoogleReviewItem = {
+                          id: `gr-${Date.now().toString().slice(-4)}`,
+                          reviewerName: 'New Google Reviewer',
+                          rating: 5,
+                          relativeTime: 'Just now',
+                          reviewText: 'Authentic sacred artifacts and smooth Shiprocket delivery.',
+                          verifiedPurchase: 'Certified Rudraksha',
+                        };
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            googleReviews: {
+                              ...settings.homepage.googleReviews!,
+                              reviews: [...settings.homepage.googleReviews!.reviews, newRev],
+                            },
+                          },
+                        });
+                      }}
+                      className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                    >
+                      + Add Google Review
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Google Business Name
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.homepage.googleReviews.businessName}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            googleReviews: {
+                              ...settings.homepage.googleReviews!,
+                              businessName: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Average Star Rating
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="1"
+                      max="5"
+                      value={settings.homepage.googleReviews.rating}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            googleReviews: {
+                              ...settings.homepage.googleReviews!,
+                              rating: Number(e.target.value || 4.9),
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs tabular-nums border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Total Google Reviews
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={settings.homepage.googleReviews.totalReviews}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            googleReviews: {
+                              ...settings.homepage.googleReviews!,
+                              totalReviews: Number(e.target.value || 0),
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs tabular-nums border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Google Maps / Business Profile URL
+                  </label>
+                  <input
+                    type="url"
+                    value={settings.homepage.googleReviews.googleProfileUrl}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          googleReviews: {
+                            ...settings.homepage.googleReviews!,
+                            googleProfileUrl: e.target.value,
+                          },
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {settings.homepage.googleReviews.reviews.map((rev, idx) => (
+                    <div
+                      key={rev.id}
+                      className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          value={rev.reviewerName}
+                          placeholder="Reviewer Name"
+                          onChange={(e) => {
+                            const next = [...settings.homepage.googleReviews!.reviews];
+                            next[idx] = {...rev, reviewerName: e.target.value};
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                googleReviews: {...settings.homepage.googleReviews!, reviews: next},
+                              },
+                            });
+                          }}
+                          className="flex-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                        />
+                        {settings.homepage.googleReviews!.reviews.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                homepage: {
+                                  ...settings.homepage,
+                                  googleReviews: {
+                                    ...settings.homepage.googleReviews!,
+                                    reviews: settings.homepage.googleReviews!.reviews.filter(
+                                      (_, i) => i !== idx,
+                                    ),
+                                  },
+                                },
+                              })
+                            }
+                            className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                            aria-label="Remove Google review"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={rev.rating}
+                          onChange={(e) => {
+                            const next = [...settings.homepage.googleReviews!.reviews];
+                            next[idx] = {...rev, rating: Number(e.target.value)};
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                googleReviews: {...settings.homepage.googleReviews!, reviews: next},
+                              },
+                            });
+                          }}
+                          className="px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        >
+                          {[5, 4, 3, 2, 1].map((r) => (
+                            <option key={r} value={r}>
+                              {r} Stars
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={rev.relativeTime}
+                          placeholder="e.g. 2 weeks ago"
+                          onChange={(e) => {
+                            const next = [...settings.homepage.googleReviews!.reviews];
+                            next[idx] = {...rev, relativeTime: e.target.value};
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                googleReviews: {...settings.homepage.googleReviews!, reviews: next},
+                              },
+                            });
+                          }}
+                          className="px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={rev.verifiedPurchase || ''}
+                        placeholder="Item Bought"
+                        onChange={(e) => {
+                          const next = [...settings.homepage.googleReviews!.reviews];
+                          next[idx] = {...rev, verifiedPurchase: e.target.value};
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              googleReviews: {...settings.homepage.googleReviews!, reviews: next},
+                            },
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <textarea
+                        rows={3}
+                        value={rev.reviewText}
+                        onChange={(e) => {
+                          const next = [...settings.homepage.googleReviews!.reviews];
+                          next[idx] = {...rev, reviewText: e.target.value};
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              googleReviews: {...settings.homepage.googleReviews!, reviews: next},
+                            },
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3C: Category Manager + Per-Category 1/2 Split & 1 Whole Banner CMS */}
+        {activeTab === 'categories' && settings && (
+          <div className="space-y-8">
+            <div>
+              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                Categories &amp; Alternating Section Banners
+              </h1>
+              <p className="text-sm text-[#6B5E52]">
+                Create or rename product categories and customize the 1/2 + 1/2 split banners and
+                1 full-width banner displayed below each category on the homepage.
+              </p>
+            </div>
+
+            {/* Create New Category Card */}
+            <form
+              onSubmit={handleCreateCategory}
+              className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
+            >
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                Add New Product Category
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Category Name *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newCatName}
+                    onChange={(e) => {
+                      setNewCatName(e.target.value);
+                      if (!newCatSlug) setNewCatSlug(slugify(e.target.value));
+                    }}
+                    placeholder="e.g. Temple Incense & Diyas"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    URL Slug
+                  </label>
+                  <input
+                    type="text"
+                    value={newCatSlug}
+                    onChange={(e) => setNewCatSlug(e.target.value)}
+                    placeholder="temple-incense"
+                    className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Short Description
+                  </label>
+                  <input
+                    type="text"
+                    value={newCatSubtitle}
+                    onChange={(e) => setNewCatSubtitle(e.target.value)}
+                    placeholder="Handcrafted temple dhoop, lamps & worship kits"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div className="md:col-span-3 flex items-center gap-2">
+                  <label className="flex-1 text-center px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                    {uploadingTarget === 'new-cat' ? 'Uploading...' : 'Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) =>
+                        handleCmsImageUpload('new-cat', e, (url) => setNewCatImage(url))
+                      }
+                      className="sr-only"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={savingCategory}
+                    className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer shrink-0"
+                  >
+                    {savingCategory ? 'Creating...' : '+ Create'}
+                  </button>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCatShowOnHome}
+                  onChange={(e) => setNewCatShowOnHome(e.target.checked)}
+                  className="accent-[#7A241D]"
+                />
+                <span>Show this category + split/full banner rhythm on Homepage</span>
+              </label>
+            </form>
+
+            {/* Existing Categories & Per-Category Split/Full Banners */}
+            <div className="space-y-6">
+              {settings.homepage.categories.map((cat, idx) => {
+                const count = products.filter(
+                  (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+                ).length;
+
+                const updateCatField = (patch: Partial<CategoryHighlight>) => {
+                  const nextCats = [...settings.homepage.categories];
+                  nextCats[idx] = {...cat, ...patch};
+                  setSettings({
+                    ...settings,
+                    homepage: {...settings.homepage, categories: nextCats},
+                  });
+                };
+
+                const updateCatBanner = (
+                  key: 'splitLeftBanner' | 'splitRightBanner' | 'fullBanner',
+                  patch: Partial<BannerBlock>,
+                ) => {
+                  const existingBanner: BannerBlock = cat[key] || {
+                    eyebrow: cat.name,
+                    title: cat.name,
+                    subtitle: cat.subtitle,
+                    ctaLabel: `Shop ${cat.name}`,
+                    targetCategory: cat.name,
+                    imageUrl: cat.imageUrl,
+                  };
+                  updateCatField({[key]: {...existingBanner, ...patch}});
+                };
+
+                return (
+                  <div
+                    key={cat.id}
+                    className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-4">
+                      <div className="flex items-center gap-4">
+                        <div className="w-16 h-16 rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1] shrink-0">
+                          <ResilientImage
+                            src={cat.imageUrl}
+                            alt={cat.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div>
+                          <h3 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                            {cat.name}{' '}
+                            <span className="text-xs font-sans font-normal text-[#6B5E52]">
+                              ({count} product{count === 1 ? '' : 's'})
+                            </span>
+                          </h3>
+                          <p className="text-xs text-[#6B5E52] font-mono-tabular">/category/{cat.slug}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={savingCategory}
+                          onClick={() => handleUpdateCategory(cat)}
+                          className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                        >
+                          Save Category &amp; Banners
+                        </button>
+                        {settings.homepage.categories.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(cat)}
+                            className="px-3 py-2 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] hover:bg-[#FAF7F2] rounded cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                      <div className="md:col-span-3">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Category Name
+                        </label>
+                        <input
+                          type="text"
+                          value={cat.name}
+                          onChange={(e) => updateCatField({name: e.target.value})}
+                          className="w-full px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Slug
+                        </label>
+                        <input
+                          type="text"
+                          value={cat.slug}
+                          onChange={(e) => updateCatField({slug: slugify(e.target.value)})}
+                          className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div className="md:col-span-4">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Subtitle
+                        </label>
+                        <input
+                          type="text"
+                          value={cat.subtitle}
+                          onChange={(e) => updateCatField({subtitle: e.target.value})}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div className="md:col-span-3 flex items-end gap-2">
+                        <label className="flex-1 text-center px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                          {uploadingTarget === `${cat.id}-thumb` ? 'Uploading...' : 'Change Photo'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) =>
+                              handleCmsImageUpload(`${cat.id}-thumb`, e, (url) =>
+                                updateCatField({imageUrl: url}),
+                              )
+                            }
+                            className="sr-only"
+                          />
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-xs text-[#1F1A16] pb-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cat.showOnHome !== false}
+                            onChange={(e) => updateCatField({showOnHome: e.target.checked})}
+                            className="accent-[#7A241D]"
+                          />
+                          <span>Home</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Category Countdown Timer Controls */}
+                    <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                      <label className="md:col-span-3 inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(cat.countdownEnabled)}
+                          onChange={(e) =>
+                            updateCatField({
+                              countdownEnabled: e.target.checked,
+                              countdownEndsAt:
+                                e.target.checked && !cat.countdownEndsAt
+                                  ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                                  : cat.countdownEndsAt,
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Category Countdown Timer ({cat.countdownEnabled ? 'ON' : 'OFF'})</span>
+                      </label>
+                      <div className="md:col-span-5">
+                        <input
+                          type="text"
+                          value={cat.countdownLabel || ''}
+                          onChange={(e) => updateCatField({countdownLabel: e.target.value})}
+                          placeholder={`${cat.name} Sanctum Offer Ends In`}
+                          className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div className="md:col-span-4">
+                        <input
+                          type="datetime-local"
+                          value={toDatetimeLocalValue(cat.countdownEndsAt)}
+                          onChange={(e) =>
+                            updateCatField({
+                              countdownEndsAt: e.target.value
+                                ? new Date(e.target.value).toISOString()
+                                : '',
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* 1/2 Left, 1/2 Right & 1 Full Banner editors (Image OR Video) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
+                      {(
+                        [
+                          {key: 'splitLeftBanner', label: '1/2 Left Banner'},
+                          {key: 'splitRightBanner', label: '1/2 Right Banner'},
+                          {key: 'fullBanner', label: '1 Full-Width ("Whole") Banner'},
+                        ] as const
+                      ).map(({key, label}) => {
+                        const b = cat[key];
+                        return (
+                          <div
+                            key={key}
+                            className="p-3.5 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7A241D]">
+                                {label}
+                              </p>
+                              <div className="flex gap-1">
+                                {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() => updateCatBanner(key, {mediaType: mode})}
+                                    className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
+                                      (b?.mediaType || 'image') === mode
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    {mode}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="aspect-[16/9] rounded overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                              <BannerMedia
+                                mediaType={b?.mediaType}
+                                imageUrl={b?.imageUrl || cat.imageUrl}
+                                videoUrl={b?.videoUrl}
+                                alt={b?.title || cat.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <label className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-[#CDBEAA] rounded cursor-pointer">
+                              <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
+                              <span>
+                                {uploadingTarget === `${cat.id}-${key}`
+                                  ? 'Uploading...'
+                                  : 'Upload Image or Video'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                                onChange={(e) =>
+                                  handleCmsMediaUpload(`${cat.id}-${key}`, e, (url, mediaType) =>
+                                    updateCatBanner(key, {
+                                      mediaType,
+                                      ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
+                                    }),
+                                  )
+                                }
+                                className="sr-only"
+                              />
+                            </label>
+                            <input
+                              type="text"
+                              value={b?.mediaType === 'video' ? b?.videoUrl || '' : b?.imageUrl || ''}
+                              placeholder="Image or MP4/WebM URL"
+                              onChange={(e) =>
+                                updateCatBanner(
+                                  key,
+                                  b?.mediaType === 'video'
+                                    ? {videoUrl: e.target.value}
+                                    : {imageUrl: e.target.value},
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={b?.title || ''}
+                              placeholder="Banner Headline"
+                              onChange={(e) => updateCatBanner(key, {title: e.target.value})}
+                              className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={b?.subtitle || ''}
+                              placeholder="Banner Subtitle"
+                              onChange={(e) => updateCatBanner(key, {subtitle: e.target.value})}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={b?.ctaLabel || ''}
+                              placeholder="Button Text"
+                              onChange={(e) => updateCatBanner(key, {ctaLabel: e.target.value})}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3D: Navigation Menu Builder (Rename, Reorder, Create, External Links) */}
+        {activeTab === 'menu' && settings && (
+          <div className="space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Navigation Menu Builder
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Rename header links, map to any category page, reorder navigation, or add custom
+                  external links (e.g. Blog, WhatsApp catalog, YouTube aarti).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => handleSaveSettings(settings)}
+                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+              >
+                {savingSettings ? 'Saving Menu...' : 'Save Navigation Menu'}
+              </button>
+            </div>
+
+            {/* Add New Menu Item */}
+            <form
+              onSubmit={handleAddMenuItem}
+              className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
+            >
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                Create New Menu Link (Internal Category, Page, or External URL)
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Menu Label *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newMenuLabel}
+                    onChange={(e) => setNewMenuLabel(e.target.value)}
+                    placeholder="e.g. Temple Blog / Instagram"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Link Target Type
+                  </label>
+                  <select
+                    value={newMenuType}
+                    onChange={(e) => setNewMenuType(e.target.value as MenuLinkType)}
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  >
+                    <option value="category">Category Page</option>
+                    <option value="external">External Website Link (https://)</option>
+                    <option value="home">Home Page</option>
+                    <option value="track">Track Order</option>
+                    <option value="about">About Us</option>
+                    <option value="contact">Contact Us</option>
+                    <option value="policies">Policies &amp; Terms</option>
+                    <option value="account">Customer Account</option>
+                    <option value="admin">Admin Panel</option>
+                  </select>
+                </div>
+
+                {newMenuType === 'category' && (
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Target Category
+                    </label>
+                    <select
+                      value={newMenuCatSlug}
+                      onChange={(e) => setNewMenuCatSlug(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      <option value="all">All Products Page</option>
+                      {settings.homepage.categories.map((cat) => (
+                        <option key={cat.id} value={cat.slug}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {newMenuType === 'external' && (
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      External URL (https://...) *
+                    </label>
+                    <input
+                      required
+                      type="url"
+                      value={newMenuExtUrl}
+                      onChange={(e) => setNewMenuExtUrl(e.target.value)}
+                      placeholder="https://example.com"
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                )}
+
+                <div className="md:col-span-2 flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="w-full px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                  >
+                    + Add Link
+                  </button>
+                </div>
+              </div>
+
+              {newMenuType === 'external' && (
+                <label className="inline-flex items-center gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newMenuNewTab}
+                    onChange={(e) => setNewMenuNewTab(e.target.checked)}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Open external link in new browser tab</span>
+                </label>
+              )}
+            </form>
+
+            {/* Existing Menu Items Editor with Small Icon / Logo + Sub-Menus */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                Current Header Navigation Links ({settings.menu.length}) — Icons &amp; Sub-Menus
+              </h2>
+
+              <div className="space-y-4">
+                {settings.menu.map((item, idx) => {
+                  const subList: MenuSubItemConfig[] = item.children || [];
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
+                    >
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                        <div className="lg:col-span-3">
+                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                            Display Name
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded border border-[#E4D9C8] bg-white flex items-center justify-center shrink-0">
+                              <MenuIconGraphic
+                                iconKey={item.iconKey}
+                                iconUrl={item.iconUrl}
+                                className="w-4 h-4"
+                              />
+                            </span>
+                            <input
+                              type="text"
+                              value={item.label}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, label: e.target.value};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="lg:col-span-2">
+                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                            Small Icon / Logo
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={item.iconKey || 'none'}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, iconKey: e.target.value as MenuIconKey};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="w-full px-2 py-1.5 text-[11px] border border-[#E4D9C8] rounded bg-white"
+                            >
+                              {MENU_ICON_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <label
+                              title="Upload custom small icon/logo"
+                              className="px-2 py-1.5 text-[10px] font-semibold bg-white border border-[#CDBEAA] rounded cursor-pointer shrink-0"
+                            >
+                              {uploadingTarget === `menu-icon-${item.id}` ? '...' : 'Img'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) =>
+                                  handleCmsImageUpload(`menu-icon-${item.id}`, e, (url) => {
+                                    setSettings((prev) => {
+                                      if (!prev) return prev;
+                                      const next = [...prev.menu];
+                                      next[idx] = {...next[idx], iconUrl: url};
+                                      return {...prev, menu: next};
+                                    });
+                                  })
+                                }
+                                className="sr-only"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        <div className="lg:col-span-2">
+                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                            Destination Type
+                          </label>
+                          <select
+                            value={item.linkType}
+                            onChange={(e) => {
+                              const nextType = e.target.value as MenuLinkType;
+                              const next = [...settings.menu];
+                              next[idx] = {
+                                ...item,
+                                linkType: nextType,
+                                categorySlug:
+                                  nextType === 'category' ? item.categorySlug || 'all' : undefined,
+                                externalUrl:
+                                  nextType === 'external'
+                                    ? item.externalUrl || 'https://'
+                                    : undefined,
+                              };
+                              setSettings({...settings, menu: next});
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                          >
+                            <option value="home">Home</option>
+                            <option value="category">Category Page</option>
+                            <option value="external">External URL</option>
+                            <option value="track">Track Order</option>
+                            <option value="about">About Us</option>
+                            <option value="contact">Contact Us</option>
+                            <option value="policies">Policies &amp; Terms</option>
+                            <option value="account">Account</option>
+                            <option value="admin">Admin Panel</option>
+                          </select>
+                        </div>
+
+                        <div className="lg:col-span-3">
+                          {item.linkType === 'category' ? (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                Category Slug
+                              </label>
+                              <select
+                                value={item.categorySlug || 'all'}
+                                onChange={(e) => {
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, categorySlug: e.target.value};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                              >
+                                <option value="all">All Categories</option>
+                                {settings.homepage.categories.map((cat) => (
+                                  <option key={cat.id} value={cat.slug}>
+                                    {cat.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : item.linkType === 'external' ? (
+                            <div>
+                              <label className="flex items-center gap-1 text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                <ExternalLink className="w-3 h-3 text-[#7A241D]" />
+                                <span>External URL</span>
+                              </label>
+                              <input
+                                type="url"
+                                value={item.externalUrl || ''}
+                                onChange={(e) => {
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, externalUrl: e.target.value};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                placeholder="https://..."
+                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                              />
+                            </div>
+                          ) : (
+                            <div className="text-xs text-[#6B5E52] pt-4">
+                              Route: <span className="font-mono-tabular">{item.linkType}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="lg:col-span-2 flex items-center justify-end gap-1.5 pt-3 lg:pt-4">
+                          <label className="inline-flex items-center gap-1 text-[11px] text-[#4A3F35] mr-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={item.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, enabled: e.target.checked};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Show</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => moveMenuItem(idx, -1)}
+                            disabled={idx === 0}
+                            className="p-1.5 rounded border border-[#E4D9C8] bg-white disabled:opacity-40 cursor-pointer"
+                            aria-label="Move up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveMenuItem(idx, 1)}
+                            disabled={idx === settings.menu.length - 1}
+                            className="p-1.5 rounded border border-[#E4D9C8] bg-white disabled:opacity-40 cursor-pointer"
+                            aria-label="Move down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          {settings.menu.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettings({
+                                  ...settings,
+                                  menu: settings.menu.filter((_, i) => i !== idx),
+                                })
+                              }
+                              className="p-1.5 rounded border border-[#E4D9C8] bg-white text-[#7A241D] cursor-pointer"
+                              aria-label="Delete menu item"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Sub-Menu Builder for this Parent Item */}
+                      <div className="pl-4 sm:pl-6 pt-2 border-t border-[#E4D9C8]/80 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5E52]">
+                            Sub-Menu Items ({subList.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newSub: MenuSubItemConfig = {
+                                id: `sub-${Date.now().toString().slice(-5)}`,
+                                label: 'New Sub-Link',
+                                linkType: 'category',
+                                categorySlug:
+                                  settings.homepage.categories[0]?.slug || 'all',
+                                iconKey: 'lotus',
+                                enabled: true,
+                              };
+                              const next = [...settings.menu];
+                              next[idx] = {...item, children: [...subList, newSub]};
+                              setSettings({...settings, menu: next});
+                            }}
+                            className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                          >
+                            + Add Sub-Menu Link
+                          </button>
+                        </div>
+
+                        {subList.map((sub, subIdx) => (
+                          <div
+                            key={sub.id}
+                            className="p-2.5 rounded-lg bg-white border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-2 items-center"
+                          >
+                            <div className="md:col-span-3 flex items-center gap-1.5">
+                              <MenuIconGraphic
+                                iconKey={sub.iconKey}
+                                iconUrl={sub.iconUrl}
+                                className="w-3.5 h-3.5 shrink-0"
+                              />
+                              <input
+                                type="text"
+                                value={sub.label}
+                                onChange={(e) => {
+                                  const nextSubs = [...subList];
+                                  nextSubs[subIdx] = {...sub, label: e.target.value};
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, children: nextSubs};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                placeholder="Sub-menu Label"
+                                className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              />
+                            </div>
+                            <div className="md:col-span-2 flex items-center gap-1">
+                              <select
+                                value={sub.iconKey || 'none'}
+                                onChange={(e) => {
+                                  const nextSubs = [...subList];
+                                  nextSubs[subIdx] = {
+                                    ...sub,
+                                    iconKey: e.target.value as MenuIconKey,
+                                  };
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, children: nextSubs};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                className="w-full px-1.5 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              >
+                                {MENU_ICON_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <label
+                                title="Upload sub-item icon"
+                                className="px-1.5 py-1 text-[10px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer"
+                              >
+                                Img
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) =>
+                                    handleCmsImageUpload(`sub-icon-${sub.id}`, e, (url) => {
+                                      setSettings((prev) => {
+                                        if (!prev) return prev;
+                                        const next = [...prev.menu];
+                                        const subs = [...(next[idx].children || [])];
+                                        subs[subIdx] = {...subs[subIdx], iconUrl: url};
+                                        next[idx] = {...next[idx], children: subs};
+                                        return {...prev, menu: next};
+                                      });
+                                    })
+                                  }
+                                  className="sr-only"
+                                />
+                              </label>
+                            </div>
+                            <div className="md:col-span-3">
+                              <select
+                                value={sub.linkType}
+                                onChange={(e) => {
+                                  const nextSubs = [...subList];
+                                  nextSubs[subIdx] = {
+                                    ...sub,
+                                    linkType: e.target.value as MenuLinkType,
+                                  };
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, children: nextSubs};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              >
+                                <option value="category">Category Page</option>
+                                <option value="external">External URL</option>
+                                <option value="about">About Us</option>
+                                <option value="contact">Contact Us</option>
+                                <option value="policies">Policies</option>
+                                <option value="track">Track Order</option>
+                                <option value="account">Account</option>
+                              </select>
+                            </div>
+                            <div className="md:col-span-3">
+                              {sub.linkType === 'category' ? (
+                                <select
+                                  value={sub.categorySlug || 'all'}
+                                  onChange={(e) => {
+                                    const nextSubs = [...subList];
+                                    nextSubs[subIdx] = {...sub, categorySlug: e.target.value};
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                >
+                                  <option value="all">All Categories</option>
+                                  {settings.homepage.categories.map((cat) => (
+                                    <option key={cat.id} value={cat.slug}>
+                                      {cat.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : sub.linkType === 'external' ? (
+                                <input
+                                  type="url"
+                                  value={sub.externalUrl || ''}
+                                  onChange={(e) => {
+                                    const nextSubs = [...subList];
+                                    nextSubs[subIdx] = {...sub, externalUrl: e.target.value};
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                  placeholder="https://..."
+                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                              ) : (
+                                <span className="text-[11px] text-[#6B5E52]">
+                                  /{sub.linkType}
+                                </span>
+                              )}
+                            </div>
+                            <div className="md:col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextSubs = subList.filter((_, i) => i !== subIdx);
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, children: nextSubs};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                aria-label="Remove sub-menu link"
+                                className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: Orders & Shiprocket Dispatch */}
+        {activeTab === 'orders' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                Orders &amp; Shiprocket Courier Dispatch
+              </h1>
+              <p className="text-sm text-[#6B5E52]">
+                View gateway payments, schedule Shiprocket pickups, generate AWB tracking codes, and
+                trigger shipping emails.
+              </p>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-12 text-center">
+                <p className="font-display text-2xl text-[#1F1A16] mb-1">No orders placed yet</p>
+                <p className="text-sm text-[#6B5E52]">
+                  Orders placed through the storefront checkout will appear here immediately.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {orders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[#F3ECE1]">
+                      <div>
+                        <span className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
+                          {order.orderNumber}
+                        </span>
+                        <span className="mx-2 text-[#CDBEAA]">·</span>
+                        <span className="text-sm font-semibold text-[#1F1A16]">
+                          {order.customerName}
+                        </span>
+                        <span className="mx-2 text-[#CDBEAA]">·</span>
+                        <span className="text-xs text-[#6B5E52]">
+                          {order.paymentGatewayName || order.paymentMethod.toUpperCase()}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        {!order.shipment ? (
+                          <button
+                            type="button"
+                            disabled={dispatchingOrderId === order.id}
+                            onClick={() => handleDispatchShiprocket(order.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>
+                              {dispatchingOrderId === order.id
+                                ? 'Scheduling...'
+                                : 'Ship via Shiprocket'}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="text-xs font-mono-tabular font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2.5 py-1 rounded">
+                            {order.shipment.courierName} · AWB: {order.shipment.awbCode}
+                          </span>
+                        )}
+
+                        <select
+                          value={order.status}
+                          onChange={(e) =>
+                            handleOrderStatusChange(order.id, e.target.value as OrderStatus)
+                          }
+                          aria-label={`Order status for ${order.orderNumber}`}
+                          className="px-2.5 py-1 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2] capitalize"
+                        >
+                          <option value="processing">Processing</option>
+                          <option value="shipped">Shipped</option>
+                          <option value="delivered">Delivered</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#4A3F35]">
+                      <div>
+                        <p className="text-[#8C7E70] mb-1">Delivery Address</p>
+                        <p>
+                          {order.address}, {order.city}
+                          {order.state ? `, ${order.state}` : ''} — {order.pinCode}
+                        </p>
+                        <p className="mt-1 text-[#6B5E52]">
+                          Phone: {order.phone} {order.email ? `· ${order.email}` : ''}
+                        </p>
+                        {order.gotraNote && (
+                          <p className="mt-1.5 text-[#7A241D]">
+                            <strong>Sankalp / Gotra:</strong> {order.gotraNote}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="text-[#8C7E70] mb-1">Items ({order.items.length})</p>
+                        <ul className="space-y-1">
+                          {order.items.map((item, idx) => (
+                            <li key={`${item.sku}-${idx}`} className="flex justify-between">
+                              <span>
+                                {item.productName} × {item.quantity}
+                              </span>
+                              <span className="tabular-nums font-medium">
+                                {item.isFreeGift ? 'FREE' : formatINR(item.lineTotal)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 pt-2 border-t border-[#F3ECE1] flex justify-between font-bold text-sm text-[#1F1A16] tabular-nums">
+                          <span>Total ({order.displayCurrency || 'INR'} view)</span>
+                          <span>{formatINR(order.totalAmount)}</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: Indian Payment Gateways, Multi-Currency & Shiprocket Config */}
+        {activeTab === 'payments' && settings && (
+          <div className="space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Indian Payment Gateways, Currency &amp; Shiprocket
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  INR is your main currency. Enable USD, EUR &amp; GBP conversion, toggle Indian
+                  gateways, and configure Shiprocket pickup details.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => handleSaveSettings(settings)}
+                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+              >
+                {savingSettings ? 'Saving...' : 'Save Settings'}
+              </button>
+            </div>
+
+            {/* Currency Section */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#9A6F26]" />
+                <span>Multi-Currency Settings (Main Currency: INR)</span>
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Default Storefront Currency
+                  </label>
+                  <select
+                    value={settings.currency.defaultCurrency}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        currency: {
+                          ...settings.currency,
+                          defaultCurrency: e.target.value as CurrencyCode,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    <option value="INR">INR (₹) — Main Currency</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="EUR">EUR (€)</option>
+                    <option value="GBP">GBP (£)</option>
+                  </select>
+                </div>
+                {(['USD', 'EUR', 'GBP'] as const).map((code) => (
+                  <div key={code}>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      1 INR = ? {code}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      min="0.0001"
+                      value={settings.currency.rates[code] ?? DEFAULT_CURRENCY_CONFIG.rates[code]}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          currency: {
+                            ...settings.currency,
+                            rates: {
+                              ...settings.currency.rates,
+                              [code]: Number(e.target.value || DEFAULT_CURRENCY_CONFIG.rates[code]),
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Indian Payment Gateways */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#9A6F26]" />
+                <span>Indian Payment Gateways</span>
+              </h2>
+              <p className="text-xs text-[#6B5E52]">
+                Enable or disable gateways shown at checkout. Store private API secrets
+                (`RAZORPAY_KEY_SECRET`, `CASHFREE_SECRET_KEY`, etc.) safely in server environment
+                variables.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {settings.gateways.map((gw, idx) => (
+                  <div
+                    key={gw.id}
+                    className="border border-[#E4D9C8] rounded-lg p-4 bg-[#FAF7F2] space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-[#1F1A16]">{gw.name}</p>
+                        <p className="text-xs text-[#6B5E52]">{gw.subtitle}</p>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={gw.enabled}
+                          onChange={(e) => {
+                            const next = [...settings.gateways];
+                            next[idx] = {...gw, enabled: e.target.checked};
+                            setSettings({...settings, gateways: next});
+                          }}
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    </div>
+
+                    {!gw.isCod && gw.id !== 'upi_direct' && (
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="col-span-2">
+                          <input
+                            type="text"
+                            value={gw.publicKeyOrMerchantId}
+                            onChange={(e) => {
+                              const next = [...settings.gateways];
+                              next[idx] = {...gw, publicKeyOrMerchantId: e.target.value};
+                              setSettings({...settings, gateways: next});
+                            }}
+                            placeholder="Public Key ID / Merchant ID"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                          />
+                        </div>
+                        <select
+                          value={gw.mode}
+                          onChange={(e) => {
+                            const next = [...settings.gateways];
+                            next[idx] = {...gw, mode: e.target.value as 'test' | 'live'};
+                            setSettings({...settings, gateways: next});
+                          }}
+                          className="px-2 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                        >
+                          <option value="test">Test</option>
+                          <option value="live">Live</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {envSecrets[gw.id] !== undefined && (
+                      <p className="text-[11px] text-[#6B5E52]">
+                        Server Secret Status:{' '}
+                        <span
+                          className={
+                            envSecrets[gw.id] ? 'text-[#2E6F40] font-semibold' : 'text-[#9A6F26]'
+                          }
+                        >
+                          {envSecrets[gw.id]
+                            ? 'Configured in server Secrets'
+                            : 'Ready for .env secret when going live'}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Shiprocket Pickup Config */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#9A6F26]" />
+                <span>Shiprocket Courier Configuration</span>
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Pickup Location Name
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.shiprocket.pickupLocation}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        shiprocket: {...settings.shiprocket, pickupLocation: e.target.value},
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Warehouse Origin PIN Code
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={settings.shiprocket.originPinCode}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        shiprocket: {...settings.shiprocket, originPinCode: e.target.value},
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Default Parcel Weight (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={settings.shiprocket.defaultWeightKg}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        shiprocket: {
+                          ...settings.shiprocket,
+                          defaultWeightKg: Number(e.target.value || 0.35),
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-[#6B5E52]">
+                Live Shiprocket API Status:{' '}
+                <strong className={envSecrets.shiprocket ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
+                  {envSecrets.shiprocket
+                    ? 'Connected (SHIPROCKET_EMAIL & SHIPROCKET_PASSWORD active)'
+                    : 'Zone Estimator Mode (add SHIPROCKET_EMAIL & SHIPROCKET_PASSWORD in Secrets for live AWB creation)'}
+                </strong>
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: Email Dispatch & Product Notifications */}
+        {activeTab === 'notifications' && settings && (
+          <div className="space-y-8">
+            <div>
+              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                Email Dispatch &amp; Product Notifications
+              </h1>
+              <p className="text-sm text-[#6B5E52]">
+                Configure SMTP order &amp; shipping emails and send restock or new-product
+                notifications to subscribers.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left: SMTP Settings + Test Email */}
+              <div className="lg:col-span-6 space-y-6">
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-[#9A6F26]" />
+                      <span>SMTP Email Settings</span>
+                    </h2>
+                    <button
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={() => handleSaveSettings(settings)}
+                      className="px-4 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] rounded cursor-pointer"
+                    >
+                      Save SMTP
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        From Name
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.email.fromName}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            email: {...settings.email, fromName: e.target.value},
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        From Email
+                      </label>
+                      <input
+                        type="email"
+                        value={settings.email.fromEmail}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            email: {...settings.email, fromEmail: e.target.value},
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        SMTP Host
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.email.smtpHost}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            email: {...settings.email, smtpHost: e.target.value},
+                          })
+                        }
+                        placeholder="smtp.gmail.com"
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        SMTP Port &amp; User
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          value={settings.email.smtpPort}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {...settings.email, smtpPort: Number(e.target.value || 587)},
+                            })
+                          }
+                          className="w-20 px-2 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                        <input
+                          type="text"
+                          value={settings.email.smtpUser}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {...settings.email, smtpUser: e.target.value},
+                            })
+                          }
+                          placeholder="SMTP username"
+                          className="flex-1 px-2.5 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-[#6B5E52]">
+                    SMTP Password Status:{' '}
+                    <strong className={envSecrets.smtp ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
+                      {envSecrets.smtp
+                        ? 'Live SMTP active via SMTP_PASS secret'
+                        : 'Preview Log Mode (set SMTP_HOST, SMTP_USER, SMTP_PASS in Secrets for live delivery)'}
+                    </strong>
+                  </p>
+
+                  <form onSubmit={handleSendTestEmail} className="pt-3 border-t border-[#F3ECE1] flex gap-2">
+                    <input
+                      required
+                      type="email"
+                      value={testEmailTo}
+                      onChange={(e) => setTestEmailTo(e.target.value)}
+                      placeholder="Send test email to..."
+                      className="flex-1 px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] rounded cursor-pointer whitespace-nowrap"
+                    >
+                      Send Test
+                    </button>
+                  </form>
+                </div>
+
+                {/* Email Dispatch Log */}
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                    Email Dispatch Log ({emailLogs.length})
+                  </h2>
+                  {emailLogs.length === 0 ? (
+                    <p className="text-xs text-[#6B5E52]">
+                      Order confirmations, Shiprocket alerts, and product broadcasts appear here.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      {emailLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#1F1A16] truncate">
+                              {log.subject}
+                            </span>
+                            <span
+                              className={
+                                log.status === 'sent'
+                                  ? 'text-[#2E6F40] font-semibold'
+                                  : 'text-[#9A6F26] font-semibold'
+                              }
+                            >
+                              {log.status}
+                            </span>
+                          </div>
+                          <p className="text-[#6B5E52] mt-0.5">
+                            To: {log.to} · {log.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Broadcast Product Notification */}
+              <div className="lg:col-span-6 space-y-6">
+                <form
+                  onSubmit={handleBroadcastAlerts}
+                  className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
+                >
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                    <Send className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Broadcast Product Notification</span>
+                  </h2>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Target Product Subscribers
+                    </label>
+                    <select
+                      value={broadcastProductId}
+                      onChange={(e) => setBroadcastProductId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      <option value="all">
+                        All Subscribers ({subscribers.length})
+                      </option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Email Subject
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      value={broadcastSubject}
+                      onChange={(e) => setBroadcastSubject(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Message Body
+                    </label>
+                    <textarea
+                      required
+                      rows={5}
+                      value={broadcastMessage}
+                      onChange={(e) => setBroadcastMessage(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full h-10 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                  >
+                    Send Product Notification Email
+                  </button>
+                </form>
+
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                    Subscribed Devotees ({subscribers.length})
+                  </h2>
+                  {subscribers.length === 0 ? (
+                    <p className="text-xs text-[#6B5E52]">
+                      Customers who click &ldquo;Notify Me&rdquo; on products appear here.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F3ECE1] text-xs max-h-56 overflow-y-auto">
+                      {subscribers.map((sub) => (
+                        <div key={sub.id} className="py-2.5 flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-[#1F1A16]">{sub.email}</p>
+                            <p className="text-[#6B5E52]">{sub.productName}</p>
+                          </div>
+                          <span className="text-[#9A6F26] capitalize">{sub.type}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Contact Us Inquiries ({inquiries.length})</span>
+                  </h2>
+                  {inquiries.length === 0 ? (
+                    <p className="text-xs text-[#6B5E52]">
+                      Messages sent through the Contact Us page will appear here.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F3ECE1] text-xs max-h-64 overflow-y-auto">
+                      {inquiries.map((inq) => (
+                        <div key={inq.id} className="py-3 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#1F1A16]">
+                              {inq.subject} — {inq.name}
+                            </span>
+                            <span className="text-[11px] text-[#2E6F40]">{inq.emailStatus}</span>
+                          </div>
+                          <p className="text-[#6B5E52]">
+                            {inq.email} {inq.phone ? `· ${inq.phone}` : ''}
+                          </p>
+                          <p className="text-[#4A3F35]">{inq.message}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6B: Google/Microsoft SSO, Admin & User Access Control, Authenticator 2FA & OTP Email Template */}
+        {activeTab === 'security' && settings && (
+          <div className="space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Google / Microsoft SSO, Users &amp; OTP Template
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Enable or disable Google/Microsoft login for storefront and Admin, manage user
+                  accounts, configure Authenticator 2FA, and customize your online Email OTP
+                  recovery template.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() =>
+                  handleSaveSettings({
+                    ...settings,
+                    auth: {
+                      ...settings.auth,
+                      allowedAdminEmails: allowedAdminEmailsText
+                        .split(/[,\n]+/)
+                        .map((v) => v.trim().toLowerCase())
+                        .filter(Boolean),
+                    },
+                  })
+                }
+                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+              >
+                {savingSettings ? 'Saving Security...' : 'Save Security Settings'}
+              </button>
+            </div>
+
+            {/* Section 1: SSO Provider Controls & Callbacks */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5 flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-[#9A6F26]" />
+                  <span>Google &amp; Microsoft Sign-In + Authenticator Policy</span>
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.auth.googleLoginEnabled}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {...settings.auth, googleLoginEnabled: e.target.checked},
+                        })
+                      }
+                      className="mt-0.5 accent-[#7A241D]"
+                    />
+                    <span>
+                      <strong className="block text-[#1F1A16]">Enable Google Login</strong>
+                      <span className="text-[#6B5E52]">
+                        Allow customers (and allowed admins) to sign in via Google.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.auth.microsoftLoginEnabled}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {...settings.auth, microsoftLoginEnabled: e.target.checked},
+                        })
+                      }
+                      className="mt-0.5 accent-[#7A241D]"
+                    />
+                    <span>
+                      <strong className="block text-[#1F1A16]">Enable Microsoft Login</strong>
+                      <span className="text-[#6B5E52]">
+                        Allow sign-in via Microsoft personal or Entra work accounts.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.auth.allowAdminSso}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {...settings.auth, allowAdminSso: e.target.checked},
+                        })
+                      }
+                      className="mt-0.5 accent-[#7A241D]"
+                    />
+                    <span>
+                      <strong className="block text-[#1F1A16]">Allow SSO on Admin Panel</strong>
+                      <span className="text-[#6B5E52]">
+                        Uncheck to disable Google/Microsoft buttons on the Admin login screen.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.auth.authenticatorAppEnabled}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {...settings.auth, authenticatorAppEnabled: e.target.checked},
+                        })
+                      }
+                      className="mt-0.5 accent-[#7A241D]"
+                    />
+                    <span>
+                      <strong className="block text-[#1F1A16]">Authenticator App (2FA)</strong>
+                      <span className="text-[#6B5E52]">
+                        Allow 6-digit TOTP codes &amp; lost-mobile Email OTP recovery.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Authorized Admin SSO Email IDs (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={allowedAdminEmailsText}
+                    onChange={(e) => setAllowedAdminEmailsText(e.target.value)}
+                    placeholder="founder@advityasanatani.in, manager@advityasanatani.in"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                  <p className="text-[11px] text-[#6B5E52] mt-1">
+                    Your claimed Admin Email ({securityInfo?.adminEmail || 'not claimed'}) is
+                    always authorized when Admin SSO is enabled.
+                  </p>
+                </div>
+
+                {securityInfo && (
+                  <div className="p-3.5 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#1F1A16]">
+                        Google OAuth Credentials:{' '}
+                        <span
+                          className={
+                            securityInfo.oauthConfigured.google
+                              ? 'text-[#2E6F40]'
+                              : 'text-[#9A6F26]'
+                          }
+                        >
+                          {securityInfo.oauthConfigured.google
+                            ? 'Configured via Secrets'
+                            : 'Missing GOOGLE_CLIENT_ID / SECRET'}
+                        </span>
+                      </span>
+                      <code className="px-2 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular">
+                        {securityInfo.callbacks.google}
+                      </code>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#1F1A16]">
+                        Microsoft OAuth Credentials:{' '}
+                        <span
+                          className={
+                            securityInfo.oauthConfigured.microsoft
+                              ? 'text-[#2E6F40]'
+                              : 'text-[#9A6F26]'
+                          }
+                        >
+                          {securityInfo.oauthConfigured.microsoft
+                            ? 'Configured via Secrets'
+                            : 'Missing MICROSOFT_CLIENT_ID / SECRET'}
+                        </span>
+                      </span>
+                      <code className="px-2 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular">
+                        {securityInfo.callbacks.microsoft}
+                      </code>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Section 2: Admin Authenticator App Setup / Disable */}
+              <div className="lg:col-span-5 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Admin Authenticator (2FA)</span>
+                  </h2>
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                      securityInfo?.adminTotpEnabled
+                        ? 'bg-[#2E6F40]/15 text-[#2E6F40]'
+                        : 'bg-[#F3ECE1] text-[#6B5E52]'
+                    }`}
+                  >
+                    {securityInfo?.adminTotpEnabled ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-[#6B5E52] leading-relaxed">
+                  Protect Merchant Admin logins (including Google/Microsoft SSO) with a 6-digit
+                  Authenticator App code. If you lose your phone, Admin Email OTP recovery clears
+                  and re-registers your authenticator.
+                </p>
+
+                {securityInfo?.adminTotpEnabled ? (
+                  <button
+                    type="button"
+                    disabled={securityBusy}
+                    onClick={handleDisableAdminTotp}
+                    className="w-full py-2.5 text-xs font-semibold text-[#7A241D] border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
+                  >
+                    Disable Admin Authenticator App
+                  </button>
+                ) : !adminTotpSetup ? (
+                  <button
+                    type="button"
+                    disabled={securityBusy}
+                    onClick={handleStartAdminTotpSetup}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>{securityBusy ? 'Preparing QR...' : 'Link Admin Authenticator App'}</span>
+                  </button>
+                ) : (
+                  <form
+                    onSubmit={handleConfirmAdminTotpSetup}
+                    className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-3"
+                  >
+                    <div className="flex flex-col items-center text-center gap-2">
+                      <img
+                        src={adminTotpSetup.qrDataUrl}
+                        alt="Admin Authenticator QR"
+                        className="w-36 h-36 rounded border border-[#E4D9C8] bg-white p-1.5"
+                      />
+                      <code className="text-[11px] font-mono-tabular px-2 py-0.5 bg-white border border-[#E4D9C8] rounded">
+                        {adminTotpSetup.secret}
+                      </code>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        required
+                        type="text"
+                        maxLength={6}
+                        value={adminTotpConfirmCode}
+                        onChange={(e) => setAdminTotpConfirmCode(e.target.value)}
+                        placeholder="6-digit code"
+                        className="flex-1 px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={securityBusy}
+                        className="px-3.5 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] rounded cursor-pointer"
+                      >
+                        Activate
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+
+            {/* Section 3: Registered Users Access Control (Disable / Enable & Reset 2FA) */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#9A6F26]" />
+                  <span>
+                    User Accounts &amp; Access Controls ({securityInfo?.users.length || 0})
+                  </span>
+                </h2>
+              </div>
+
+              {!securityInfo || securityInfo.users.length === 0 ? (
+                <p className="text-xs text-[#6B5E52]">
+                  No registered customer users yet. Accounts created via Email, Google, or Microsoft
+                  will appear here so you can enable, disable, or reset Authenticator 2FA.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E4D9C8] text-[#6B5E52]">
+                        <th className="py-2 pr-4 font-semibold">User</th>
+                        <th className="py-2 pr-4 font-semibold">Login Method</th>
+                        <th className="py-2 pr-4 font-semibold">Authenticator 2FA</th>
+                        <th className="py-2 pr-4 font-semibold">Access Status</th>
+                        <th className="py-2 text-right font-semibold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F3ECE1]">
+                      {securityInfo.users.map((usr) => (
+                        <tr key={usr.id}>
+                          <td className="py-3 pr-4">
+                            <p className="font-semibold text-[#1F1A16]">{usr.name}</p>
+                            <p className="text-[#6B5E52]">{usr.email}</p>
+                          </td>
+                          <td className="py-3 pr-4 capitalize text-[#4A3F35]">
+                            {usr.authProvider || 'email'}
+                          </td>
+                          <td className="py-3 pr-4">
+                            {usr.totpEnabled ? (
+                              <span className="font-semibold text-[#2E6F40]">Active</span>
+                            ) : (
+                              <span className="text-[#6B5E52]">Not Linked</span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4">
+                            {usr.disabled ? (
+                              <span className="font-semibold text-[#7A241D]">Disabled</span>
+                            ) : (
+                              <span className="font-semibold text-[#2E6F40]">Active</span>
+                            )}
+                          </td>
+                          <td className="py-3 text-right">
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={securityBusy}
+                                onClick={() =>
+                                  handleUpdateUserAccess(usr.id, {disabled: !usr.disabled})
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                                  usr.disabled
+                                    ? 'border-[#2E6F40]/40 text-[#2E6F40] bg-[#2E6F40]/5'
+                                    : 'border-[#7A241D]/30 text-[#7A241D] bg-[#7A241D]/5'
+                                }`}
+                              >
+                                {usr.disabled ? (
+                                  <>
+                                    <UserCheck className="w-3.5 h-3.5" />
+                                    <span>Enable User</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserX className="w-3.5 h-3.5" />
+                                    <span>Disable User</span>
+                                  </>
+                                )}
+                              </button>
+                              {usr.totpEnabled && (
+                                <button
+                                  type="button"
+                                  disabled={securityBusy}
+                                  onClick={() => handleUpdateUserAccess(usr.id, {resetTotp: true})}
+                                  className="px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-[#FAF7F2] text-[#1F1A16] text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Disable 2FA
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Section 4: Online Email OTP Template Builder & Live Preview */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-6 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                  Online Email OTP Template (Lost-Mobile Recovery &amp; Reset)
+                </h2>
+                <p className="text-xs text-[#6B5E52]">
+                  Available variables:{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">{'{{name}}'}</code>{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">{'{{otp}}'}</code>{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">
+                    {'{{purpose}}'}
+                  </code>{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">
+                    {'{{expiryMinutes}}'}
+                  </code>{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">
+                    {'{{storeName}}'}
+                  </code>
+                </p>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Email Subject Line
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.auth.otpTemplate.subject}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        auth: {
+                          ...settings.auth,
+                          otpTemplate: {...settings.auth.otpTemplate, subject: e.target.value},
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Email Banner Heading
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.auth.otpTemplate.heading}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        auth: {
+                          ...settings.auth,
+                          otpTemplate: {...settings.auth.otpTemplate, heading: e.target.value},
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Greeting &amp; Verification Message
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={settings.auth.otpTemplate.introText}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        auth: {
+                          ...settings.auth,
+                          otpTemplate: {...settings.auth.otpTemplate, introText: e.target.value},
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Security Footer Note
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={settings.auth.otpTemplate.footerText}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        auth: {
+                          ...settings.auth,
+                          otpTemplate: {...settings.auth.otpTemplate, footerText: e.target.value},
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Accent Color
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="color"
+                        value={settings.auth.otpTemplate.accentColor}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            auth: {
+                              ...settings.auth,
+                              otpTemplate: {
+                                ...settings.auth.otpTemplate,
+                                accentColor: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                        className="w-10 h-9 border border-[#E4D9C8] rounded bg-white p-0.5 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settings.auth.otpTemplate.accentColor}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            auth: {
+                              ...settings.auth,
+                              otpTemplate: {
+                                ...settings.auth.otpTemplate,
+                                accentColor: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                        className="flex-1 px-2.5 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      OTP Validity (Minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={3}
+                      max={30}
+                      value={settings.auth.otpTemplate.expiryMinutes}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {
+                            ...settings.auth,
+                            otpTemplate: {
+                              ...settings.auth.otpTemplate,
+                              expiryMinutes: Math.max(3, Math.min(30, Number(e.target.value || 10))),
+                            },
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={handleSendOtpTemplateTest}
+                  className="pt-3 border-t border-[#F3ECE1] flex gap-2"
+                >
+                  <input
+                    required
+                    type="email"
+                    value={otpTestEmail}
+                    onChange={(e) => setOtpTestEmail(e.target.value)}
+                    placeholder="Send test OTP email to..."
+                    className="flex-1 px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={securityBusy}
+                    className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Save &amp; Send Test OTP
+                  </button>
+                </form>
+              </div>
+
+              {/* Live OTP Email Visual Preview */}
+              <div className="lg:col-span-6 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Live Email OTP Preview
+                </h2>
+                <p className="text-xs text-[#6B5E52]">
+                  Subject:{' '}
+                  <strong className="text-[#1F1A16]">
+                    {settings.auth.otpTemplate.subject
+                      .replace(/\{\{otp\}\}/g, '482915')
+                      .replace(/\{\{purpose\}\}/g, 'Authenticator Recovery')
+                      .replace(/\{\{storeName\}\}/g, settings.email.fromName || 'Advitya Store')}
+                  </strong>
+                </p>
+
+                <div className="border border-[#E4D9C8] rounded-lg overflow-hidden bg-[#FAF7F2]">
+                  <div
+                    className="px-6 py-4 text-white"
+                    style={{backgroundColor: settings.auth.otpTemplate.accentColor || '#7A241D'}}
+                  >
+                    <p className="text-[11px] uppercase tracking-[0.14em] opacity-85">
+                      {settings.email.fromName || 'Advitya Sanatani Store'}
+                    </p>
+                    <h3 className="font-display text-2xl font-semibold mt-0.5">
+                      {settings.auth.otpTemplate.heading}
+                    </h3>
+                  </div>
+                  <div className="p-6 bg-white space-y-4 text-xs text-[#3A3027] leading-relaxed">
+                    <p>
+                      {settings.auth.otpTemplate.introText
+                        .replace(/\{\{name\}\}/g, 'Aarav Sharma')
+                        .replace(/\{\{purpose\}\}/g, 'Authenticator App Recovery (Mobile Lost)')
+                        .replace(
+                          /\{\{expiryMinutes\}\}/g,
+                          String(settings.auth.otpTemplate.expiryMinutes),
+                        )
+                        .replace(/\{\{storeName\}\}/g, settings.email.fromName || 'Advitya Store')
+                        .replace(/\{\{otp\}\}/g, '482915')}
+                    </p>
+                    <div
+                      className="p-4 rounded-lg bg-[#FAF7F2] border text-center"
+                      style={{borderColor: settings.auth.otpTemplate.accentColor || '#7A241D'}}
+                    >
+                      <p className="text-[10px] uppercase tracking-[0.16em] text-[#6B5E52] mb-1">
+                        One-Time Verification Code
+                      </p>
+                      <p
+                        className="font-mono-tabular text-2xl font-bold tracking-[0.28em]"
+                        style={{color: settings.auth.otpTemplate.accentColor || '#7A241D'}}
+                      >
+                        482915
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-[#6B5E52] border-t border-[#F3ECE1] pt-3">
+                      {settings.auth.otpTemplate.footerText
+                        .replace(
+                          /\{\{expiryMinutes\}\}/g,
+                          String(settings.auth.otpTemplate.expiryMinutes),
+                        )
+                        .replace(/\{\{storeName\}\}/g, settings.email.fromName || 'Advitya Store')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: PHP Website + Database Download & Deployment Guide */}
+        {activeTab === 'php' && (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Download PHP Website + MySQL Database
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Download a single ZIP containing all PHP files, live SQL database dump, and
+                  product pictures.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={downloadingZip}
+                onClick={handleDownloadZipBundle}
+                className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>
+                  {downloadingZip
+                    ? 'Generating ZIP...'
+                    : 'Download Complete ZIP (PHP + SQL + Images)'}
+                </span>
+              </button>
+            </div>
+
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3 text-sm text-[#4A3F35]">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                How to Deploy on Hostinger / cPanel / XAMPP
+              </h2>
+              <ol className="list-decimal list-inside space-y-1.5 text-xs leading-relaxed">
+                <li>
+                  Click <strong>Download Complete ZIP</strong> above to save{' '}
+                  <code className="font-mono-tabular">advitya-sanatani-php-website-with-db.zip</code>.
+                </li>
+                <li>
+                  In cPanel/Hostinger, open <strong>phpMyAdmin</strong>, create a database (e.g.{' '}
+                  <code className="font-mono-tabular">advitya_sanatani</code>), and import{' '}
+                  <code className="font-mono-tabular">database-dump.sql</code> (includes schema +
+                  all your current products and orders).
+                </li>
+                <li>
+                  Extract the ZIP contents into <code className="font-mono-tabular">public_html/</code>{' '}
+                  (or <code className="font-mono-tabular">htdocs/</code> in XAMPP) and set your MySQL
+                  and gateway credentials in <code className="font-mono-tabular">config.php</code> or
+                  server environment variables.
+                </li>
+                <li>
+                  Visit <code className="font-mono-tabular">index.php</code> for the store and{' '}
+                  <code className="font-mono-tabular">admin.php</code> for the WooCommerce-style
+                  product uploader.
+                </li>
+              </ol>
+            </div>
+
+            {phpFiles.length > 0 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-4 bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 bg-[#FAF7F2] border-b border-[#E4D9C8] text-xs font-semibold text-[#6B5E52]">
+                    Included Files ({phpFiles.length})
+                  </div>
+                  <div className="divide-y divide-[#F3ECE1]">
+                    {phpFiles.map((file) => (
+                      <button
+                        key={file.filename}
+                        type="button"
+                        onClick={() => setSelectedPhpFile(file.filename)}
+                        className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
+                          activePhpDoc?.filename === file.filename
+                            ? 'bg-[#F8F2E6] text-[#7A241D]'
+                            : 'hover:bg-[#FAF7F2] text-[#1F1A16]'
+                        }`}
+                      >
+                        <p className="font-mono-tabular text-xs font-semibold">{file.filename}</p>
+                        <p className="text-[11px] text-[#6B5E52] mt-0.5 line-clamp-1">
+                          {file.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {activePhpDoc && (
+                  <div className="lg:col-span-8 bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+                    <div className="px-5 py-3.5 bg-[#FAF7F2] border-b border-[#E4D9C8] flex items-center justify-between gap-4">
+                      <div>
+                        <p className="font-mono-tabular text-sm font-semibold text-[#1F1A16]">
+                          {activePhpDoc.filename}
+                        </p>
+                        <p className="text-xs text-[#6B5E52]">{activePhpDoc.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => copyFileContent(activePhpDoc.filename, activePhpDoc.content)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#CDBEAA] rounded bg-white hover:bg-[#F3ECE1] cursor-pointer"
+                        >
+                          {copiedFile === activePhpDoc.filename ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#2E6F40]" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadFile(activePhpDoc.filename, activePhpDoc.content)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download File</span>
+                        </button>
+                      </div>
+                    </div>
+                    <pre className="p-5 text-xs font-mono-tabular bg-[#1F1A16] text-[#F3ECE1] overflow-x-auto max-h-[540px] leading-relaxed">
+                      <code>{activePhpDoc.content}</code>
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
