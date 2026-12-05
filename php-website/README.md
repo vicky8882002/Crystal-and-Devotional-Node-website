@@ -1,4 +1,4 @@
-# Advitya Sanatani Store — PHP + MySQL Deployment Guide
+# Devotional Product Store — PHP + MySQL Deployment Guide
 
 This folder (and the 1-click ZIP downloaded from the Admin Panel) contains the complete standalone PHP + MySQL WooCommerce-style e-commerce website.
 
