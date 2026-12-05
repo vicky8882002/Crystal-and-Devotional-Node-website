@@ -256,10 +256,30 @@ export default function App() {
       festivalSubtitle: '',
     };
   });
+  const [storeName, setStoreName] = useState<string>('Advitya Sanatani Store');
+  const [brandLogoUrl, setBrandLogoUrl] = useState<string>('');
+  const [reviewsEnabled, setReviewsEnabled] = useState<boolean>(true);
+  const [enabledCurrencies, setEnabledCurrencies] = useState<CurrencyCode[]>([
+    'INR',
+    'USD',
+    'EUR',
+    'GBP',
+  ]);
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(DEFAULT_CURRENCY_CONFIG.rates);
   const [gateways, setGateways] = useState<PublicGatewayOption[]>([]);
-  const [activePage, setActivePage] = useState<ActiveRoute['page']>('home');
+  const [activePage, setActivePage] = useState<ActiveRoute['page']>(() => {
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname.toLowerCase();
+      if (p === '/login-admin' || p === '/admin') {
+        if (p === '/admin') {
+          window.history.replaceState(null, '', '/login-admin');
+        }
+        return 'admin';
+      }
+    }
+    return 'home';
+  });
   const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
   const [activeProductSlug, setActiveProductSlug] = useState<string>(
     'nirakar-zero-mukhi-rudraksha',
@@ -287,15 +307,35 @@ export default function App() {
       }
       if (cfgRes.ok) {
         const cfg = (await cfgRes.json()) as {
-          currency?: {defaultCurrency: CurrencyCode; rates: Record<CurrencyCode, number>};
+          storeName?: string;
+          brandLogoUrl?: string;
+          reviewsEnabled?: boolean;
+          currency?: {
+            defaultCurrency: CurrencyCode;
+            enabledCurrencies?: CurrencyCode[];
+            rates: Record<CurrencyCode, number>;
+          };
           gateways?: PublicGatewayOption[];
           homepage?: HomepageContent;
           menu?: MenuItemConfig[];
           supportEmail?: string;
           festival?: FestivalRuntimeInfo;
         };
+        if (cfg.storeName) {
+          setStoreName(cfg.storeName);
+          document.title = `${cfg.storeName} — Sacred Rudraksha & Temple Artifacts`;
+        }
+        if (cfg.brandLogoUrl !== undefined) {
+          setBrandLogoUrl(cfg.brandLogoUrl);
+        }
+        if (cfg.reviewsEnabled !== undefined) {
+          setReviewsEnabled(cfg.reviewsEnabled);
+        }
         if (cfg.currency) {
           setRates(cfg.currency.rates);
+          if (cfg.currency.enabledCurrencies && cfg.currency.enabledCurrencies.length > 0) {
+            setEnabledCurrencies(cfg.currency.enabledCurrencies);
+          }
           setCurrency((prev) => prev || cfg.currency!.defaultCurrency || 'INR');
         }
         if (cfg.gateways) {
@@ -324,6 +364,14 @@ export default function App() {
   }, [loadStoreData]);
 
   function handleNavigateRoute(next: ActiveRoute) {
+    if (next.page === 'admin') {
+      window.history.pushState(null, '', '/login-admin');
+    } else if (
+      typeof window !== 'undefined' &&
+      (window.location.pathname === '/login-admin' || window.location.pathname === '/admin')
+    ) {
+      window.history.pushState(null, '', '/');
+    }
     if (next.page === 'category') {
       setActiveCategorySlug(next.slug || 'all');
     } else if (next.page === 'product') {
@@ -419,7 +467,9 @@ export default function App() {
         currency={currency}
         rates={rates}
         customerName={customerUser?.name}
-        brandLogoUrl={homepage.brandLogoUrl}
+        brandLogoUrl={brandLogoUrl || homepage.brandLogoUrl}
+        storeName={storeName}
+        enabledCurrencies={enabledCurrencies}
         menuItems={menuItems}
         products={products}
         festival={festival}
@@ -555,7 +605,7 @@ export default function App() {
       <footer className="border-t border-[#E4D9C8] bg-[#F3ECE1] py-10 relative z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div>
-            <p className="font-display text-xl font-bold text-[#1F1A16]">Advitya Sanatani Store</p>
+            <p className="font-display text-xl font-bold text-[#1F1A16]">{storeName || 'Advitya Sanatani Store'}</p>
             <p className="text-xs text-[#6B5E52] mt-1">
               Authentic Himalayan Rudraksha · Razorpay, Cashfree, PhonePe, Paytm, PayU &amp;
               Shiprocket Express

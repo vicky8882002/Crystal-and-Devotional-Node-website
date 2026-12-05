@@ -63,6 +63,9 @@ import {
   type ProductStatus,
   type ProductVariant,
   type StoreSettings,
+  type AdminRole,
+  type AdminUserAccount,
+  type IndianGatewayId,
 } from '../lib/storeTypes.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
@@ -82,6 +85,7 @@ type AdminTab =
   | 'homepage'
   | 'orders'
   | 'payments'
+  | 'customers'
   | 'security'
   | 'notifications'
   | 'php';
@@ -224,6 +228,40 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [copiedFile, setCopiedFile] = useState<string>('');
   const [downloadingZip, setDownloadingZip] = useState(false);
 
+  // Multi-Role Admin Management
+  const [adminUsers, setAdminUsers] = useState<AdminUserAccount[]>([]);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<AdminRole>('Catalog Manager');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [adminActionBusy, setAdminActionBusy] = useState(false);
+  const [adminNotice, setAdminNotice] = useState('');
+
+  // Customer Profiles
+  const [customerProfiles, setCustomerProfiles] = useState<CustomerProfile[]>([]);
+
+  // Manual Order Booking Form
+  const [manualOrderOpen, setManualOrderOpen] = useState(false);
+  const [manualOrderDevotee, setManualOrderDevotee] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    address: '',
+    city: 'Varanasi',
+    state: 'Uttar Pradesh',
+    pinCode: '221001',
+    notes: 'Devotee Phone/WhatsApp Manual Booking',
+    paymentMethod: 'prepaid' as const,
+    paymentGatewayId: 'upi_direct' as IndianGatewayId,
+    paymentStatus: 'paid' as const,
+    displayCurrency: 'INR' as CurrencyCode,
+  });
+  const [manualOrderItems, setManualOrderItems] = useState<
+    Array<{productId: string; quantity: number}>
+  >([{productId: 'prod-nirakar-zero-mukhi', quantity: 1}]);
+  const [manualOrderBusy, setManualOrderBusy] = useState(false);
+  const [manualOrderNotice, setManualOrderNotice] = useState('');
+
   const [form, setForm] = useState(EMPTY_FORM);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string>('');
@@ -319,14 +357,17 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const fetchAdminData = useCallback(
     async (authToken: string) => {
       const headers = {Authorization: `Bearer ${authToken}`};
-      const [prodRes, ordRes, setRes, notRes, phpRes, secRes] = await Promise.all([
-        fetch('/api/admin/products', {headers}),
-        fetch('/api/admin/orders', {headers}),
-        fetch('/api/admin/settings', {headers}),
-        fetch('/api/admin/notifications', {headers}),
-        fetch('/api/admin/php-bundle', {headers}),
-        fetch('/api/admin/security', {headers}),
-      ]);
+      const [prodRes, ordRes, setRes, notRes, phpRes, secRes, usrRes, custRes] =
+        await Promise.all([
+          fetch('/api/admin/products', {headers}),
+          fetch('/api/admin/orders', {headers}),
+          fetch('/api/admin/settings', {headers}),
+          fetch('/api/admin/notifications', {headers}),
+          fetch('/api/admin/php-bundle', {headers}),
+          fetch('/api/admin/security', {headers}),
+          fetch('/api/admin/users', {headers}),
+          fetch('/api/admin/customers', {headers}),
+        ]);
       if (prodRes.status === 401) {
         setToken('');
         return;
@@ -369,9 +410,171 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         const secData = (await secRes.json()) as SecurityOverviewResponse;
         setSecurityInfo(secData);
       }
+      if (usrRes.ok) {
+        const uData = (await usrRes.json()) as {users: AdminUserAccount[]};
+        setAdminUsers(uData.users || []);
+      }
+      if (custRes.ok) {
+        const cData = (await custRes.json()) as {customers: CustomerProfile[]};
+        setCustomerProfiles(cData.customers || []);
+      }
     },
     [selectedPhpFile],
   );
+
+  async function handleCreateAdminUser(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setAdminActionBusy(true);
+    setAdminNotice('');
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+        body: JSON.stringify({
+          name: newAdminName,
+          email: newAdminEmail,
+          role: newAdminRole,
+          password: newAdminPassword,
+        }),
+      });
+      const data = (await res.json()) as {success?: boolean; error?: string};
+      if (!res.ok || !data.success) {
+        setAdminNotice(data.error || 'Failed to create admin account.');
+      } else {
+        setAdminNotice(`Admin account created for ${newAdminEmail} (${newAdminRole}).`);
+        setNewAdminName('');
+        setNewAdminEmail('');
+        setNewAdminPassword('');
+        void fetchAdminData(token);
+      }
+    } catch {
+      setAdminNotice('Network error creating admin account.');
+    } finally {
+      setAdminActionBusy(false);
+    }
+  }
+
+  async function handleToggleAdminUser(userId: string) {
+    if (!token) return;
+    setAdminActionBusy(true);
+    try {
+      await fetch(`/api/admin/users/${userId}/toggle`, {
+        method: 'PUT',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      void fetchAdminData(token);
+    } finally {
+      setAdminActionBusy(false);
+    }
+  }
+
+  async function handleDeleteAdminUser(userId: string) {
+    if (!token) return;
+    if (!window.confirm('Are you sure you want to remove this admin account?')) return;
+    setAdminActionBusy(true);
+    try {
+      await fetch(`/api/admin/users/${userId}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      void fetchAdminData(token);
+    } finally {
+      setAdminActionBusy(false);
+    }
+  }
+
+  async function handleToggleCustomer(customerId: string) {
+    if (!token) return;
+    try {
+      await fetch(`/api/admin/customers/${customerId}/toggle`, {
+        method: 'PUT',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      void fetchAdminData(token);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleResetCustomerTotp(customerId: string) {
+    if (!token) return;
+    if (
+      !window.confirm(
+        "Reset this customer's 2FA Authenticator? They will be able to log in with email/password or SSO.",
+      )
+    )
+      return;
+    try {
+      await fetch(`/api/admin/customers/${customerId}/reset-totp`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      alert('Customer Authenticator 2FA reset successfully.');
+      void fetchAdminData(token);
+    } catch {
+      alert('Failed to reset customer 2FA.');
+    }
+  }
+
+  async function handlePlaceManualOrder(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setManualOrderBusy(true);
+    setManualOrderNotice('');
+    try {
+      const res = await fetch('/api/admin/orders/manual', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+        body: JSON.stringify({
+          customerName: manualOrderDevotee.name,
+          customerEmail: manualOrderDevotee.email,
+          customerPhone: manualOrderDevotee.phone,
+          address: manualOrderDevotee.address,
+          city: manualOrderDevotee.city,
+          state: manualOrderDevotee.state,
+          pinCode: manualOrderDevotee.pinCode,
+          notes: manualOrderDevotee.notes,
+          paymentMethod: manualOrderDevotee.paymentMethod,
+          paymentGatewayId: manualOrderDevotee.paymentGatewayId,
+          paymentStatus: manualOrderDevotee.paymentStatus,
+          displayCurrency: manualOrderDevotee.displayCurrency,
+          items: manualOrderItems,
+        }),
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        setManualOrderNotice(data.error || 'Failed to place manual order.');
+      } else {
+        setManualOrderNotice(
+          `Manual Order ${data.order.orderNumber} successfully booked and recorded with Shiprocket AWB!`,
+        );
+        setManualOrderDevotee({
+          name: '',
+          email: '',
+          phone: '',
+          address: '',
+          city: 'Varanasi',
+          state: 'Uttar Pradesh',
+          pinCode: '221001',
+          notes: 'Devotee Phone/WhatsApp Manual Booking',
+          paymentMethod: 'prepaid',
+          paymentGatewayId: 'upi_direct',
+          paymentStatus: 'paid',
+          displayCurrency: 'INR',
+        });
+        setManualOrderItems([
+          {productId: products[0]?.id || 'prod-nirakar-zero-mukhi', quantity: 1},
+        ]);
+        void fetchAdminData(token);
+        onCatalogUpdated();
+      }
+    } catch {
+      setManualOrderNotice('Network error placing manual order.');
+    } finally {
+      setManualOrderBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (token) {
@@ -1844,6 +2047,19 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
             >
               <CreditCard className="w-4 h-4" />
               <span>Payments &amp; Currency</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('customers')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'customers'
+                  ? 'bg-[#7A241D] text-white'
+                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Customer Accounts ({customerProfiles.length})</span>
             </button>
 
             <button
@@ -5034,15 +5250,315 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         {/* TAB 4: Orders & Shiprocket Dispatch */}
         {activeTab === 'orders' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                Orders &amp; Shiprocket Courier Dispatch
-              </h1>
-              <p className="text-sm text-[#6B5E52]">
-                View gateway payments, schedule Shiprocket pickups, generate AWB tracking codes, and
-                trigger shipping emails.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Orders &amp; Shiprocket Courier Dispatch
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  View gateway payments, schedule Shiprocket pickups, generate AWB tracking codes, and
+                  place manual phone/WhatsApp bookings.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualOrderOpen((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#7A241D] hover:bg-[#621B15] text-[#FAF7F2] transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>
+                  {manualOrderOpen
+                    ? 'Close Manual Order Form'
+                    : '+ Manual Order / Devotee Booking'}
+                </span>
+              </button>
             </div>
+
+            {manualOrderNotice && (
+              <div className="p-3.5 rounded-lg bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-xs font-medium text-[#2E6F40]">
+                {manualOrderNotice}
+              </div>
+            )}
+
+            {manualOrderOpen && (
+              <form
+                onSubmit={handlePlaceManualOrder}
+                className="bg-white border-2 border-[#B58938]/40 rounded-xl p-6 shadow-sm space-y-5"
+              >
+                <div className="border-b border-[#F3ECE1] pb-3 flex items-center justify-between">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[#1F1A16]">
+                      Book New Manual Order (Phone / WhatsApp Devotee)
+                    </h2>
+                    <p className="text-xs text-[#6B5E52]">
+                      Record custom devotee bookings with instant order ID generation and Shiprocket
+                      AWB dispatch tracking.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded bg-[#B58938]/10 text-[#9A6F26] border border-[#B58938]/30">
+                    Direct Backend Booking
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Devotee Full Name *
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      placeholder="e.g. Anand Murthy"
+                      value={manualOrderDevotee.name}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, name: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Phone / WhatsApp *
+                    </label>
+                    <input
+                      required
+                      type="tel"
+                      placeholder="+91 98765 43210"
+                      value={manualOrderDevotee.phone}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, phone: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Email ID
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="devotee@example.com"
+                      value={manualOrderDevotee.email}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, email: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Postal Address *
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      placeholder="House No, Temple Street, Colony"
+                      value={manualOrderDevotee.address}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, address: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">City *</label>
+                    <input
+                      required
+                      type="text"
+                      value={manualOrderDevotee.city}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, city: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      PIN Code *
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      maxLength={6}
+                      value={manualOrderDevotee.pinCode}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, pinCode: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                {/* Items selection */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#9A6F26]">
+                      Selected Sacred Relics &amp; Offerings
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setManualOrderItems([
+                          ...manualOrderItems,
+                          {productId: products[0]?.id || 'prod-nirakar-zero-mukhi', quantity: 1},
+                        ])
+                      }
+                      className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                    >
+                      + Add Another Product
+                    </button>
+                  </div>
+
+                  {manualOrderItems.map((item, idx) => {
+                    const selectedProd = products.find(
+                      (p) => p.id === item.productId || p.slug === item.productId,
+                    );
+                    const linePrice = (selectedProd?.salePrice || 0) * item.quantity;
+                    return (
+                      <div
+                        key={idx}
+                        className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]"
+                      >
+                        <div className="flex-1 min-w-[200px]">
+                          <select
+                            value={item.productId}
+                            onChange={(e) => {
+                              const updated = [...manualOrderItems];
+                              updated[idx].productId = e.target.value;
+                              setManualOrderItems(updated);
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                          >
+                            {products.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} (₹{p.salePrice}) — Stock: {p.stock}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="w-24">
+                          <input
+                            type="number"
+                            min={1}
+                            max={99}
+                            value={item.quantity}
+                            onChange={(e) => {
+                              const updated = [...manualOrderItems];
+                              updated[idx].quantity = Math.max(1, parseInt(e.target.value) || 1);
+                              setManualOrderItems(updated);
+                            }}
+                            className="w-full px-2 py-1.5 text-xs text-center border border-[#E4D9C8] rounded bg-white"
+                          />
+                        </div>
+                        <div className="w-24 text-right text-xs font-bold text-[#1F1A16]">
+                          ₹{linePrice.toLocaleString('en-IN')}
+                        </div>
+                        {manualOrderItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualOrderItems(manualOrderItems.filter((_, i) => i !== idx))
+                            }
+                            className="text-[#7A241D] hover:text-[#52130F] p-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Payment & Notes */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#F3ECE1]">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Payment Method
+                    </label>
+                    <select
+                      value={manualOrderDevotee.paymentGatewayId}
+                      onChange={(e) => {
+                        const gid = e.target.value as IndianGatewayId;
+                        setManualOrderDevotee({
+                          ...manualOrderDevotee,
+                          paymentGatewayId: gid,
+                          paymentMethod: gid === 'cod' ? 'cod' : 'prepaid',
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    >
+                      <option value="upi_direct">Direct UPI (GPay / PhonePe / BHIM)</option>
+                      <option value="razorpay">Razorpay</option>
+                      <option value="cashfree">Cashfree</option>
+                      <option value="phonepe">PhonePe</option>
+                      <option value="paytm">Paytm</option>
+                      <option value="payu">PayU</option>
+                      <option value="cod">Cash on Delivery (COD)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Payment Status
+                    </label>
+                    <select
+                      value={manualOrderDevotee.paymentStatus}
+                      onChange={(e) =>
+                        setManualOrderDevotee({
+                          ...manualOrderDevotee,
+                          paymentStatus: e.target.value as 'paid' | 'pending' | 'cod_confirmed',
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    >
+                      <option value="paid">Payment Received (Paid)</option>
+                      <option value="pending">Payment Pending (Awaiting NEFT/UPI)</option>
+                      <option value="cod_confirmed">COD Confirmed on Call</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Sankalp / Gotra / Notes
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Kashyapa Gotra · Monday Dispatch"
+                      value={manualOrderDevotee.notes}
+                      onChange={(e) =>
+                        setManualOrderDevotee({...manualOrderDevotee, notes: e.target.value})
+                      }
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-[#F3ECE1]">
+                  <div className="text-sm">
+                    <span className="text-[#6B5E52]">Total Booking Amount: </span>
+                    <strong className="text-lg text-[#7A241D]">
+                      ₹
+                      {manualOrderItems
+                        .reduce((sum, item) => {
+                          const p = products.find(
+                            (pr) => pr.id === item.productId || pr.slug === item.productId,
+                          );
+                          return sum + (p?.salePrice || 0) * item.quantity;
+                        }, 0)
+                        .toLocaleString('en-IN')}
+                    </strong>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={manualOrderBusy}
+                    className="px-6 py-2.5 rounded-lg text-xs font-bold bg-[#7A241D] hover:bg-[#621B15] text-[#FAF7F2] transition-colors cursor-pointer"
+                  >
+                    {manualOrderBusy ? 'Recording Booking...' : 'Confirm & Place Manual Order →'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {orders.length === 0 ? (
               <div className="bg-white border border-[#E4D9C8] rounded-xl p-12 text-center">
@@ -5177,6 +5693,64 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               </button>
             </div>
 
+            {/* Store Name, Logo & Reviews System */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#9A6F26]" />
+                <span>Store Name, Logo &amp; Product Ratings System</span>
+              </h2>
+              <p className="text-xs text-[#6B5E52]">
+                Changing your Store Name updates all templates, navigation bars, email headers, order
+                receipts, and footer branding dynamically.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Store Name (Updates all templates dynamically)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.storeName || ''}
+                    placeholder="e.g. Advitya Sanatani Store"
+                    onChange={(e) => setSettings({...settings, storeName: e.target.value})}
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Store Brand Logo URL / Media Path
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.brandLogoUrl || ''}
+                    placeholder="/src/assets/images/... or https://..."
+                    onChange={(e) => setSettings({...settings, brandLogoUrl: e.target.value})}
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 border-t border-[#F3ECE1]">
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.reviewsEnabled !== false}
+                    onChange={(e) => setSettings({...settings, reviewsEnabled: e.target.checked})}
+                    className="w-4 h-4 text-[#7A241D] rounded"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-[#1F1A16]">
+                      Enable Product Ratings &amp; Reviews Across Storefront
+                    </span>
+                    <p className="text-[11px] text-[#6B5E52]">
+                      When enabled, star ratings, verified devotee reviews, customer review forms, and
+                      Google Search Structured Data (JSON-LD) will appear on product pages and category
+                      cards.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+
             {/* Currency Section */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
               <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
@@ -5233,6 +5807,69 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     />
                   </div>
                 ))}
+              </div>
+
+              <div className="pt-3 border-t border-[#F3ECE1]">
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-2">
+                  Active Currencies for Storefront Visitors (Switch off currencies to hide them from
+                  storefront)
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => {
+                    const isEnabled = (
+                      settings.currency.enabledCurrencies || ['INR', 'USD', 'EUR', 'GBP']
+                    ).includes(code);
+                    const isDefault = settings.currency.defaultCurrency === code;
+                    return (
+                      <label
+                        key={code}
+                        className={`p-3 rounded-lg border flex items-center justify-between cursor-pointer transition-colors ${
+                          isEnabled
+                            ? 'bg-[#FAF7F2] border-[#B58938]'
+                            : 'bg-[#F9F9F9] border-[#E4D9C8] opacity-60'
+                        }`}
+                      >
+                        <div>
+                          <p className="font-bold text-[#1F1A16]">{code}</p>
+                          <p className="text-[10px] text-[#6B5E52]">
+                            {isDefault
+                              ? 'Default Currency'
+                              : isEnabled
+                                ? 'Enabled on Store'
+                                : 'Switched OFF'}
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          disabled={isDefault}
+                          checked={isEnabled}
+                          onChange={(e) => {
+                            const current = settings.currency.enabledCurrencies || [
+                              'INR',
+                              'USD',
+                              'EUR',
+                              'GBP',
+                            ];
+                            let next: CurrencyCode[];
+                            if (e.target.checked) {
+                              next = Array.from(new Set([...current, code]));
+                            } else {
+                              next = current.filter((c) => c !== code);
+                            }
+                            setSettings({
+                              ...settings,
+                              currency: {
+                                ...settings.currency,
+                                enabledCurrencies: next,
+                              },
+                            });
+                          }}
+                          className="w-4 h-4 text-[#7A241D] rounded"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
