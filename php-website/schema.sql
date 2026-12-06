@@ -7,9 +7,23 @@ CREATE TABLE IF NOT EXISTS products (
   slug VARCHAR(255) NOT NULL UNIQUE,
   sku VARCHAR(64) NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'Rudraksha',
+  product_type ENUM('simple','grouped','variable','external','virtual','downloadable') NOT NULL DEFAULT 'simple',
   regular_price DECIMAL(10,2) NOT NULL,
   sale_price DECIMAL(10,2) NOT NULL,
   stock INT NOT NULL DEFAULT 10,
+  low_stock_threshold INT NOT NULL DEFAULT 5,
+  backorder_mode ENUM('deny','notify','allow') NOT NULL DEFAULT 'deny',
+  weight_kg DECIMAL(8,3) NOT NULL DEFAULT 0.350,
+  shipping_class VARCHAR(64) NULL,
+  tax_class VARCHAR(64) NOT NULL DEFAULT 'standard',
+  tax_mode ENUM('exclusive','inclusive','exclusive_after_coupon','exclusive_after_shipping','inclusive_after_coupon','inclusive_after_shipping') NOT NULL DEFAULT 'inclusive',
+  digital_file_url VARCHAR(255) NULL,
+  download_limit INT NULL DEFAULT 3,
+  download_expiry_days INT NULL DEFAULT 30,
+  tags_json TEXT NULL,
+  attributes_json TEXT NULL,
+  upsell_ids_json TEXT NULL,
+  cross_sell_ids_json TEXT NULL,
   origin VARCHAR(120) NOT NULL DEFAULT 'Himalayan Nepal',
   short_description TEXT,
   description TEXT,
@@ -31,14 +45,22 @@ CREATE TABLE IF NOT EXISTS orders (
   email VARCHAR(150),
   address TEXT NOT NULL,
   city VARCHAR(100) NOT NULL,
+  state VARCHAR(100) NULL,
+  country VARCHAR(100) NOT NULL DEFAULT 'India',
   pin_code VARCHAR(10) NOT NULL,
   gotra_note VARCHAR(255),
   payment_method ENUM('prepaid','cod') NOT NULL DEFAULT 'prepaid',
   payment_gateway VARCHAR(50) NOT NULL DEFAULT 'razorpay',
   display_currency VARCHAR(10) NOT NULL DEFAULT 'INR',
+  coupon_code VARCHAR(64) NULL,
+  coupon_discount DECIMAL(10,2) NOT NULL DEFAULT 0,
+  shipping_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
+  tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+  refunded_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   shiprocket_awb VARCHAR(100) NULL,
   total_amount DECIMAL(10,2) NOT NULL,
-  status ENUM('processing','shipped','delivered','cancelled') NOT NULL DEFAULT 'processing',
+  source ENUM('storefront','manual','csv_import') NOT NULL DEFAULT 'storefront',
+  status ENUM('processing','shipped','delivered','cancelled','refunded','failed') NOT NULL DEFAULT 'processing',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -49,8 +71,87 @@ CREATE TABLE IF NOT EXISTS order_items (
   product_name VARCHAR(255) NOT NULL,
   unit_price DECIMAL(10,2) NOT NULL,
   quantity INT NOT NULL,
+  tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   is_free_gift TINYINT(1) NOT NULL DEFAULT 0,
   FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS product_reviews (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NULL,
+  order_number VARCHAR(40) NULL,
+  customer_name VARCHAR(150) NOT NULL,
+  customer_email VARCHAR(150) NOT NULL,
+  rating TINYINT NOT NULL DEFAULT 5,
+  title VARCHAR(200) NULL,
+  comment TEXT NOT NULL,
+  verified_buyer TINYINT(1) NOT NULL DEFAULT 0,
+  status ENUM('pending','published') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS coupons (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(64) NOT NULL UNIQUE,
+  discount_type ENUM('percentage','fixed_cart','fixed_product') NOT NULL DEFAULT 'percentage',
+  amount DECIMAL(10,2) NOT NULL,
+  eligibility ENUM('all','first_order','first_n_orders','old_customer') NOT NULL DEFAULT 'all',
+  eligibility_order_count INT NOT NULL DEFAULT 1,
+  max_uses INT NOT NULL DEFAULT 100,
+  used_count INT NOT NULL DEFAULT 0,
+  min_spend DECIMAL(10,2) NOT NULL DEFAULT 0,
+  free_shipping TINYINT(1) NOT NULL DEFAULT 0,
+  expires_at DATETIME NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS shipping_zones (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  countries_json TEXT NOT NULL,
+  states_json TEXT NOT NULL,
+  pin_prefixes_json TEXT NOT NULL,
+  flat_rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+  free_shipping_threshold DECIMAL(10,2) NOT NULL DEFAULT 0,
+  per_kg_rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+  enabled TINYINT(1) NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS cms_posts_pages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  slug VARCHAR(255) NOT NULL UNIQUE,
+  type ENUM('post','page') NOT NULL DEFAULT 'page',
+  status ENUM('published','draft') NOT NULL DEFAULT 'published',
+  excerpt TEXT NULL,
+  content LONGTEXT NOT NULL,
+  featured_image_url VARCHAR(255) NULL,
+  video_url VARCHAR(255) NULL,
+  blocks_json LONGTEXT NULL,
+  app_sync_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  role ENUM('super_admin','catalog_manager','order_fulfillment','support') NOT NULL DEFAULT 'catalog_manager',
+  password_hash VARCHAR(255) NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS webhooks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  event VARCHAR(64) NOT NULL,
+  target_url VARCHAR(500) NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS product_notifications (
@@ -62,6 +163,7 @@ CREATE TABLE IF NOT EXISTS product_notifications (
 
 CREATE TABLE IF NOT EXISTS admin_settings (
   id INT PRIMARY KEY DEFAULT 1,
+  website_name VARCHAR(150) NOT NULL DEFAULT 'Advitya Sanatani Store',
   email VARCHAR(150) NULL,
   password_hash VARCHAR(255) NOT NULL,
   totp_secret VARCHAR(64) NULL,
@@ -74,7 +176,8 @@ CREATE TABLE IF NOT EXISTS customers (
   email VARCHAR(150) NOT NULL UNIQUE,
   phone VARCHAR(30) NULL,
   password_hash VARCHAR(255) NOT NULL,
-  auth_provider ENUM('email','google','microsoft') NOT NULL DEFAULT 'email',
+  auth_provider ENUM('email','google','microsoft','guest_auto') NOT NULL DEFAULT 'email',
+  saved_addresses_json LONGTEXT NULL,
   totp_secret VARCHAR(64) NULL,
   totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
   account_disabled TINYINT(1) NOT NULL DEFAULT 0,

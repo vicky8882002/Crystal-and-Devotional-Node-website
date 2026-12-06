@@ -1,0 +1,428 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import type {
+  AdminUserProfile,
+  CmsPostPage,
+  Coupon,
+  CustomerProfile,
+  Order,
+  Product,
+  ProductReview,
+  ShippingZone,
+  StoreSettings,
+  WebhookConfig,
+} from '../src/lib/storeTypes.ts';
+
+let dbInstance: DatabaseSync | null = null;
+let dbFilePath = '';
+
+export interface HposOrderStats {
+  engine: string;
+  dbPath: string;
+  hposOrdersCount: number;
+  hposOrderItemsCount: number;
+  productsCount: number;
+  reviewsCount: number;
+  couponsCount: number;
+  pagesCount: number;
+  customersCount: number;
+  adminUsersCount: number;
+  webhooksCount: number;
+}
+
+export function initSqliteDatabase(dataDir: string): DatabaseSync {
+  if (dbInstance) return dbInstance;
+  fs.mkdirSync(dataDir, {recursive: true});
+  dbFilePath = path.resolve(dataDir, 'store.db');
+  const db = new DatabaseSync(dbFilePath);
+
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    -- High-Performance Order Storage (HPOS) dedicated custom tables
+    CREATE TABLE IF NOT EXISTS hpos_orders (
+      id TEXT PRIMARY KEY,
+      order_number TEXT UNIQUE NOT NULL,
+      customer_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      country TEXT NOT NULL,
+      pin_code TEXT NOT NULL,
+      payment_method TEXT NOT NULL,
+      payment_gateway_id TEXT NOT NULL,
+      display_currency TEXT NOT NULL,
+      subtotal REAL NOT NULL,
+      coupon_code TEXT,
+      coupon_discount REAL DEFAULT 0,
+      shipping_fee REAL DEFAULT 0,
+      tax_amount REAL DEFAULT 0,
+      total_amount REAL NOT NULL,
+      refunded_amount REAL DEFAULT 0,
+      status TEXT NOT NULL,
+      source TEXT DEFAULT 'storefront',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_hpos_orders_email ON hpos_orders(email);
+    CREATE INDEX IF NOT EXISTS idx_hpos_orders_status ON hpos_orders(status);
+    CREATE INDEX IF NOT EXISTS idx_hpos_orders_created_at ON hpos_orders(created_at);
+
+    CREATE TABLE IF NOT EXISTS hpos_order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      sku TEXT NOT NULL,
+      variant_label TEXT,
+      unit_price REAL NOT NULL,
+      quantity INTEGER NOT NULL,
+      line_total REAL NOT NULL,
+      tax_amount REAL DEFAULT 0,
+      FOREIGN KEY (order_id) REFERENCES hpos_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS hpos_order_meta (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id TEXT NOT NULL,
+      meta_key TEXT NOT NULL,
+      meta_value TEXT NOT NULL,
+      FOREIGN KEY (order_id) REFERENCES hpos_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS products (
+      id TEXT PRIMARY KEY,
+      sku TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      product_type TEXT DEFAULT 'simple',
+      regular_price REAL NOT NULL,
+      sale_price REAL NOT NULL,
+      stock INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      tax_mode TEXT DEFAULT 'inclusive',
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL,
+      customer_email TEXT NOT NULL,
+      rating INTEGER NOT NULL,
+      verified_buyer INTEGER DEFAULT 0,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS coupons (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      discount_type TEXT NOT NULL,
+      amount REAL NOT NULL,
+      eligibility TEXT NOT NULL,
+      used_count INTEGER DEFAULT 0,
+      enabled INTEGER DEFAULT 1,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS shipping_zones (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      flat_rate REAL DEFAULT 0,
+      enabled INTEGER DEFAULT 1,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cms_posts_pages (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_users (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      role TEXT NOT NULL,
+      active INTEGER DEFAULT 1,
+      created_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS customers (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      phone TEXT,
+      auth_provider TEXT DEFAULT 'email',
+      disabled INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id TEXT PRIMARY KEY,
+      event TEXT NOT NULL,
+      target_url TEXT NOT NULL,
+      active INTEGER DEFAULT 1,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS store_settings_kv (
+      setting_key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  dbInstance = db;
+  return db;
+}
+
+export function syncDatabaseToSqlite(
+  dataDir: string,
+  snapshot: {
+    products: Product[];
+    orders: Order[];
+    reviews: ProductReview[];
+    coupons: Coupon[];
+    pages: CmsPostPage[];
+    adminUsers: AdminUserProfile[];
+    customers: CustomerProfile[];
+    webhooks: WebhookConfig[];
+    shippingZones: ShippingZone[];
+    settings: StoreSettings;
+  },
+): void {
+  const db = initSqliteDatabase(dataDir);
+  try {
+    db.exec('BEGIN');
+
+    // Sync Products
+    db.exec('DELETE FROM products');
+    const insProd = db.prepare(
+      `INSERT INTO products (id, sku, slug, name, category, product_type, regular_price, sale_price, stock, status, tax_mode, payload_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const p of snapshot.products) {
+      insProd.run(
+        p.id,
+        p.sku,
+        p.slug,
+        p.name,
+        p.category,
+        p.productType || 'simple',
+        p.regularPrice,
+        p.salePrice,
+        p.stock,
+        p.status,
+        p.taxMode || 'inclusive',
+        JSON.stringify(p),
+        p.updatedAt || new Date().toISOString(),
+      );
+    }
+
+    // Sync HPOS Orders & Items & Meta
+    db.exec('DELETE FROM hpos_order_meta');
+    db.exec('DELETE FROM hpos_order_items');
+    db.exec('DELETE FROM hpos_orders');
+    const insOrder = db.prepare(
+      `INSERT INTO hpos_orders (
+        id, order_number, customer_name, phone, email, city, state, country, pin_code,
+        payment_method, payment_gateway_id, display_currency, subtotal, coupon_code,
+        coupon_discount, shipping_fee, tax_amount, total_amount, refunded_amount, status,
+        source, created_at, updated_at, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insItem = db.prepare(
+      `INSERT INTO hpos_order_items (
+        order_id, product_id, product_name, sku, variant_label, unit_price, quantity, line_total, tax_amount
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insMeta = db.prepare(
+      `INSERT INTO hpos_order_meta (order_id, meta_key, meta_value) VALUES (?, ?, ?)`,
+    );
+    for (const o of snapshot.orders) {
+      insOrder.run(
+        o.id,
+        o.orderNumber,
+        o.customerName,
+        o.phone,
+        o.email || '',
+        o.city,
+        o.state || '',
+        o.country || 'India',
+        o.pinCode,
+        o.paymentMethod,
+        o.paymentGatewayId,
+        o.displayCurrency,
+        o.subtotal,
+        o.couponCode || null,
+        o.couponDiscount || 0,
+        o.shippingFee || 0,
+        o.taxAmount || 0,
+        o.totalAmount,
+        o.refundedAmount || 0,
+        o.status,
+        o.source || 'storefront',
+        o.createdAt,
+        o.updatedAt || o.createdAt,
+        JSON.stringify(o),
+      );
+      for (const it of o.items) {
+        insItem.run(
+          o.id,
+          it.productId,
+          it.productName,
+          it.sku,
+          it.variantLabel || '',
+          it.unitPrice,
+          it.quantity,
+          it.lineTotal,
+          it.taxAmount || 0,
+        );
+      }
+      if (o.gotraNote) insMeta.run(o.id, 'gotra_note', o.gotraNote);
+      if (o.shipment?.awbCode) insMeta.run(o.id, 'shiprocket_awb', o.shipment.awbCode);
+    }
+
+    // Sync Reviews
+    db.exec('DELETE FROM reviews');
+    const insRev = db.prepare(
+      `INSERT INTO reviews (id, product_id, customer_email, rating, verified_buyer, status, created_at, payload_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const r of snapshot.reviews) {
+      insRev.run(
+        r.id,
+        r.productId,
+        r.customerEmail,
+        r.rating,
+        r.verifiedBuyer ? 1 : 0,
+        r.status,
+        r.createdAt,
+        JSON.stringify(r),
+      );
+    }
+
+    // Sync Coupons
+    db.exec('DELETE FROM coupons');
+    const insCoupon = db.prepare(
+      `INSERT INTO coupons (id, code, discount_type, amount, eligibility, used_count, enabled, payload_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const c of snapshot.coupons) {
+      insCoupon.run(
+        c.id,
+        c.code,
+        c.discountType,
+        c.amount,
+        c.eligibility,
+        c.usedCount,
+        c.enabled ? 1 : 0,
+        JSON.stringify(c),
+      );
+    }
+
+    // Sync Shipping Zones
+    db.exec('DELETE FROM shipping_zones');
+    const insZone = db.prepare(
+      `INSERT INTO shipping_zones (id, name, flat_rate, enabled, payload_json) VALUES (?, ?, ?, ?, ?)`,
+    );
+    for (const z of snapshot.shippingZones) {
+      insZone.run(z.id, z.name, z.flatRate, z.enabled ? 1 : 0, JSON.stringify(z));
+    }
+
+    // Sync CMS Posts & Pages
+    db.exec('DELETE FROM cms_posts_pages');
+    const insPage = db.prepare(
+      `INSERT INTO cms_posts_pages (id, slug, type, title, status, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const pg of snapshot.pages) {
+      insPage.run(pg.id, pg.slug, pg.type, pg.title, pg.status, pg.updatedAt, JSON.stringify(pg));
+    }
+
+    // Sync Admin Users
+    db.exec('DELETE FROM admin_users');
+    const insAdm = db.prepare(
+      `INSERT INTO admin_users (id, email, role, active, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (const au of snapshot.adminUsers) {
+      insAdm.run(au.id, au.email, au.role, au.active ? 1 : 0, au.createdAt, JSON.stringify(au));
+    }
+
+    // Sync Customers
+    db.exec('DELETE FROM customers');
+    const insCust = db.prepare(
+      `INSERT INTO customers (id, email, phone, auth_provider, disabled, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const cu of snapshot.customers) {
+      insCust.run(
+        cu.id,
+        cu.email,
+        cu.phone || '',
+        cu.authProvider || 'email',
+        cu.disabled ? 1 : 0,
+        cu.createdAt,
+        JSON.stringify(cu),
+      );
+    }
+
+    // Sync Webhooks
+    db.exec('DELETE FROM webhooks');
+    const insWh = db.prepare(
+      `INSERT INTO webhooks (id, event, target_url, active, payload_json) VALUES (?, ?, ?, ?, ?)`,
+    );
+    for (const wh of snapshot.webhooks) {
+      insWh.run(wh.id, wh.event, wh.targetUrl, wh.active ? 1 : 0, JSON.stringify(wh));
+    }
+
+    // Sync Settings KV
+    const upsertSetting = db.prepare(
+      `INSERT INTO store_settings_kv (setting_key, value_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at`,
+    );
+    upsertSetting.run('store_settings', JSON.stringify(snapshot.settings), new Date().toISOString());
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    console.error('SQLite sync warning:', err);
+  }
+}
+
+export function getHposStats(dataDir: string): HposOrderStats {
+  const db = initSqliteDatabase(dataDir);
+  const scalar = (table: string): number => {
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as {cnt?: number} | undefined;
+    return Number(row?.cnt || 0);
+  };
+  return {
+    engine: 'Node SQLite HPOS (WAL Enabled)',
+    dbPath: dbFilePath,
+    hposOrdersCount: scalar('hpos_orders'),
+    hposOrderItemsCount: scalar('hpos_order_items'),
+    productsCount: scalar('products'),
+    reviewsCount: scalar('reviews'),
+    couponsCount: scalar('coupons'),
+    pagesCount: scalar('cms_posts_pages'),
+    customersCount: scalar('customers'),
+    adminUsersCount: scalar('admin_users'),
+    webhooksCount: scalar('webhooks'),
+  };
+}

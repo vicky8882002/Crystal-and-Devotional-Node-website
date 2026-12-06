@@ -21,6 +21,7 @@ import {
   type MenuSubItemConfig,
   type Product,
 } from '../lib/storeTypes.ts';
+import {LOCALIZATION_LANGUAGES, tUi} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 
@@ -28,6 +29,7 @@ export type ActiveRoute =
   | {page: 'home'}
   | {page: 'category'; slug: string}
   | {page: 'product'; slug: string}
+  | {page: 'page'; slug: string}
   | {page: 'cart'}
   | {page: 'track'}
   | {page: 'about'}
@@ -37,32 +39,42 @@ export type ActiveRoute =
   | {page: 'admin'};
 
 interface NavbarProps {
+  websiteName?: string;
+  websiteTagline?: string;
   cartCount: number;
   activeRoute: ActiveRoute;
   currency: CurrencyCode;
+  enabledCurrencies?: CurrencyCode[];
   rates: Record<CurrencyCode, number>;
+  language?: string;
   customerName?: string;
   brandLogoUrl?: string;
   menuItems: MenuItemConfig[];
   products: Product[];
   festival?: FestivalRuntimeInfo;
   onChangeCurrency: (currency: CurrencyCode) => void;
+  onChangeLanguage?: (lang: string) => void;
   onOpenCart: () => void;
   onNavigate: (route: ActiveRoute) => void;
   onSelectProduct: (slug: string) => void;
 }
 
 export function Navbar({
+  websiteName = 'Advitya Sanatani Store',
+  websiteTagline = 'Sacred Relics & Brass',
   cartCount,
   activeRoute,
   currency,
+  enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
   rates,
+  language = 'en',
   customerName,
   brandLogoUrl,
   menuItems,
   products,
   festival,
   onChangeCurrency,
+  onChangeLanguage,
   onOpenCart,
   onNavigate,
   onSelectProduct,
@@ -75,6 +87,8 @@ export function Navbar({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const dropdownContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const activeCurrencies: CurrencyCode[] =
+    enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
   const visibleMenu = menuItems.filter((item) => item.enabled !== false);
 
   useEffect(() => {
@@ -122,21 +136,29 @@ export function Navbar({
       .slice(0, 8);
   }, [products, searchQuery]);
 
-  function resolveIsActive(linkType: MenuLinkType, categorySlug?: string): boolean {
+  function resolveIsActive(
+    linkType: MenuLinkType,
+    categorySlug?: string,
+    pageSlug?: string,
+  ): boolean {
     if (linkType === 'home') return activeRoute.page === 'home';
     if (linkType === 'category') {
       if (activeRoute.page !== 'category') return false;
       const target = (categorySlug || 'all').toLowerCase();
       return activeRoute.slug.toLowerCase() === target;
     }
+    if (linkType === 'page') {
+      return activeRoute.page === 'page' && activeRoute.slug === (pageSlug || '');
+    }
     return activeRoute.page === linkType;
   }
 
-  function handleNavAction(linkType: MenuLinkType, categorySlug?: string) {
+  function handleNavAction(linkType: MenuLinkType, categorySlug?: string, pageSlug?: string) {
     setMobileMenuOpen(false);
     setOpenDropdownId(null);
     if (linkType === 'home') onNavigate({page: 'home'});
     else if (linkType === 'category') onNavigate({page: 'category', slug: categorySlug || 'all'});
+    else if (linkType === 'page') onNavigate({page: 'page', slug: pageSlug || 'journal'});
     else if (linkType === 'track') onNavigate({page: 'track'});
     else if (linkType === 'about') onNavigate({page: 'about'});
     else if (linkType === 'contact') onNavigate({page: 'contact'});
@@ -159,8 +181,8 @@ export function Navbar({
     <>
       <header className="sticky top-0 z-40 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E4D9C8]">
         {/* Top Announcement & Quick Utility Bar */}
-        <div className="bg-[#1F1A16] text-[#FAF7F2] text-xs py-2 px-4">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-[#1F1A16] text-[#FAF7F2] text-xs py-2 px-0 min-[1501px]:px-8">
+          <div className="w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 tracking-wide">
               <Sparkles className="w-3.5 h-3.5 text-[#E8C67A] shrink-0" />
               <span>
@@ -176,8 +198,23 @@ export function Navbar({
             </div>
 
             <div className="flex items-center gap-3 ml-auto">
+              {onChangeLanguage && (
+                <select
+                  aria-label="Language selector"
+                  value={language}
+                  onChange={(e) => onChangeLanguage(e.target.value)}
+                  className="bg-[#2D251F] text-[#E4D9C8] border border-[#4A3F35] rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer max-w-[130px]"
+                >
+                  {LOCALIZATION_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.name} ({lang.nativeName})
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <div className="flex items-center gap-1" role="group" aria-label="Currency selector">
-                {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+                {activeCurrencies.map((code) => (
                   <button
                     key={code}
                     type="button"
@@ -199,14 +236,14 @@ export function Navbar({
                 className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <User className="w-3 h-3" />
-                <span>{customerName ? customerName.split(' ')[0] : 'Sign In'}</span>
+                <span>{customerName ? customerName.split(' ')[0] : tUi(language, 'signIn')}</span>
               </button>
             </div>
           </div>
         </div>
 
         {/* Main Top Row: Left (Menu Icon + Logo), Right (Search + Right-Aligned Cart) */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 h-16 flex items-center justify-between gap-4">
           {/* Left: Menu Icon Only (beside Brand Logo) + Brand Logo */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <button
@@ -223,13 +260,13 @@ export function Navbar({
               onClick={() => handleNavAction('home')}
               className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
             >
-              <BrandLogoMark logoUrl={brandLogoUrl} alt="Advitya Sanatani Store" />
+              <BrandLogoMark logoUrl={brandLogoUrl} alt={websiteName} />
               <div className="flex flex-col leading-none">
                 <span className="font-display text-lg sm:text-2xl font-bold tracking-tight text-[#1F1A16] group-hover:text-[#7A241D] transition-colors whitespace-nowrap">
-                  Advitya Sanatani
+                  {websiteName}
                 </span>
                 <span className="text-[9px] sm:text-[10px] tracking-[0.18em] uppercase text-[#9A6F26] font-semibold whitespace-nowrap">
-                  Sacred Relics &amp; Brass
+                  {websiteTagline}
                 </span>
               </div>
             </button>
@@ -249,7 +286,7 @@ export function Navbar({
               }`}
             >
               {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4 text-[#7A241D]" />}
-              <span className="hidden sm:inline">Search</span>
+              <span className="hidden sm:inline">{tUi(language, 'search')}</span>
             </button>
 
             <button
@@ -274,13 +311,13 @@ export function Navbar({
           className="hidden lg:block border-t border-[#E4D9C8]/70 bg-[#FAF7F2]"
         >
           <nav
-            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 py-1.5"
+            className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 py-1.5"
             aria-label="Main navigation"
           >
             {visibleMenu.map((item) => {
               const subItems = (item.children || []).filter((s) => s.enabled !== false);
               const hasSub = subItems.length > 0;
-              const active = resolveIsActive(item.linkType, item.categorySlug);
+              const active = resolveIsActive(item.linkType, item.categorySlug, item.pageSlug);
               const isOpen = openDropdownId === item.id;
 
               if (item.linkType === 'external' && item.externalUrl && !hasSub) {
@@ -329,7 +366,9 @@ export function Navbar({
                           {item.linkType !== 'external' && (
                             <button
                               type="button"
-                              onClick={() => handleNavAction(item.linkType, item.categorySlug)}
+                              onClick={() =>
+                                handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
+                              }
                               className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#F3ECE1]/70 hover:bg-[#F3ECE1] rounded-lg transition-colors cursor-pointer"
                             >
                               <span>View All {item.label}</span>
@@ -356,7 +395,9 @@ export function Navbar({
                               <button
                                 key={sub.id}
                                 type="button"
-                                onClick={() => handleNavAction(sub.linkType, sub.categorySlug)}
+                                onClick={() =>
+                                  handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
+                                }
                                 className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1F1A16] hover:bg-white rounded-lg transition-colors text-left cursor-pointer"
                               >
                                 <MenuIconGraphic
@@ -401,7 +442,9 @@ export function Navbar({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleNavAction(item.linkType, item.categorySlug)}
+                  onClick={() =>
+                    handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
+                  }
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-[#7A241D] font-semibold'
@@ -419,7 +462,7 @@ export function Navbar({
         {/* Expanded Search Bar With Brand Logo & Live Thumbnail + Header Preview */}
         {searchOpen && (
           <div className="border-t border-[#E4D9C8] bg-[#FAF7F2] shadow-xl">
-            <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-3">
+            <div className="w-full px-0 min-[1501px]:max-w-5xl min-[1501px]:mx-auto min-[1501px]:px-6 py-4 space-y-3">
               <div className="flex items-center gap-3 bg-white border border-[#CDBEAA] rounded-lg px-3.5 py-2.5 focus-within:border-[#7A241D]">
                 <BrandLogoMark logoUrl={brandLogoUrl} alt="Store Logo" size="sm" />
                 <input
@@ -507,13 +550,13 @@ export function Navbar({
             <div className="w-80 max-w-[88vw] bg-[#FAF7F2] h-full shadow-2xl border-r border-[#E4D9C8] flex flex-col animate-drawer-left">
               <div className="px-5 py-4 border-b border-[#E4D9C8] bg-[#F3ECE1] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <BrandLogoMark logoUrl={brandLogoUrl} alt="Advitya Sanatani" size="sm" />
+                  <BrandLogoMark logoUrl={brandLogoUrl} alt={websiteName} size="sm" />
                   <div className="min-w-0">
                     <p className="font-display text-lg font-bold text-[#1F1A16] truncate">
-                      Advitya Sanatani
+                      {websiteName}
                     </p>
                     <p className="text-[10px] uppercase tracking-widest text-[#9A6F26] font-semibold">
-                      Sanctuary Menu
+                      {websiteTagline}
                     </p>
                   </div>
                 </div>
@@ -549,7 +592,9 @@ export function Navbar({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => handleNavAction(item.linkType, item.categorySlug)}
+                            onClick={() =>
+                              handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
+                            }
                             className="flex-1 flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold text-[#1F1A16] hover:bg-white rounded-md text-left cursor-pointer"
                           >
                             <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-4 h-4" />
@@ -589,7 +634,9 @@ export function Navbar({
                               <button
                                 key={sub.id}
                                 type="button"
-                                onClick={() => handleNavAction(sub.linkType, sub.categorySlug)}
+                                onClick={() =>
+                                  handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
+                                }
                                 className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[#4A3F35] hover:bg-white rounded text-left cursor-pointer"
                               >
                                 <MenuIconGraphic iconKey={sub.iconKey} iconUrl={sub.iconUrl} />
@@ -618,7 +665,7 @@ export function Navbar({
                   Display Currency
                 </p>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+                  {activeCurrencies.map((code) => (
                     <button
                       key={code}
                       type="button"
@@ -635,7 +682,7 @@ export function Navbar({
                 </div>
                 <div className="pt-1 flex items-center gap-1.5 text-[11px] text-[#6B5E52]">
                   <Lock className="w-3 h-3 text-[#9A6F26]" />
-                  <span>Secured by Advitya Sanctum</span>
+                  <span>Secured by {websiteName}</span>
                 </div>
               </div>
             </div>

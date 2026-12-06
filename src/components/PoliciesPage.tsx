@@ -2,17 +2,21 @@ import {useState} from 'react';
 
 type PolicyTab = 'privacy' | 'terms' | 'shipping' | 'refund';
 
-export function PoliciesPage() {
+interface PoliciesPageProps {
+  websiteName?: string;
+}
+
+export function PoliciesPage({websiteName = 'Advitya Sanatani Store'}: PoliciesPageProps) {
   const [tab, setTab] = useState<PolicyTab>('privacy');
 
   return (
-    <main className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-8">
       <div>
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
           Store Governance &amp; Assurances
         </p>
         <h1 className="font-display text-4xl font-semibold text-[#1F1A16]">
-          Policies &amp; Terms &amp; Conditions
+          {websiteName} — Policies &amp; Terms
         </h1>
       </div>
 
@@ -43,8 +47,8 @@ export function PoliciesPage() {
           <>
             <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">Privacy Policy</h2>
             <p>
-              Advitya Sanatani Store collects only the customer details required to process orders,
-              perform optional Sankalp pujas, arrange Shiprocket courier delivery, and send order
+              {websiteName} collects only the customer details required to process orders,
+              perform optional Sankalp pujas, arrange courier delivery, and send order
               or restock notifications requested by you.
             </p>
             <p>

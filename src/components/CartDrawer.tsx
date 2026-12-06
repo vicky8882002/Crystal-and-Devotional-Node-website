@@ -17,6 +17,7 @@ interface CartDrawerProps {
   onClose: () => void;
   onUpdateQty: (productId: string, variantId: string, delta: number) => void;
   onRemoveItem: (productId: string, variantId: string) => void;
+  onQuickAddProduct?: (product: Product) => void;
   onGoToCartPage: () => void;
 }
 
@@ -29,12 +30,15 @@ export function CartDrawer({
   onClose,
   onUpdateQty,
   onRemoveItem,
+  onQuickAddProduct,
   onGoToCartPage,
 }: CartDrawerProps) {
   if (!open || typeof document === 'undefined') return null;
 
   let subtotal = 0;
   let prepaidGiftEligible = false;
+  const crossSellIds = new Set<string>();
+  const cartProductIds = new Set(items.map((i) => i.productId));
 
   const resolved = items
     .map((item) => {
@@ -44,6 +48,9 @@ export function CartDrawer({
       const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
       subtotal += unitPrice * item.quantity;
       if (product.prepaidBonusEligible) prepaidGiftEligible = true;
+      (product.crossSellProductIds || []).forEach((id) => {
+        if (!cartProductIds.has(id)) crossSellIds.add(id);
+      });
       return {item, product, variant, unitPrice};
     })
     .filter(Boolean) as Array<{
@@ -54,6 +61,10 @@ export function CartDrawer({
   }>;
 
   if (subtotal >= 999) prepaidGiftEligible = true;
+  const crossSellProducts = Array.from(crossSellIds)
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is Product => Boolean(p))
+    .slice(0, 3);
 
   return createPortal(
     <div
@@ -97,7 +108,7 @@ export function CartDrawer({
                 >
                   <div className="w-20 h-20 rounded bg-[#F3ECE1] overflow-hidden shrink-0">
                     <ResilientImage
-                      src={product.imageUrl}
+                      src={variant?.imageUrl || product.imageUrl}
                       alt={product.name}
                       className="w-full h-full object-cover"
                     />
@@ -168,6 +179,39 @@ export function CartDrawer({
                     </p>
                   </div>
                   <span className="text-xs font-bold text-[#2E6F40] shrink-0">FREE</span>
+                </div>
+              )}
+
+              {crossSellProducts.length > 0 && onQuickAddProduct && (
+                <div className="pt-2 border-t border-[#E4D9C8] space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9A6F26]">
+                    Pair With Your Sacred Bag
+                  </p>
+                  {crossSellProducts.map((cs) => (
+                    <div
+                      key={cs.id}
+                      className="flex items-center gap-2.5 bg-white border border-[#E4D9C8] rounded-lg p-2.5"
+                    >
+                      <ResilientImage
+                        src={cs.imageUrl}
+                        alt={cs.name}
+                        className="w-11 h-11 rounded object-cover shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-[#1F1A16] truncate">{cs.name}</p>
+                        <p className="text-[11px] font-bold text-[#7A241D] tabular-nums">
+                          {formatCurrency(cs.salePrice, currency, rates)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onQuickAddProduct(cs)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] border border-[#CDBEAA] rounded cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </>

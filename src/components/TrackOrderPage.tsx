@@ -1,4 +1,4 @@
-import {CheckCircle2, Package, Search, Truck} from 'lucide-react';
+import {CheckCircle2, FileDown, Package, Search, Truck} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 import {formatINR, type Order} from '../lib/storeTypes.ts';
 
@@ -35,11 +35,20 @@ export function TrackOrderPage() {
 
   const steps = ['processing', 'shipped', 'delivered'] as const;
   const activeIndex = trackedOrder
-    ? Math.max(0, steps.indexOf(trackedOrder.status === 'cancelled' ? 'processing' : trackedOrder.status))
+    ? Math.max(
+        0,
+        steps.indexOf(
+          trackedOrder.status === 'cancelled' ||
+            trackedOrder.status === 'refunded' ||
+            trackedOrder.status === 'failed'
+            ? 'processing'
+            : trackedOrder.status,
+        ),
+      )
     : 0;
 
   return (
-    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-8">
       <div>
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
           Shiprocket Live Tracking
@@ -107,9 +116,20 @@ export function TrackOrderPage() {
                 Placed by {trackedOrder.customerName} · {trackedOrder.city}, {trackedOrder.pinCode}
               </p>
             </div>
-            <span className="text-xs font-semibold uppercase tracking-wider px-3 py-1 bg-[#F3ECE1] text-[#7A241D] rounded">
-              {trackedOrder.status}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`/api/orders/${encodeURIComponent(trackedOrder.orderNumber)}/invoice.pdf?contact=${encodeURIComponent(contact.trim())}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-[#1F1A16] text-white rounded hover:bg-[#342B24]"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Download Invoice PDF</span>
+              </a>
+              <span className="text-xs font-semibold uppercase tracking-wider px-3 py-1 bg-[#F3ECE1] text-[#7A241D] rounded">
+                {trackedOrder.status}
+              </span>
+            </div>
           </div>
 
           {trackedOrder.status !== 'cancelled' && (
@@ -151,6 +171,19 @@ export function TrackOrderPage() {
               <span className="text-[#2E6F40] font-semibold">
                 Est. Delivery: {trackedOrder.shipment.estimatedDays}
               </span>
+            </div>
+          )}
+
+          {trackedOrder.notes && trackedOrder.notes.filter((n) => n.visibility === 'customer').length > 0 && (
+            <div className="p-4 bg-[#FFF8EC] border border-[#DFC48C] rounded-lg space-y-1.5">
+              <p className="text-xs font-semibold text-[#7A241D]">Store Updates &amp; Notes</p>
+              {trackedOrder.notes
+                .filter((n) => n.visibility === 'customer')
+                .map((n) => (
+                  <p key={n.id} className="text-xs text-[#4A3F35]">
+                    {n.message}
+                  </p>
+                ))}
             </div>
           )}
 

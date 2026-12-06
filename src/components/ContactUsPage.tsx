@@ -2,10 +2,16 @@ import {CheckCircle2, Mail, MapPin, Phone, Send} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 
 interface ContactUsPageProps {
+  websiteName?: string;
   supportEmail: string;
+  supportPhone?: string;
 }
 
-export function ContactUsPage({supportEmail}: ContactUsPageProps) {
+export function ContactUsPage({
+  websiteName = 'Advitya Sanatani Store',
+  supportEmail,
+  supportPhone,
+}: ContactUsPageProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -31,7 +37,7 @@ export function ContactUsPage({supportEmail}: ContactUsPageProps) {
         setErrorMsg(data.error || 'Could not send your message.');
         return;
       }
-      setSentMessage(data.message || 'Your message has been emailed to our sanctum desk.');
+      setSentMessage(data.message || 'Your message has been emailed to our support desk.');
       setName('');
       setEmail('');
       setPhone('');
@@ -44,10 +50,10 @@ export function ContactUsPage({supportEmail}: ContactUsPageProps) {
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12">
       <div className="mb-10">
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
-          Sanctum Support Desk
+          {websiteName} Support Desk
         </p>
         <h1 className="font-display text-4xl font-semibold text-[#1F1A16] mb-2">Contact Us</h1>
         <p className="text-sm text-[#6B5E52] max-w-2xl">
@@ -69,9 +75,9 @@ export function ContactUsPage({supportEmail}: ContactUsPageProps) {
             <div className="flex items-start gap-3">
               <Phone className="w-5 h-5 text-[#9A6F26] shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-[#1F1A16]">Customer Care Hours</p>
+                <p className="text-xs font-semibold text-[#1F1A16]">Customer Care</p>
                 <p className="text-sm text-[#6B5E52] mt-0.5">
-                  Monday – Saturday · 10:00 AM to 7:00 PM IST
+                  {supportPhone ? `${supportPhone} · ` : ''}Monday – Saturday · 10:00 AM to 7:00 PM IST
                 </p>
               </div>
             </div>

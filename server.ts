@@ -10,13 +10,18 @@ import {createServer as createViteServer} from 'vite';
 import {
   DEFAULT_CURRENCY_CONFIG,
   type ActiveFestivalTheme,
+  type AdminRole,
   type AuthSecurityConfig,
   type BannerBlock,
+  type CartItem,
   type CategoryHighlight,
+  type CmsPostPage,
   type ContactInquiry,
+  type Coupon,
   type CourierEstimate,
   type CurrencyCode,
   type CustomerProfile,
+  type DigitalDownloadGrant,
   type EmailDispatchLog,
   type FestivalRuntimeInfo,
   type FestivalThemeKey,
@@ -36,10 +41,25 @@ import {
   type PaymentMethod,
   type Product,
   type ProductNotificationSubscriber,
+  type ProductReview,
   type ProductStatus,
   type ProductVariant,
   type StoreSettings,
+  type WebhookConfig,
+  type WebhookDeliveryLog,
 } from './src/lib/storeTypes.ts';
+import {
+  calculateCartTotals,
+  validateAntiSpamPhone,
+} from './src/lib/validationAndPricing.ts';
+import {initSqliteDatabase, syncDatabaseToSqlite} from './server/sqliteStore.ts';
+import {
+  registerExtendedRoutes,
+  validateCouponForOrder,
+  type AdminUserRecord,
+  type ExtendedCustomerRecord,
+  type ExtendedStoreDatabase,
+} from './server/extendedRoutes.ts';
 
 dotenv.config();
 
@@ -66,12 +86,7 @@ interface AdminCredential {
   createdAt: string;
 }
 
-interface CustomerRecord extends CustomerProfile {
-  salt: string;
-  hash: string;
-  totpSecret?: string;
-  pendingTotpSecret?: string;
-}
+type CustomerRecord = ExtendedCustomerRecord;
 
 interface ResetCodeRecord {
   email: string;
@@ -82,18 +97,7 @@ interface ResetCodeRecord {
   expiresAt: number;
 }
 
-interface StoreDatabase {
-  products: Product[];
-  orders: Order[];
-  nextOrderSeq: number;
-  adminCredential: AdminCredential | null;
-  customers: CustomerRecord[];
-  resetCodes: ResetCodeRecord[];
-  inquiries: ContactInquiry[];
-  settings: StoreSettings;
-  subscribers: ProductNotificationSubscriber[];
-  emailLogs: EmailDispatchLog[];
-}
+type StoreDatabase = ExtendedStoreDatabase;
 
 function makeDefaultCategoryBanners(
   name: string,
@@ -582,6 +586,10 @@ const DEFAULT_AUTH_CONFIG: AuthSecurityConfig = {
 };
 
 const DEFAULT_SETTINGS: StoreSettings = {
+  websiteName: 'Advitya Sanatani Store',
+  websiteTagline: 'Sacred Relics & Brass',
+  geolocationEnabled: true,
+  hideOutOfStock: false,
   currency: DEFAULT_CURRENCY_CONFIG,
   gateways: DEFAULT_GATEWAYS,
   shiprocket: {
@@ -589,6 +597,9 @@ const DEFAULT_SETTINGS: StoreSettings = {
     pickupLocation: 'Primary',
     originPinCode: '221001',
     defaultWeightKg: 0.35,
+    liveRatesEnabled: true,
+    localPickupEnabled: true,
+    localPickupAddress: 'Dashashwamedh Road Sanctum Desk, Varanasi, UP - 221001',
   },
   email: {
     enabled: true,
@@ -599,11 +610,214 @@ const DEFAULT_SETTINGS: StoreSettings = {
     smtpUser: process.env.SMTP_USER || '',
     sendOrderConfirmation: true,
     sendDispatchAlert: true,
+    sendReviewRequestOnDelivery: true,
+    adminAlertEmail: process.env.ADMIN_ALERT_EMAIL || '',
+    notifyAdminOnNewOrder: true,
+    notifyAdminOnPaymentFailed: true,
+    notifyAdminOnAbandonedCheckout: true,
+    templates: {
+      newOrderSubject: 'Order {{orderNumber}} Confirmed — {{storeName}}',
+      newOrderBody: 'Namaste {{customerName}}, thank you for your sacred order {{orderNumber}} totaling ₹{{totalAmount}}.',
+      processingSubject: 'Order {{orderNumber}} is Being Prepared — {{storeName}}',
+      processingBody: 'Namaste {{customerName}}, your sacred items for order {{orderNumber}} are undergoing quality inspection & Prana-Pratishtha.',
+      completedSubject: 'Order {{orderNumber}} Delivered — {{storeName}}',
+      completedBody: 'Namaste {{customerName}}, your parcel {{orderNumber}} has been delivered. We would be honored by your verified review.',
+      refundSubject: 'Refund Processed for {{orderNumber}} — {{storeName}}',
+      refundBody: 'Namaste {{customerName}}, a refund has been processed for order {{orderNumber}}.',
+      manualEditSubject: 'Important Update on Order {{orderNumber}} — {{storeName}}',
+      manualEditBody: 'Namaste {{customerName}}, our team updated order {{orderNumber}} regarding item availability or shipping.',
+    },
   },
   auth: DEFAULT_AUTH_CONFIG,
-  homepage: DEFAULT_HOMEPAGE_CONTENT,
+  homepage: {
+    ...DEFAULT_HOMEPAGE_CONTENT,
+    customization: {
+      fullWidthLayout: true,
+      onePageCheckout: true,
+      showTestimonials: true,
+      showGoogleReviews: true,
+      showHeritageStory: true,
+      accentColor: '#7A241D',
+    },
+  },
   menu: DEFAULT_MENU_ITEMS,
+  reviews: {
+    enabled: true,
+    verifiedBuyersOnly: true,
+    requireAdminApproval: true,
+  },
+  shippingZones: [
+    {
+      id: 'zone-india-metro',
+      name: 'India Metro & North/Central (Shiprocket Priority)',
+      countries: ['India'],
+      states: ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Uttar Pradesh', 'Gujarat', 'West Bengal', 'Telangana'],
+      pinPrefixes: ['11', '22', '40', '56', '60', '70', '38', '50'],
+      flatRate: 0,
+      freeShippingThreshold: 499,
+      perKgRate: 0,
+      carrierOptions: ['Shiprocket Air', 'Shiprocket Surface', 'Local Pickup'],
+      estimatedDays: '2–4 business days',
+      enabled: true,
+    },
+    {
+      id: 'zone-india-rest',
+      name: 'Rest of India (Standard Courier)',
+      countries: ['India'],
+      states: [],
+      pinPrefixes: [],
+      flatRate: 79,
+      freeShippingThreshold: 999,
+      perKgRate: 40,
+      carrierOptions: ['Shiprocket Surface', 'India Post / USPS Partner', 'Local Pickup'],
+      estimatedDays: '4–6 business days',
+      enabled: true,
+    },
+    {
+      id: 'zone-intl',
+      name: 'International Worldwide (FedEx / DHL / UPS)',
+      countries: ['*'],
+      states: [],
+      pinPrefixes: [],
+      flatRate: 1450,
+      freeShippingThreshold: 12000,
+      perKgRate: 650,
+      carrierOptions: ['FedEx International', 'UPS Worldwide', 'USPS Partner'],
+      estimatedDays: '6–10 business days',
+      enabled: true,
+    },
+  ],
+  shippingClasses: [
+    {id: 'cls-std', slug: 'standard', name: 'Standard Sacred Parcel', surcharge: 0, description: 'Lightweight cushioned packaging'},
+    {id: 'cls-heavy', slug: 'heavy_brass', name: 'Heavy Brass Idol Crate', surcharge: 120, description: 'Double-walled foam & timber protection'},
+    {id: 'cls-fragile', slug: 'fragile_quartz', name: 'Fragile Sphatik Quartz', surcharge: 60, description: 'Shock-absorbent velvet casing'},
+  ],
+  tax: {
+    automationEnabled: true,
+    priceDisplayMode: 'inclusive',
+    calculateBasedOn: 'shipping',
+    defaultTaxMode: 'inclusive',
+    shopState: 'Uttar Pradesh',
+    shopCountry: 'India',
+    classes: [
+      {id: 'tax-std', slug: 'standard', name: 'Standard GST (12%)', ratePercent: 12, country: 'India'},
+      {id: 'tax-red', slug: 'reduced', name: 'Reduced Sacred Handicraft GST (5%)', ratePercent: 5, country: 'India'},
+      {id: 'tax-brass', slug: 'gst_18', name: 'Artisanal Metalware GST (18%)', ratePercent: 18, country: 'India'},
+      {id: 'tax-zero', slug: 'zero', name: 'Zero Rated / Exempt (0%)', ratePercent: 0},
+    ],
+  },
+  invoice: {
+    storeLegalName: 'Advitya Sanatani Heritage Pvt. Ltd.',
+    storeAddress: 'Plot 42, Dashashwamedh Sanctum Lane, Varanasi, Uttar Pradesh - 221001, India',
+    gstNumber: '09AABCA1234F1Z5',
+    panNumber: 'AABCA1234F',
+    signatureImageUrl: '',
+    signatureText: 'Advitya Sanctum',
+    signatoryName: 'Authorized Signatory',
+    invoiceComments: 'All Rudraksha beads are 100% natural and lab inspected. Thank you for preserving traditional Sanatani craft.',
+    promotionalOfferTitle: 'Prepaid Sanctuary Privilege',
+    promotionalOfferDetails: 'Use code FIRSTORDER10 on your next order or enjoy a complimentary 5 Mukhi Nepali Rudraksha on prepaid bookings.',
+    supportEmail: process.env.SMTP_FROM || 'orders@advityasanatani.in',
+    supportPhone: '+91 98765 43210',
+    socialInstagram: '@advityasanatani',
+    socialFacebook: 'fb.com/advityasanatani',
+    socialYoutube: 'youtube.com/@advityasanatani',
+    socialWhatsapp: '+91 98765 43210',
+  },
+  marketing: {
+    googleShoppingEnabled: true,
+    facebookCatalogEnabled: true,
+    mailchimpListId: '',
+    mailchimpApiKeyConfigured: Boolean(process.env.MAILCHIMP_API_KEY),
+  },
 };
+
+const DEFAULT_COUPONS: Coupon[] = [
+  {
+    id: 'cpn-first-1',
+    code: 'WELCOME10',
+    description: '10% off strictly on your very first order',
+    discountType: 'percentage',
+    amount: 10,
+    eligibility: 'first_order',
+    eligibilityOrderCount: 1,
+    maxUses: 500,
+    usedCount: 0,
+    minSpend: 499,
+    freeShipping: false,
+    applicableProductIds: [],
+    expiresAt: '',
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'cpn-first-3',
+    code: 'TRIDEV150',
+    description: 'Flat ₹150 off valid across your first 3 orders + Free Shipping',
+    discountType: 'fixed_cart',
+    amount: 150,
+    eligibility: 'first_n_orders',
+    eligibilityOrderCount: 3,
+    maxUses: 500,
+    usedCount: 0,
+    minSpend: 999,
+    freeShipping: true,
+    applicableProductIds: [],
+    expiresAt: '',
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'cpn-loyal',
+    code: 'LOYAL15',
+    description: '15% loyalty blessing exclusively for returning devotees (1+ past orders)',
+    discountType: 'percentage',
+    amount: 15,
+    eligibility: 'old_customer',
+    eligibilityOrderCount: 1,
+    maxUses: 500,
+    usedCount: 0,
+    minSpend: 1200,
+    freeShipping: true,
+    applicableProductIds: [],
+    expiresAt: '',
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+];
+
+const DEFAULT_CMS_PAGES: CmsPostPage[] = [
+  {
+    id: 'pg-rudraksha-guide',
+    title: 'How to Verify Authentic Nepali Rudraksha by X-Ray',
+    slug: 'rudraksha-xray-guide',
+    type: 'post',
+    status: 'published',
+    excerpt: 'Learn how natural botanical chambers distinguish Himalayan Elaeocarpus ganitrus beads from glued or carved imitations.',
+    content: 'Every genuine Nepali Rudraksha grows naturally with internal seed compartments (locules) matching its external mukhi lines. Before any bead leaves our Kashi sanctum, it undergoes non-destructive X-ray imaging and density verification.',
+    featuredImageUrl: '/src/assets/images/banner_rudraksha_japa_1796473734777.jpg',
+    videoUrl: '',
+    blocks: [
+      {
+        id: 'blk-1',
+        type: 'text',
+        heading: '1. Natural Cleft Geometry & Locule Count',
+        text: 'Carved fakes show uniform machine grooves on the surface while lacking continuous internal partitions under X-ray inspection.',
+      },
+      {
+        id: 'blk-2',
+        type: 'image',
+        mediaUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+        caption: 'Nirakar (Zero Mukhi) Himalayan bead inspected before silk-thread strapping.',
+      },
+    ],
+    seoTitle: 'Rudraksha X-Ray Authentication Guide',
+    seoDescription: 'Verify real Nepali Rudraksha beads using botanical locule X-rays and water density checks.',
+    appSyncEnabled: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
 
 const DEFAULT_PRODUCTS: Product[] = [
   {
@@ -825,13 +1039,31 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   });
 
   return {
+    websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
+    websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
+    geolocationEnabled:
+      typeof saved?.geolocationEnabled === 'boolean'
+        ? saved.geolocationEnabled
+        : DEFAULT_SETTINGS.geolocationEnabled,
+    hideOutOfStock:
+      typeof saved?.hideOutOfStock === 'boolean'
+        ? saved.hideOutOfStock
+        : DEFAULT_SETTINGS.hideOutOfStock,
     currency: {
       defaultCurrency: savedCurrency?.defaultCurrency || DEFAULT_SETTINGS.currency.defaultCurrency,
+      enabledCurrencies:
+        Array.isArray(savedCurrency?.enabledCurrencies) && savedCurrency.enabledCurrencies.length > 0
+          ? savedCurrency.enabledCurrencies
+          : DEFAULT_SETTINGS.currency.enabledCurrencies,
       rates: {
         ...DEFAULT_SETTINGS.currency.rates,
         ...(savedCurrency?.rates || {}),
         INR: 1,
       },
+      decimalPlaces: savedCurrency?.decimalPlaces ?? 2,
+      weightUnit: savedCurrency?.weightUnit || 'kg',
+      dimensionUnit: savedCurrency?.dimensionUnit || 'cm',
+      defaultLanguage: savedCurrency?.defaultLanguage || 'en',
     },
     gateways: mergedGateways,
     shiprocket: {
@@ -841,6 +1073,10 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     email: {
       ...DEFAULT_SETTINGS.email,
       ...(saved?.email || {}),
+      templates: {
+        ...DEFAULT_SETTINGS.email.templates!,
+        ...(saved?.email?.templates || {}),
+      },
     },
     auth: {
       ...DEFAULT_AUTH_CONFIG,
@@ -896,45 +1132,98 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
             ? savedHomepage.googleReviews.reviews
             : DEFAULT_GOOGLE_REVIEWS.reviews,
       },
+      customization: {
+        fullWidthLayout: true,
+        onePageCheckout: true,
+        showTestimonials: true,
+        showGoogleReviews: true,
+        showHeritageStory: true,
+        accentColor: '#7A241D',
+        ...(savedHomepage?.customization || {}),
+      },
     },
     menu:
       Array.isArray(saved?.menu) && saved.menu.length > 0
         ? saved.menu
         : DEFAULT_MENU_ITEMS,
+    reviews: {
+      ...DEFAULT_SETTINGS.reviews,
+      ...(saved?.reviews || {}),
+    },
+    shippingZones:
+      Array.isArray(saved?.shippingZones) && saved.shippingZones.length > 0
+        ? saved.shippingZones
+        : DEFAULT_SETTINGS.shippingZones,
+    shippingClasses:
+      Array.isArray(saved?.shippingClasses) && saved.shippingClasses.length > 0
+        ? saved.shippingClasses
+        : DEFAULT_SETTINGS.shippingClasses,
+    tax: {
+      ...DEFAULT_SETTINGS.tax,
+      ...(saved?.tax || {}),
+      classes:
+        Array.isArray(saved?.tax?.classes) && saved.tax.classes.length > 0
+          ? saved.tax.classes
+          : DEFAULT_SETTINGS.tax.classes,
+    },
+    invoice: {
+      ...DEFAULT_SETTINGS.invoice,
+      ...(saved?.invoice || {}),
+    },
+    marketing: {
+      ...DEFAULT_SETTINGS.marketing,
+      ...(saved?.marketing || {}),
+    },
   };
 }
 
 function hydrateProducts(savedProducts?: Product[]): Product[] {
   if (!Array.isArray(savedProducts)) return DEFAULT_PRODUCTS;
   return savedProducts.map((p) => {
-    if (typeof p.countdownEnabled === 'boolean') return p;
     const def = DEFAULT_PRODUCTS.find((d) => d.id === p.id || d.slug === p.slug);
-    if (!def || !def.countdownEnabled) return p;
     return {
       ...p,
-      countdownEnabled: def.countdownEnabled,
-      countdownLabel: p.countdownLabel || def.countdownLabel,
-      countdownEndsAt: p.countdownEndsAt || def.countdownEndsAt,
+      productType: p.productType || 'simple',
+      taxMode: p.taxMode || 'inclusive',
+      taxClass: p.taxClass || 'standard',
+      backorderMode: p.backorderMode || 'deny',
+      lowStockThreshold: p.lowStockThreshold ?? 5,
+      weightKg: p.weightKg ?? 0.35,
+      tags: Array.isArray(p.tags) ? p.tags : [],
+      attributes: Array.isArray(p.attributes) ? p.attributes : [],
+      upsellProductIds: Array.isArray(p.upsellProductIds) ? p.upsellProductIds : [],
+      crossSellProductIds: Array.isArray(p.crossSellProductIds) ? p.crossSellProductIds : [],
+      countdownEnabled:
+        typeof p.countdownEnabled === 'boolean' ? p.countdownEnabled : Boolean(def?.countdownEnabled),
+      countdownLabel: p.countdownLabel || def?.countdownLabel,
+      countdownEndsAt: p.countdownEndsAt || def?.countdownEndsAt,
     };
   });
 }
 
 function loadDatabase(): StoreDatabase {
   ensureDirs();
+  initSqliteDatabase(DATA_DIR);
   if (!fs.existsSync(STORE_FILE)) {
     const initial: StoreDatabase = {
       products: DEFAULT_PRODUCTS,
       orders: [],
       nextOrderSeq: 1001,
       adminCredential: null,
+      adminUsers: [],
       customers: [],
       resetCodes: [],
       inquiries: [],
       settings: DEFAULT_SETTINGS,
       subscribers: [],
       emailLogs: [],
+      reviews: [],
+      coupons: DEFAULT_COUPONS,
+      pages: DEFAULT_CMS_PAGES,
+      webhooks: [],
+      webhookLogs: [],
     };
-    fs.writeFileSync(STORE_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    saveDatabase(initial);
     return initial;
   }
   const raw = fs.readFileSync(STORE_FILE, 'utf8');
@@ -944,12 +1233,22 @@ function loadDatabase(): StoreDatabase {
     orders: Array.isArray(parsed.orders) ? parsed.orders : [],
     nextOrderSeq: typeof parsed.nextOrderSeq === 'number' ? parsed.nextOrderSeq : 1001,
     adminCredential: parsed.adminCredential ?? null,
+    adminUsers: Array.isArray(parsed.adminUsers) ? parsed.adminUsers : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
     resetCodes: Array.isArray(parsed.resetCodes) ? parsed.resetCodes : [],
     inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
     settings: mergeSettings(parsed.settings),
     subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
     emailLogs: Array.isArray(parsed.emailLogs) ? parsed.emailLogs : [],
+    reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+    coupons:
+      Array.isArray(parsed.coupons) && parsed.coupons.length > 0
+        ? parsed.coupons
+        : DEFAULT_COUPONS,
+    pages:
+      Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : DEFAULT_CMS_PAGES,
+    webhooks: Array.isArray(parsed.webhooks) ? parsed.webhooks : [],
+    webhookLogs: Array.isArray(parsed.webhookLogs) ? parsed.webhookLogs : [],
   };
 }
 
@@ -958,6 +1257,18 @@ function saveDatabase(db: StoreDatabase): void {
   const tmpFile = `${STORE_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmpFile, STORE_FILE);
+  syncDatabaseToSqlite(DATA_DIR, {
+    products: db.products,
+    orders: db.orders,
+    reviews: db.reviews,
+    coupons: db.coupons,
+    pages: db.pages,
+    adminUsers: db.adminUsers,
+    customers: db.customers,
+    webhooks: db.webhooks,
+    shippingZones: db.settings.shippingZones,
+    settings: db.settings,
+  });
 }
 
 function hashPassword(password: string, existingSalt?: string): {salt: string; hash: string} {
@@ -983,11 +1294,17 @@ function hashOtp(otp: string): string {
   return crypto.createHmac('sha256', getSessionSecret()).update(otp).digest('hex');
 }
 
-function signToken(role: 'admin' | 'customer', subjectId?: string, email?: string): string {
+function signToken(
+  role: 'admin' | 'customer',
+  subjectId?: string,
+  email?: string,
+  adminRole?: AdminRole,
+): string {
   const payload = {
     role,
     sub: subjectId || role,
     email: email || '',
+    adminRole: adminRole || 'super_admin',
     iat: Date.now(),
     exp: Date.now() + 12 * 60 * 60 * 1000,
     jti: crypto.randomBytes(8).toString('hex'),
@@ -1000,7 +1317,7 @@ function signToken(role: 'admin' | 'customer', subjectId?: string, email?: strin
 function verifyTokenPayload(
   token: string,
   expectedRole: 'admin' | 'customer',
-): {sub: string; email: string} | null {
+): {sub: string; email: string; adminRole: AdminRole} | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
@@ -1018,6 +1335,7 @@ function verifyTokenPayload(
       role?: string;
       sub?: string;
       email?: string;
+      adminRole?: AdminRole;
       exp?: number;
     };
     if (
@@ -1025,12 +1343,20 @@ function verifyTokenPayload(
       typeof payload.exp === 'number' &&
       payload.exp > Date.now()
     ) {
-      return {sub: String(payload.sub || ''), email: String(payload.email || '')};
+      return {
+        sub: String(payload.sub || ''),
+        email: String(payload.email || ''),
+        adminRole: payload.adminRole || 'super_admin',
+      };
     }
     return null;
   } catch {
     return null;
   }
+}
+
+interface AuthenticatedAdminRequest extends Request {
+  adminSession?: {sub: string; email: string; adminRole: AdminRole};
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
@@ -1040,11 +1366,38 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void {
     return;
   }
   const token = authHeader.slice(7).trim();
-  if (!verifyTokenPayload(token, 'admin')) {
+  const payload = verifyTokenPayload(token, 'admin');
+  if (!payload) {
     res.status(401).json({error: 'Session expired or invalid. Please sign in again.'});
     return;
   }
+  if (payload.sub !== 'admin') {
+    const db = loadDatabase();
+    const adminUser = db.adminUsers.find((u) => u.id === payload.sub);
+    if (!adminUser || !adminUser.active) {
+      res.status(403).json({error: 'Your admin user account has been disabled.'});
+      return;
+    }
+    payload.adminRole = adminUser.role;
+  }
+  (req as AuthenticatedAdminRequest).adminSession = payload;
   next();
+}
+
+function requireRoles(...roles: AdminRole[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    requireAdmin(req, res, () => {
+      const sess = (req as AuthenticatedAdminRequest).adminSession;
+      const role = sess?.adminRole || 'super_admin';
+      if (role === 'super_admin' || roles.includes(role)) {
+        next();
+        return;
+      }
+      res.status(403).json({
+        error: `Access denied for role "${role}". Required role: ${roles.join(' or ')}.`,
+      });
+    });
+  };
 }
 
 function isSafeImageUrl(url: string): boolean {
@@ -1197,10 +1550,28 @@ function parseVariants(raw: unknown): ProductVariant[] {
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i] as Partial<ProductVariant>;
     if (typeof item?.label === 'string' && item.label.trim()) {
+      const galleryUrls = Array.isArray(item.galleryUrls)
+        ? item.galleryUrls.map((u) => String(u).trim()).filter((u) => isSafeImageUrl(u))
+        : [];
+      const primaryImg =
+        typeof item.imageUrl === 'string' && isSafeImageUrl(item.imageUrl)
+          ? item.imageUrl.trim()
+          : galleryUrls[0] || undefined;
       clean.push({
         id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `var-${i + 1}`,
         label: item.label.trim().slice(0, 80),
         priceDelta: Number.isFinite(Number(item.priceDelta)) ? Number(item.priceDelta) : 0,
+        sku: typeof item.sku === 'string' ? item.sku.trim() : undefined,
+        stock:
+          item.stock !== undefined && Number.isFinite(Number(item.stock))
+            ? Math.max(0, Math.floor(Number(item.stock)))
+            : undefined,
+        weightKg:
+          item.weightKg !== undefined && Number.isFinite(Number(item.weightKg))
+            ? Math.max(0.01, Number(item.weightKg))
+            : undefined,
+        imageUrl: primaryImg,
+        galleryUrls: galleryUrls.length > 0 ? galleryUrls : primaryImg ? [primaryImg] : undefined,
       });
     }
   }
@@ -1348,8 +1719,9 @@ function verifyTotpCode(secretBase32: string, candidateCode: string): boolean {
 async function buildTotpSetupPayload(
   email: string,
   secret: string,
+  issuerName = 'Advitya Sanatani Store',
 ): Promise<{secret: string; otpauthUrl: string; qrDataUrl: string}> {
-  const issuer = 'Advitya Sanatani Store';
+  const issuer = issuerName;
   const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
   const qrDataUrl = await QRCode.toDataURL(otpauthUrl, {width: 220, margin: 1});
   return {secret, otpauthUrl, qrDataUrl};
@@ -1428,7 +1800,7 @@ async function dispatchEmail(
   const smtpPass = (process.env.SMTP_PASS || '').trim();
   const smtpPort = Number(process.env.SMTP_PORT || emailCfg.smtpPort || 587);
   const fromEmail = (process.env.SMTP_FROM || emailCfg.fromEmail || 'orders@advityasanatani.in').trim();
-  const fromHeader = `"${emailCfg.fromName || 'Advitya Sanatani Store'}" <${fromEmail}>`;
+  const fromHeader = `"${emailCfg.fromName || db.settings.websiteName || 'Advitya Sanatani Store'}" <${fromEmail}>`;
 
   if (smtpHost && smtpUser && smtpPass && emailCfg.enabled) {
     try {
@@ -1619,6 +1991,49 @@ function generateSqlDump(db: StoreDatabase): string {
   return lines.join('\n');
 }
 
+async function triggerWebhooks(
+  db: StoreDatabase,
+  event: WebhookConfig['event'],
+  payload: unknown,
+): Promise<void> {
+  const targets = db.webhooks.filter((w) => w.active && w.event === event);
+  for (const wh of targets) {
+    try {
+      const bodyStr = JSON.stringify({event, timestamp: new Date().toISOString(), data: payload});
+      const sig = crypto.createHmac('sha256', wh.secret || '').update(bodyStr).digest('hex');
+      const r = await fetch(wh.targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Webhook-Event': event,
+          'X-Webhook-Signature': sig,
+        },
+        body: bodyStr,
+      });
+      db.webhookLogs.unshift({
+        id: crypto.randomUUID(),
+        webhookId: wh.id,
+        event,
+        targetUrl: wh.targetUrl,
+        statusCode: r.status,
+        success: r.ok,
+        createdAt: new Date().toISOString(),
+      });
+    } catch {
+      db.webhookLogs.unshift({
+        id: crypto.randomUUID(),
+        webhookId: wh.id,
+        event,
+        targetUrl: wh.targetUrl,
+        statusCode: 0,
+        success: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+  db.webhookLogs = db.webhookLogs.slice(0, 60);
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({limit: '30mb'}));
@@ -1626,7 +2041,7 @@ async function startServer() {
   ensureDirs();
   app.use('/uploads', express.static(UPLOADS_DIR));
 
-  // Public Storefront Config (Currency, Gateways, Homepage CMS, Categories, Menu & Server Festival Theme)
+  // Public Storefront Config (Website Name, Currency, Gateways, Homepage CMS, Categories, Menu, Tax/Shipping/Reviews)
   app.get('/api/storefront/config', (_req, res) => {
     const db = loadDatabase();
     const festival = resolveServerFestivalTheme(
@@ -1634,6 +2049,10 @@ async function startServer() {
       db.settings.homepage.festivalBackdrop?.customMessage,
     );
     res.json({
+      websiteName: db.settings.websiteName,
+      websiteTagline: db.settings.websiteTagline,
+      geolocationEnabled: db.settings.geolocationEnabled,
+      hideOutOfStock: db.settings.hideOutOfStock,
       currency: db.settings.currency,
       gateways: db.settings.gateways
         .filter((g) => g.enabled)
@@ -1646,10 +2065,28 @@ async function startServer() {
           configured: Boolean(g.publicKeyOrMerchantId) || g.id === 'upi_direct' || Boolean(g.isCod),
         })),
       shiprocketOriginPin: db.settings.shiprocket.originPinCode,
+      shiprocket: db.settings.shiprocket,
       homepage: db.settings.homepage,
       categories: db.settings.homepage.categories,
       menu: db.settings.menu,
-      supportEmail: db.settings.email.fromEmail,
+      reviews: db.settings.reviews,
+      shippingZones: db.settings.shippingZones.filter((z) => z.enabled),
+      shippingClasses: db.settings.shippingClasses,
+      tax: db.settings.tax,
+      invoice: db.settings.invoice,
+      marketing: db.settings.marketing,
+      pages: db.pages
+        .filter((p) => p.status === 'published')
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          slug: p.slug,
+          type: p.type,
+          excerpt: p.excerpt,
+          featuredImageUrl: p.featuredImageUrl,
+        })),
+      supportEmail: db.settings.invoice.supportEmail || db.settings.email.fromEmail,
+      supportPhone: db.settings.invoice.supportPhone || '',
       festival,
     });
   });
@@ -1660,7 +2097,7 @@ async function startServer() {
     res.json({categories: db.settings.homepage.categories});
   });
 
-  // Public Products with Category + Sort (newest, price_asc, price_desc, featured)
+  // Public Products with Category + Sort (respects hideOutOfStock setting)
   app.get('/api/products', (req, res) => {
     const db = loadDatabase();
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
@@ -1668,6 +2105,12 @@ async function startServer() {
     const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'newest';
 
     let items = db.products.filter((p) => p.status === 'published');
+    if (db.settings.hideOutOfStock) {
+      items = items.filter((p) => {
+        const threshold = p.outOfStockThreshold ?? 0;
+        return p.stock > threshold || p.backorderMode === 'allow';
+      });
+    }
     if (category && category.toLowerCase() !== 'all') {
       const catMatch = db.settings.homepage.categories.find(
         (c) =>
@@ -1685,7 +2128,8 @@ async function startServer() {
           p.name.toLowerCase().includes(search) ||
           p.category.toLowerCase().includes(search) ||
           p.sku.toLowerCase().includes(search) ||
-          p.shortDescription.toLowerCase().includes(search),
+          p.shortDescription.toLowerCase().includes(search) ||
+          (p.tags || []).some((t) => t.toLowerCase().includes(search)),
       );
     }
     if (sort === 'price_asc') {
@@ -1712,7 +2156,10 @@ async function startServer() {
       res.status(404).json({error: 'Product not found.'});
       return;
     }
-    res.json({product});
+    const publishedReviews = db.settings.reviews.enabled
+      ? db.reviews.filter((r) => r.productId === product.id && r.status === 'published')
+      : [];
+    res.json({product, reviews: publishedReviews});
   });
 
   // Customer Account Auth (Email + Password + Google/Microsoft SSO + Authenticator 2FA + Recovery)
@@ -2102,27 +2549,40 @@ async function startServer() {
     }
 
     const db = loadDatabase();
-    if (db.customers.some((c) => c.email === email)) {
+    const existing = db.customers.find((c) => c.email === email);
+    if (existing && existing.authProvider !== 'guest_auto') {
       res.status(409).json({error: 'An account with this email already exists. Please sign in.'});
       return;
     }
 
     const {salt, hash} = hashPassword(password);
     const now = new Date().toISOString();
-    const customer: CustomerRecord = {
-      id: `cust-${crypto.randomUUID().slice(0, 8)}`,
-      name,
-      email,
-      phone,
-      authProvider: 'email',
-      totpEnabled: false,
-      disabled: false,
-      lastLoginAt: now,
-      salt,
-      hash,
-      createdAt: now,
-    };
-    db.customers.unshift(customer);
+    let customer: CustomerRecord;
+    if (existing && existing.authProvider === 'guest_auto') {
+      existing.name = name || existing.name;
+      existing.phone = phone || existing.phone;
+      existing.authProvider = 'email';
+      existing.salt = salt;
+      existing.hash = hash;
+      existing.lastLoginAt = now;
+      customer = existing;
+    } else {
+      customer = {
+        id: `cust-${crypto.randomUUID().slice(0, 8)}`,
+        name,
+        email,
+        phone,
+        authProvider: 'email',
+        totpEnabled: false,
+        disabled: false,
+        savedAddresses: [],
+        lastLoginAt: now,
+        salt,
+        hash,
+        createdAt: now,
+      };
+      db.customers.unshift(customer);
+    }
     saveDatabase(db);
 
     const token = signToken('customer', customer.id, customer.email);
@@ -2134,8 +2594,9 @@ async function startServer() {
         email: customer.email,
         phone: customer.phone,
         authProvider: customer.authProvider,
-        totpEnabled: false,
-        disabled: false,
+        totpEnabled: Boolean(customer.totpEnabled),
+        disabled: Boolean(customer.disabled),
+        savedAddresses: customer.savedAddresses || [],
         createdAt: customer.createdAt,
       },
     });
@@ -2274,6 +2735,7 @@ async function startServer() {
         authProvider: customer.authProvider || 'email',
         totpEnabled: Boolean(customer.totpEnabled),
         disabled: Boolean(customer.disabled),
+        savedAddresses: customer.savedAddresses || [],
         createdAt: customer.createdAt,
       },
       orders: myOrders,
@@ -2405,7 +2867,7 @@ async function startServer() {
         name: recipientName,
         otp,
         purpose: 'Authenticator App Recovery (Mobile Lost / Device Replacement)',
-        storeName: db.settings.email.fromName || 'Advitya Sanatani Store',
+        storeName: db.settings.websiteName || db.settings.email.fromName || 'Advitya Sanatani Store',
       });
 
       await dispatchEmail(db, {
@@ -2593,7 +3055,7 @@ async function startServer() {
         name: customer.name,
         otp,
         purpose: 'Password Reset Verification',
-        storeName: db.settings.email.fromName || 'Advitya Sanatani Store',
+        storeName: db.settings.websiteName || db.settings.email.fromName || 'Advitya Sanatani Store',
       });
 
       await dispatchEmail(db, {
@@ -2729,10 +3191,11 @@ async function startServer() {
       type: 'contact',
     });
 
+    const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
     await dispatchEmail(db, {
       to: email,
-      subject: `We received your message — Advitya Sanatani Store`,
-      text: `Namaste ${name},\n\nThank you for contacting Advitya Sanatani Store regarding "${subject}". Our sanctum support team will respond shortly.\n\nWarm regards,\nAdvitya Sanatani Store`,
+      subject: `We received your message — ${storeBrand}`,
+      text: `Namaste ${name},\n\nThank you for contacting ${storeBrand} regarding "${subject}". Our support team will respond shortly.\n\nWarm regards,\n${storeBrand}`,
       type: 'contact',
     });
 
@@ -2860,15 +3323,16 @@ async function startServer() {
     });
   });
 
-  // Public Order Creation
+  // Public Order Creation (Anti-spam phone validation, Coupons, Shipping Zones, 6 Tax Modes, Guest Auto-Account, Digital Grants & Admin Alert)
   app.post('/api/orders', async (req, res) => {
     const body = req.body as Record<string, unknown>;
     const customerName = String(body.customerName || '').trim();
-    const phone = String(body.phone || '').trim();
-    const email = String(body.email || '').trim();
+    const phoneRaw = String(body.phone || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
     const address = String(body.address || '').trim();
     const city = String(body.city || '').trim();
     const state = String(body.state || '').trim();
+    const country = String(body.country || 'India').trim();
     const pinCode = String(body.pinCode || '').trim();
     const gotraNote = String(body.gotraNote || '')
       .trim()
@@ -2878,13 +3342,22 @@ async function startServer() {
       body.paymentGatewayId || (paymentMethod === 'cod' ? 'cod' : 'razorpay'),
     ) as IndianGatewayId;
     const requestedCurrency = String(body.displayCurrency || 'INR') as CurrencyCode;
+    const couponCode = String(body.couponCode || '').trim();
+    const selectedCarrier = String(body.selectedCarrier || '').trim();
     const rawItems = Array.isArray(body.items) ? body.items : [];
 
-    if (!customerName || !phone || !address || !city || !pinCode) {
+    if (!customerName || !phoneRaw || !address || !city || !pinCode) {
       res.status(400).json({error: 'Please fill in all required shipping details.'});
       return;
     }
-    if (!/^\d{6}$/.test(pinCode)) {
+
+    const phoneCheck = validateAntiSpamPhone(phoneRaw, country);
+    if (!phoneCheck.valid) {
+      res.status(400).json({error: phoneCheck.error || 'Enter a valid 10-digit mobile number.'});
+      return;
+    }
+
+    if (country.toLowerCase() === 'india' && !/^\d{6}$/.test(pinCode)) {
       res.status(400).json({error: 'Please enter a valid 6-digit Indian PIN code.'});
       return;
     }
@@ -2901,10 +3374,9 @@ async function startServer() {
         : db.settings.gateways.find((g) => g.enabled && !g.isCod)) ||
       db.settings.gateways[0];
 
-    const lineItems: OrderLineItem[] = [];
-    let subtotal = 0;
-    let savings = 0;
+    const cartItems: CartItem[] = [];
     let qualifiesForPrepaidBonus = false;
+    const downloadGrants: DigitalDownloadGrant[] = [];
 
     for (const rawItem of rawItems) {
       const itemObj = rawItem as {productId?: string; variantId?: string; quantity?: number};
@@ -2916,36 +3388,86 @@ async function startServer() {
         res.status(400).json({error: 'One or more products in your cart are unavailable.'});
         return;
       }
-      if (product.stock < qty) {
-        res.status(400).json({error: `Insufficient stock for ${product.name}.`});
-        return;
-      }
       const variant =
         product.variants.find((v) => v.id === itemObj.variantId) || product.variants[0];
-      const baseRegular = product.regularPrice + (variant?.priceDelta || 0);
-      const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
-      const lineTotal = unitPrice * qty;
-      subtotal += lineTotal;
-      if (baseRegular > unitPrice) {
-        savings += (baseRegular - unitPrice) * qty;
+      const effectiveStock =
+        typeof variant?.stock === 'number' ? variant.stock : product.stock;
+      const allowBackorder = product.backorderMode === 'allow' || product.backorderMode === 'notify';
+      if (effectiveStock < qty && !allowBackorder) {
+        res.status(400).json({
+          error: `Insufficient stock for ${product.name} (${variant?.label || 'Standard'}).`,
+        });
+        return;
       }
       if (product.prepaidBonusEligible) {
         qualifiesForPrepaidBonus = true;
       }
-
-      lineItems.push({
+      cartItems.push({
         productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        variantLabel: variant?.label || 'Standard',
-        unitPrice,
+        variantId: variant?.id || 'var-standard',
         quantity: qty,
-        lineTotal,
-        imageUrl: product.imageUrl,
       });
+
+      if (product.productType === 'downloadable' && product.digitalFileUrl) {
+        const expDays = Math.max(1, product.downloadExpiryDays ?? 30);
+        const expiresAt = new Date(Date.now() + expDays * 24 * 60 * 60 * 1000).toISOString();
+        downloadGrants.push({
+          id: crypto.randomUUID(),
+          token: crypto.randomBytes(16).toString('hex'),
+          productId: product.id,
+          productName: product.name,
+          downloadsUsed: 0,
+          downloadLimit: product.downloadLimit ?? 3,
+          expiresAt,
+        });
+      }
     }
 
-    if (paymentMethod === 'prepaid' && (qualifiesForPrepaidBonus || subtotal >= 999)) {
+    const preTotals = calculateCartTotals({
+      items: cartItems,
+      products: db.products,
+      shippingZones: db.settings.shippingZones,
+      shippingClasses: db.settings.shippingClasses,
+      taxConfig: db.settings.tax,
+      destinationCountry: country,
+      destinationState: state,
+      destinationPin: pinCode,
+      selectedCarrier,
+    });
+
+    let appliedCoupon: Coupon | null = null;
+    if (couponCode) {
+      const chk = validateCouponForOrder(
+        db,
+        couponCode,
+        preTotals.subtotal,
+        email,
+        cartItems.map((i) => i.productId),
+      );
+      if (!chk.valid) {
+        res.status(400).json({error: chk.error});
+        return;
+      }
+      appliedCoupon = chk.coupon;
+    }
+
+    const calc = calculateCartTotals({
+      items: cartItems,
+      products: db.products,
+      coupon: appliedCoupon,
+      shippingZones: db.settings.shippingZones,
+      shippingClasses: db.settings.shippingClasses,
+      taxConfig: db.settings.tax,
+      destinationCountry: country,
+      destinationState: state,
+      destinationPin: pinCode,
+      selectedCarrier,
+    });
+
+    const lineItems: OrderLineItem[] = [...calc.lineItems];
+    let finalSavings = calc.savings;
+
+    if (paymentMethod === 'prepaid' && (qualifiesForPrepaidBonus || calc.subtotal >= 999)) {
       lineItems.push({
         productId: 'bonus-5-mukhi',
         productName: 'FREE 5 Mukhi Nepali Rudraksha (Prepaid Gift)',
@@ -2957,16 +3479,22 @@ async function startServer() {
         imageUrl: '/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg',
         isFreeGift: true,
       });
-      savings += 841;
+      finalSavings += 841;
     }
 
-    for (const item of rawItems) {
-      const itemObj = item as {productId?: string; quantity?: number};
-      const qty = Math.max(1, Math.min(20, Math.floor(Number(itemObj.quantity || 1))));
-      const target = db.products.find((p) => p.id === itemObj.productId);
+    // Deduct stock per product and per variation
+    for (const ci of cartItems) {
+      const target = db.products.find((p) => p.id === ci.productId);
       if (target) {
-        target.stock = Math.max(0, target.stock - qty);
+        target.stock = Math.max(0, target.stock - ci.quantity);
+        const vTarget = target.variants.find((v) => v.id === ci.variantId);
+        if (vTarget && typeof vTarget.stock === 'number') {
+          vTarget.stock = Math.max(0, vTarget.stock - ci.quantity);
+        }
       }
+    }
+    if (appliedCoupon) {
+      appliedCoupon.usedCount += 1;
     }
 
     const orderNumber = `ORD-${db.nextOrderSeq++}`;
@@ -2979,11 +3507,12 @@ async function startServer() {
       id: crypto.randomUUID(),
       orderNumber,
       customerName,
-      phone,
+      phone: phoneCheck.normalized,
       email,
       address,
       city,
       state,
+      country,
       pinCode,
       gotraNote,
       paymentMethod,
@@ -2994,27 +3523,99 @@ async function startServer() {
         ? requestedCurrency
         : 'INR',
       items: lineItems,
-      subtotal,
-      savings,
-      shippingFee: 0,
-      totalAmount: subtotal,
+      subtotal: calc.subtotal,
+      savings: finalSavings,
+      couponCode: appliedCoupon?.code,
+      couponDiscount: calc.couponDiscount,
+      shippingFee: calc.shippingFee,
+      shippingZoneName: calc.shippingZoneName,
+      taxAmount: calc.taxAmount,
+      taxBreakdownLabel: calc.taxBreakdownLabel,
+      totalAmount: calc.totalAmount,
+      refundedAmount: 0,
+      refunds: [],
+      notes: [],
+      downloadGrants,
+      reviewVerificationToken: crypto.randomBytes(16).toString('hex'),
+      source: 'storefront',
       status: 'processing',
       createdAt: new Date().toISOString(),
     };
 
     db.orders.unshift(newOrder);
 
+    // Guest Auto-Account Creation on Purchase (creates account by email + saves shipping address)
+    let autoCreatedAccount = false;
+    if (email && isValidEmail(email)) {
+      const existingCustomer = db.customers.find(
+        (c) => c.email.toLowerCase() === email.toLowerCase(),
+      );
+      const newAddressEntry = {
+        id: `addr-${crypto.randomUUID().slice(0, 8)}`,
+        label: 'Primary Shipping',
+        fullName: customerName,
+        phone: phoneCheck.normalized,
+        address,
+        city,
+        state,
+        country,
+        pinCode,
+        isDefault: true,
+      };
+      if (!existingCustomer) {
+        const tempPass = crypto.randomBytes(16).toString('hex');
+        const {salt, hash} = hashPassword(tempPass);
+        const now = new Date().toISOString();
+        db.customers.unshift({
+          id: `cust-${crypto.randomUUID().slice(0, 8)}`,
+          name: customerName,
+          email,
+          phone: phoneCheck.normalized,
+          authProvider: 'guest_auto',
+          totpEnabled: false,
+          disabled: false,
+          savedAddresses: [newAddressEntry],
+          lastLoginAt: now,
+          salt,
+          hash,
+          createdAt: now,
+        });
+        autoCreatedAccount = true;
+      } else {
+        existingCustomer.savedAddresses = existingCustomer.savedAddresses || [];
+        const dup = existingCustomer.savedAddresses.some(
+          (a) => a.address === address && a.pinCode === pinCode,
+        );
+        if (!dup) {
+          existingCustomer.savedAddresses.unshift(newAddressEntry);
+        }
+      }
+    }
+
+    const storeName = db.settings.websiteName || 'Advitya Sanatani Store';
     if (email && isValidEmail(email) && db.settings.email.sendOrderConfirmation) {
       await dispatchEmail(db, {
         to: email,
-        subject: `Order ${orderNumber} Confirmed — Advitya Sanatani Store`,
-        text: `Namaste ${customerName},\n\nThank you for your sacred order ${orderNumber} via ${gatewayObj.name}.\nTotal: ₹${subtotal}\nDispatch Address: ${address}, ${city} - ${pinCode}\n\nTrack anytime on our Track Order page using ${orderNumber} and your email/phone.\n\nWarm regards,\nAdvitya Sanatani Store`,
+        subject: `Order ${orderNumber} Confirmed — ${storeName}`,
+        text: `Namaste ${customerName},\n\nThank you for your sacred order ${orderNumber} via ${gatewayObj.name}.\nTotal: ₹${calc.totalAmount} (Tax: ₹${calc.taxAmount}, Shipping: ₹${calc.shippingFee})\nDispatch Address: ${address}, ${city} - ${pinCode}\n${autoCreatedAccount ? `\nA customer account has been automatically created for ${email}. Register or reset password anytime on My Account to view order history & saved addresses.\n` : ''}\nTrack anytime on our Track Order page using ${orderNumber} and your email/phone.\n\nWarm regards,\n${storeName}`,
         type: 'order_confirmation',
       });
     }
 
+    // Notify Admin when new order is received
+    const adminAlertTo = db.settings.email.adminAlertEmail || db.settings.email.fromEmail;
+    if (db.settings.email.notifyAdminOnNewOrder && adminAlertTo && isValidEmail(adminAlertTo)) {
+      await dispatchEmail(db, {
+        to: adminAlertTo,
+        subject: `[New Order ${orderNumber}] ₹${calc.totalAmount} from ${customerName} — ${storeName}`,
+        text: `New Order Received at ${storeName}\nOrder #: ${orderNumber}\nCustomer: ${customerName} (${phoneCheck.normalized}${email ? `, ${email}` : ''})\nTotal: ₹${calc.totalAmount}\nGateway: ${gatewayObj.name}\nDestination: ${city}, ${state} ${pinCode}`,
+        type: 'admin_alert',
+      });
+    }
+
     saveDatabase(db);
-    res.status(201).json({order: newOrder});
+    void triggerWebhooks(db, 'order.created', newOrder);
+    res.status(201).json({order: newOrder, autoCreatedAccount});
   });
 
   // Admin Auth Endpoints (Email ID + Password + Google/Microsoft SSO + Authenticator 2FA + Recovery)
@@ -3112,14 +3713,44 @@ async function startServer() {
       return;
     }
 
-    const envPass = (process.env.ADMIN_PASSCODE || '').trim();
     const db = loadDatabase();
+
+    // First check multi-role admin users if email matches
+    const subAdmin = email
+      ? db.adminUsers.find((u) => u.email.toLowerCase() === email)
+      : undefined;
+    if (subAdmin) {
+      if (!subAdmin.active) {
+        res.status(403).json({error: 'This admin user profile has been disabled by Super Admin.'});
+        return;
+      }
+      if (!verifyPassword(password, subAdmin)) {
+        res.status(401).json({error: 'Incorrect admin email ID or password.'});
+        return;
+      }
+      subAdmin.lastLoginAt = new Date().toISOString();
+      saveDatabase(db);
+      res.json({
+        token: signToken('admin', subAdmin.id, subAdmin.email, subAdmin.role),
+        email: subAdmin.email,
+        role: subAdmin.role,
+        name: subAdmin.name,
+      });
+      return;
+    }
+
+    const envPass = (process.env.ADMIN_PASSCODE || '').trim();
     if (envPass) {
       if (!verifyEnvPasscode(password, envPass)) {
         res.status(401).json({error: 'Incorrect admin credentials.'});
         return;
       }
-      res.json({token: signToken('admin', 'admin', email || db.adminCredential?.email || '')});
+      res.json({
+        token: signToken('admin', 'admin', email || db.adminCredential?.email || '', 'super_admin'),
+        email: email || db.adminCredential?.email || '',
+        role: 'super_admin',
+        name: 'Super Admin',
+      });
       return;
     }
 
@@ -3163,8 +3794,10 @@ async function startServer() {
     }
 
     res.json({
-      token: signToken('admin', 'admin', db.adminCredential.email || email),
+      token: signToken('admin', 'admin', db.adminCredential.email || email, 'super_admin'),
       email: db.adminCredential.email || email,
+      role: 'super_admin',
+      name: 'Super Admin',
     });
   });
 
@@ -3262,7 +3895,7 @@ async function startServer() {
         name: 'Store Administrator',
         otp,
         purpose: 'Admin Password Reset',
-        storeName: db.settings.email.fromName || 'Advitya Sanatani Store',
+        storeName: db.settings.websiteName || db.settings.email.fromName || 'Advitya Sanatani Store',
       });
 
       await dispatchEmail(db, {
@@ -3375,7 +4008,7 @@ async function startServer() {
     res.json({products: db.products});
   });
 
-  app.post('/api/admin/products', requireAdmin, (req, res) => {
+  app.post('/api/admin/products', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
     const body = req.body as Record<string, unknown>;
     const name = String(body.name || '').trim();
     const category = String(body.category || 'Rudraksha').trim() || 'Rudraksha';
@@ -3400,6 +4033,11 @@ async function startServer() {
       slug = `${slug}-${Date.now().toString().slice(-4)}`;
     }
 
+    const galleryInput = Array.isArray(body.galleryUrls)
+      ? body.galleryUrls.map((u) => String(u).trim()).filter((u) => isSafeImageUrl(u))
+      : [];
+    const galleryUrls = [imageUrl, ...galleryInput.filter((u) => u !== imageUrl)].slice(0, 8);
+
     const now = new Date().toISOString();
     const newProduct: Product = {
       id: `prod-${crypto.randomUUID().slice(0, 8)}`,
@@ -3407,9 +4045,34 @@ async function startServer() {
       slug,
       sku,
       category,
+      productType: (body.productType as Product['productType']) || 'simple',
+      tags: Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean) : [],
+      attributes: Array.isArray(body.attributes) ? (body.attributes as Product['attributes']) : [],
+      groupedProductIds: Array.isArray(body.groupedProductIds)
+        ? body.groupedProductIds.map(String)
+        : [],
+      externalUrl: body.externalUrl ? String(body.externalUrl).trim() : '',
+      externalButtonText: body.externalButtonText ? String(body.externalButtonText).trim() : '',
+      digitalFileUrl: body.digitalFileUrl ? String(body.digitalFileUrl).trim() : '',
+      downloadLimit: body.downloadLimit !== undefined ? Number(body.downloadLimit) : 3,
+      downloadExpiryDays: body.downloadExpiryDays !== undefined ? Number(body.downloadExpiryDays) : 30,
       regularPrice,
       salePrice,
       stock,
+      lowStockThreshold: body.lowStockThreshold !== undefined ? Number(body.lowStockThreshold) : 5,
+      outOfStockThreshold: body.outOfStockThreshold !== undefined ? Number(body.outOfStockThreshold) : 0,
+      backorderMode: (body.backorderMode as Product['backorderMode']) || 'deny',
+      weightKg: body.weightKg !== undefined ? Math.max(0.01, Number(body.weightKg)) : 0.35,
+      shippingClass: body.shippingClass ? String(body.shippingClass).trim() : '',
+      taxClass: body.taxClass ? String(body.taxClass).trim() : 'standard',
+      taxMode: (body.taxMode as Product['taxMode']) || 'inclusive',
+      upsellProductIds: Array.isArray(body.upsellProductIds) ? body.upsellProductIds.map(String) : [],
+      crossSellProductIds: Array.isArray(body.crossSellProductIds)
+        ? body.crossSellProductIds.map(String)
+        : [],
+      seoMetaTitle: body.seoMetaTitle ? String(body.seoMetaTitle).trim() : '',
+      seoMetaDescription: body.seoMetaDescription ? String(body.seoMetaDescription).trim() : '',
+      seoFocusKeyword: body.seoFocusKeyword ? String(body.seoFocusKeyword).trim() : '',
       origin: String(body.origin || 'Himalayan Nepal').trim(),
       weightOrSize: String(body.weightOrSize || 'Standard').trim(),
       badge: String(body.badge || 'Authentic').trim(),
@@ -3419,7 +4082,7 @@ async function startServer() {
         String(body.ritualNote || '').trim() ||
         'Cleanse gently with pure water before keeping on your altar.',
       imageUrl,
-      galleryUrls: [imageUrl],
+      galleryUrls,
       variants: parseVariants(body.variants),
       prepaidBonusEligible: Boolean(body.prepaidBonusEligible),
       featured: Boolean(body.featured),
@@ -3433,10 +4096,11 @@ async function startServer() {
 
     db.products.unshift(newProduct);
     saveDatabase(db);
+    void triggerWebhooks(db, 'product.updated', newProduct);
     res.status(201).json({product: newProduct});
   });
 
-  app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/products/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
     const db = loadDatabase();
     const index = db.products.findIndex((p) => p.id === req.params.id);
     if (index === -1) {
@@ -3459,6 +4123,10 @@ async function startServer() {
     const regularPrice = Math.max(1, Number(body.regularPrice ?? existing.regularPrice));
     const salePrice = Math.max(1, Number(body.salePrice ?? existing.salePrice));
     const stock = Math.max(0, Math.floor(Number(body.stock ?? existing.stock)));
+    const galleryInput = Array.isArray(body.galleryUrls)
+      ? body.galleryUrls.map((u) => String(u).trim()).filter((u) => isSafeImageUrl(u))
+      : existing.galleryUrls;
+    const galleryUrls = [imageUrl, ...galleryInput.filter((u) => u !== imageUrl)].slice(0, 8);
 
     const updated: Product = {
       ...existing,
@@ -3466,9 +4134,74 @@ async function startServer() {
       slug: body.slug ? sanitizeSlug(String(body.slug)) : existing.slug,
       sku: String(body.sku ?? existing.sku).trim(),
       category: String(body.category ?? existing.category).trim(),
+      productType: (body.productType as Product['productType']) ?? existing.productType ?? 'simple',
+      tags: Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).trim()).filter(Boolean)
+        : existing.tags || [],
+      attributes: Array.isArray(body.attributes)
+        ? (body.attributes as Product['attributes'])
+        : existing.attributes || [],
+      groupedProductIds: Array.isArray(body.groupedProductIds)
+        ? body.groupedProductIds.map(String)
+        : existing.groupedProductIds || [],
+      externalUrl:
+        body.externalUrl !== undefined ? String(body.externalUrl).trim() : existing.externalUrl || '',
+      externalButtonText:
+        body.externalButtonText !== undefined
+          ? String(body.externalButtonText).trim()
+          : existing.externalButtonText || '',
+      digitalFileUrl:
+        body.digitalFileUrl !== undefined
+          ? String(body.digitalFileUrl).trim()
+          : existing.digitalFileUrl || '',
+      downloadLimit:
+        body.downloadLimit !== undefined ? Number(body.downloadLimit) : existing.downloadLimit ?? 3,
+      downloadExpiryDays:
+        body.downloadExpiryDays !== undefined
+          ? Number(body.downloadExpiryDays)
+          : existing.downloadExpiryDays ?? 30,
       regularPrice,
       salePrice,
       stock,
+      lowStockThreshold:
+        body.lowStockThreshold !== undefined
+          ? Number(body.lowStockThreshold)
+          : existing.lowStockThreshold ?? 5,
+      outOfStockThreshold:
+        body.outOfStockThreshold !== undefined
+          ? Number(body.outOfStockThreshold)
+          : existing.outOfStockThreshold ?? 0,
+      backorderMode:
+        (body.backorderMode as Product['backorderMode']) ?? existing.backorderMode ?? 'deny',
+      weightKg:
+        body.weightKg !== undefined
+          ? Math.max(0.01, Number(body.weightKg))
+          : existing.weightKg ?? 0.35,
+      shippingClass:
+        body.shippingClass !== undefined
+          ? String(body.shippingClass).trim()
+          : existing.shippingClass || '',
+      taxClass:
+        body.taxClass !== undefined ? String(body.taxClass).trim() : existing.taxClass || 'standard',
+      taxMode: (body.taxMode as Product['taxMode']) ?? existing.taxMode ?? 'inclusive',
+      upsellProductIds: Array.isArray(body.upsellProductIds)
+        ? body.upsellProductIds.map(String)
+        : existing.upsellProductIds || [],
+      crossSellProductIds: Array.isArray(body.crossSellProductIds)
+        ? body.crossSellProductIds.map(String)
+        : existing.crossSellProductIds || [],
+      seoMetaTitle:
+        body.seoMetaTitle !== undefined
+          ? String(body.seoMetaTitle).trim()
+          : existing.seoMetaTitle || '',
+      seoMetaDescription:
+        body.seoMetaDescription !== undefined
+          ? String(body.seoMetaDescription).trim()
+          : existing.seoMetaDescription || '',
+      seoFocusKeyword:
+        body.seoFocusKeyword !== undefined
+          ? String(body.seoFocusKeyword).trim()
+          : existing.seoFocusKeyword || '',
       origin: String(body.origin ?? existing.origin).trim(),
       weightOrSize: String(body.weightOrSize ?? existing.weightOrSize).trim(),
       badge: String(body.badge ?? existing.badge).trim(),
@@ -3476,7 +4209,7 @@ async function startServer() {
       description: String(body.description ?? existing.description).trim(),
       ritualNote: String(body.ritualNote ?? existing.ritualNote).trim(),
       imageUrl,
-      galleryUrls: [imageUrl, ...existing.galleryUrls.filter((u) => u !== imageUrl)].slice(0, 4),
+      galleryUrls,
       variants: body.variants ? parseVariants(body.variants) : existing.variants,
       prepaidBonusEligible:
         typeof body.prepaidBonusEligible === 'boolean'
@@ -3502,10 +4235,11 @@ async function startServer() {
 
     db.products[index] = updated;
     saveDatabase(db);
+    void triggerWebhooks(db, 'product.updated', updated);
     res.json({product: updated});
   });
 
-  app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
+  app.delete('/api/admin/products/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
     const db = loadDatabase();
     const next = db.products.filter((p) => p.id !== req.params.id);
     if (next.length === db.products.length) {
@@ -3523,7 +4257,7 @@ async function startServer() {
     res.json({orders: db.orders});
   });
 
-  app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
+  app.patch('/api/admin/orders/:id', requireRoles('super_admin', 'order_fulfillment', 'support'), async (req, res) => {
     const db = loadDatabase();
     const order = db.orders.find((o) => o.id === req.params.id);
     if (!order) {
@@ -3531,13 +4265,47 @@ async function startServer() {
       return;
     }
     const status = String((req.body as {status?: unknown}).status || '');
-    const allowed: OrderStatus[] = ['processing', 'shipped', 'delivered', 'cancelled'];
+    const allowed: OrderStatus[] = [
+      'processing',
+      'shipped',
+      'delivered',
+      'cancelled',
+      'refunded',
+      'failed',
+    ];
     if (!allowed.includes(status as OrderStatus)) {
       res.status(400).json({error: 'Invalid order status.'});
       return;
     }
+    const prevStatus = order.status;
     order.status = status as OrderStatus;
+    order.updatedAt = new Date().toISOString();
+
+    // Send verified buyer review email automatically upon delivery!
+    if (
+      status === 'delivered' &&
+      prevStatus !== 'delivered' &&
+      db.settings.email.sendReviewRequestOnDelivery &&
+      db.settings.reviews.enabled &&
+      order.email &&
+      isValidEmail(order.email)
+    ) {
+      if (!order.reviewVerificationToken) {
+        order.reviewVerificationToken = crypto.randomBytes(16).toString('hex');
+      }
+      order.reviewVerificationSentAt = new Date().toISOString();
+      const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
+      await dispatchEmail(db, {
+        to: order.email,
+        subject: `Order ${order.orderNumber} Delivered — Share Your Verified Review (${db.settings.websiteName})`,
+        text: `Namaste ${order.customerName},\n\nYour order ${order.orderNumber} from ${db.settings.websiteName} has been delivered!\nWe invite you to submit a verified buyer rating & review here:\n${verifyUrl}\n\nWarm regards,\n${db.settings.websiteName}`,
+        html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>Your order <strong>${escapeHtml(order.orderNumber)}</strong> from <strong>${escapeHtml(db.settings.websiteName)}</strong> has been delivered!</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#fff;text-decoration:none;border-radius:6px;">Write Verified Review</a></p>`,
+        type: 'review_verification',
+      });
+    }
+
     saveDatabase(db);
+    void triggerWebhooks(db, 'order.updated', order);
     res.json({order});
   });
 
@@ -3624,10 +4392,11 @@ async function startServer() {
     order.status = 'shipped';
 
     if (order.email && isValidEmail(order.email) && db.settings.email.sendDispatchAlert) {
+      const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
       await dispatchEmail(db, {
         to: order.email,
         subject: `Order ${order.orderNumber} Shipped via ${courierName}`,
-        text: `Namaste ${order.customerName},\n\nYour sacred parcel (${order.orderNumber}) has been scheduled with ${courierName}.\nAWB Tracking Code: ${awbCode}\nTrack here: https://shiprocket.co/tracking/${awbCode}\n\nWarm regards,\nAdvitya Sanatani Store`,
+        text: `Namaste ${order.customerName},\n\nYour sacred parcel (${order.orderNumber}) has been scheduled with ${courierName}.\nAWB Tracking Code: ${awbCode}\nTrack here: https://shiprocket.co/tracking/${awbCode}\n\nWarm regards,\n${storeBrand}`,
         type: 'shipping_update',
       });
     }
@@ -3849,7 +4618,7 @@ async function startServer() {
       name: 'Test Recipient',
       otp: demoOtp,
       purpose: 'Authenticator App Recovery (Template Preview)',
-      storeName: db.settings.email.fromName || 'Advitya Sanatani Store',
+      storeName: db.settings.websiteName || db.settings.email.fromName || 'Advitya Sanatani Store',
     });
     const log = await dispatchEmail(db, {
       to,
@@ -3995,6 +4764,7 @@ async function startServer() {
         'policies',
         'account',
         'admin',
+        'page',
         'external',
       ];
       const allowedIcons: MenuIconKey[] = [
@@ -4062,6 +4832,7 @@ async function startServer() {
               label: subLabel.slice(0, 48),
               linkType: subType,
               categorySlug: sub.categorySlug ? String(sub.categorySlug).trim() : undefined,
+              pageSlug: sub.pageSlug ? String(sub.pageSlug).trim() : undefined,
               externalUrl:
                 subType === 'external' ? String(sub.externalUrl || '').trim() : undefined,
               openInNewTab: subType === 'external' ? sub.openInNewTab !== false : undefined,
@@ -4077,6 +4848,7 @@ async function startServer() {
           label: label.slice(0, 40),
           linkType,
           categorySlug: item.categorySlug ? String(item.categorySlug).trim() : undefined,
+          pageSlug: item.pageSlug ? String(item.pageSlug).trim() : undefined,
           externalUrl: linkType === 'external' ? String(item.externalUrl || '').trim() : undefined,
           openInNewTab: linkType === 'external' ? item.openInNewTab !== false : undefined,
           iconKey,
@@ -4130,6 +4902,16 @@ async function startServer() {
     }
 
     db.settings = mergeSettings({
+      websiteName: body.websiteName ?? db.settings.websiteName,
+      websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
+      geolocationEnabled:
+        typeof body.geolocationEnabled === 'boolean'
+          ? body.geolocationEnabled
+          : db.settings.geolocationEnabled,
+      hideOutOfStock:
+        typeof body.hideOutOfStock === 'boolean'
+          ? body.hideOutOfStock
+          : db.settings.hideOutOfStock,
       currency: body.currency ?? db.settings.currency,
       gateways: body.gateways ?? db.settings.gateways,
       shiprocket: body.shiprocket ?? db.settings.shiprocket,
@@ -4137,6 +4919,12 @@ async function startServer() {
       auth: nextAuth,
       homepage: body.homepage ?? db.settings.homepage,
       menu: sanitizedMenu ?? db.settings.menu,
+      reviews: body.reviews ?? db.settings.reviews,
+      shippingZones: body.shippingZones ?? db.settings.shippingZones,
+      shippingClasses: body.shippingClasses ?? db.settings.shippingClasses,
+      tax: body.tax ?? db.settings.tax,
+      invoice: body.invoice ?? db.settings.invoice,
+      marketing: body.marketing ?? db.settings.marketing,
     });
     saveDatabase(db);
     res.json({settings: db.settings});
@@ -4159,10 +4947,11 @@ async function startServer() {
       return;
     }
     const db = loadDatabase();
+    const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
     const log = await dispatchEmail(db, {
       to,
-      subject: 'Test Email — Advitya Sanatani Store Notification System',
-      text: 'Namaste,\n\nYour Advitya Sanatani Store email dispatch system is active and ready for order confirmations, contact inquiries, password resets, and restock alerts.',
+      subject: `Test Email — ${storeBrand} Notification System`,
+      text: `Namaste,\n\nYour ${storeBrand} email dispatch system is active and ready for order confirmations, contact inquiries, password resets, review verifications, and restock alerts.`,
       type: 'test',
     });
     saveDatabase(db);
@@ -4309,6 +5098,31 @@ async function startServer() {
       'attachment; filename="advitya-sanatani-php-website-with-db.zip"',
     );
     res.send(zipBuffer);
+  });
+
+  registerExtendedRoutes({
+    app,
+    dataDir: DATA_DIR,
+    uploadsDir: UPLOADS_DIR,
+    assetsImagesDir: ASSETS_IMAGES_DIR,
+    loadDatabase,
+    saveDatabase,
+    requireAdmin,
+    requireRoles,
+    verifyCustomerToken: (req) => {
+      const authHeader = req.headers.authorization || '';
+      if (!authHeader.startsWith('Bearer ')) return null;
+      const p = verifyTokenPayload(authHeader.slice(7).trim(), 'customer');
+      return p ? {sub: p.sub, email: p.email} : null;
+    },
+    hashPassword,
+    isValidEmail,
+    isSafeImageUrl,
+    sanitizeSlug,
+    escapeHtml,
+    dispatchEmail,
+    triggerWebhooks,
+    getBaseAppUrl,
   });
 
   if (process.env.NODE_ENV !== 'production') {

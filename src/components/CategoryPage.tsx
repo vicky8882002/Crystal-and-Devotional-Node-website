@@ -20,6 +20,7 @@ interface CategoryPageProps {
   categories: CategoryHighlight[];
   activeCategorySlug: string;
   currency: CurrencyCode;
+  enabledCurrencies?: CurrencyCode[];
   rates: Record<CurrencyCode, number>;
   pageCountdown?: {enabled: boolean; label: string; endsAt: string; pages?: string[]};
   onChangeCurrency: (c: CurrencyCode) => void;
@@ -33,6 +34,7 @@ export function CategoryPage({
   categories,
   activeCategorySlug,
   currency,
+  enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
   rates,
   pageCountdown,
   onChangeCurrency,
@@ -87,7 +89,7 @@ export function CategoryPage({
   }, [products, activeCategorySlug, activeCategoryObj, searchQuery, sortOrder]);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 relative z-20">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8 relative z-20">
       {/* Category Header Banner */}
       <SacredShowcaseHeader
         eyebrow="Category Showcase"
@@ -193,7 +195,7 @@ export function CategoryPage({
 
             {/* Currency Switcher */}
             <div className="flex items-center gap-1 p-1 bg-[#F3ECE1] border border-[#E4D9C8] rounded-md">
-              {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+              {(enabledCurrencies.length > 0 ? enabledCurrencies : (['INR'] as CurrencyCode[])).map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -316,10 +318,14 @@ export function CategoryPage({
                       <button
                         type="button"
                         onClick={() => onQuickAdd(product)}
-                        disabled={product.stock <= 0}
+                        disabled={product.stock <= (product.outOfStockThreshold ?? 0) && product.backorderMode !== 'allow'}
                         className="px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded transition-colors cursor-pointer"
                       >
-                        {product.stock > 0 ? 'Add to Cart' : 'Notify Me'}
+                        {product.stock > (product.outOfStockThreshold ?? 0)
+                          ? 'Add to Cart'
+                          : product.backorderMode === 'allow'
+                            ? 'Backorder'
+                            : 'Out of Stock'}
                       </button>
                     </div>
                   </div>

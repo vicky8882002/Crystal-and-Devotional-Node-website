@@ -3,17 +3,22 @@ import type {HomepageContent} from '../lib/storeTypes.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 
 interface AboutUsPageProps {
+  websiteName?: string;
   storyBanner: HomepageContent['storyBanner'];
   onBrowseCatalog: () => void;
 }
 
-export function AboutUsPage({storyBanner, onBrowseCatalog}: AboutUsPageProps) {
+export function AboutUsPage({
+  websiteName = 'Advitya Sanatani Store',
+  storyBanner,
+  onBrowseCatalog,
+}: AboutUsPageProps) {
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-14">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-14">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-xl overflow-hidden">
         <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center">
           <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-2">
-            {storyBanner.eyebrow}
+            {websiteName} · {storyBanner.eyebrow}
           </p>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[#1F1A16] leading-tight mb-5 [text-wrap:balance]">
             {storyBanner.title}

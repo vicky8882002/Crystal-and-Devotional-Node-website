@@ -1,9 +1,11 @@
+import {CheckCircle2} from 'lucide-react';
 import {useCallback, useEffect, useState} from 'react';
 import {AboutUsPage} from './components/AboutUsPage.tsx';
 import {AdminPanel} from './components/AdminPanel.tsx';
 import {CartCheckoutPage, type PublicGatewayOption} from './components/CartCheckoutPage.tsx';
 import {CartDrawer} from './components/CartDrawer.tsx';
 import {CategoryPage} from './components/CategoryPage.tsx';
+import {CmsPageView} from './components/CmsPageView.tsx';
 import {ContactUsPage} from './components/ContactUsPage.tsx';
 import {CountdownTimer} from './components/CountdownTimer.tsx';
 import {CustomerAccountPage} from './components/CustomerAccountPage.tsx';
@@ -22,6 +24,8 @@ import {
   type HomepageContent,
   type MenuItemConfig,
   type Product,
+  type ReviewsSettingsConfig,
+  type ShiprocketConfig,
 } from './lib/storeTypes.ts';
 
 const FALLBACK_MENU_ITEMS: MenuItemConfig[] = [
@@ -207,7 +211,7 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
   storyBanner: {
     eyebrow: 'Our Sacred Heritage',
     title: 'Crafted by Lineage Artisans, Lab-Certified for Modern Devotees',
-    body: 'Every bead and murti at Advitya Sanatani Store begins in traditional Himalayan forests or multi-generational Kumbakonam foundries. We partner directly with ethical collectors and master sthapatis so every sacred offering arrives genuine, unbleached, and respected.',
+    body: 'Every bead and murti begins in traditional Himalayan forests or multi-generational Kumbakonam foundries. We partner directly with ethical collectors and master sthapatis so every sacred offering arrives genuine, unbleached, and respected.',
     secondaryBody:
       'Before dispatch, each order undergoes X-ray & botanical inspection and optional Vedic Prana-Pratishtha in Kashi according to your family Gotra.',
     founderNote: 'Direct from Kashi & Kumbakonam Workshops · Pan-India Shiprocket Dispatch',
@@ -241,11 +245,59 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
   ],
 };
 
+function resolveInitialUrlState(): {
+  page: ActiveRoute['page'];
+  slug: string;
+  reviewToken: string;
+  orderNumber: string;
+} {
+  if (typeof window === 'undefined') {
+    return {page: 'home', slug: '', reviewToken: '', orderNumber: ''};
+  }
+  const path = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const reviewToken = params.get('reviewToken') || '';
+  const orderNumber = params.get('order') || '';
+
+  // Enforce exclusive /login-admin entry point (redirect /admin -> /login-admin)
+  if (path === '/admin' || path === '/admin/' || path === '/wp-admin' || path === '/wp-admin/') {
+    window.history.replaceState({}, '', '/login-admin');
+    return {page: 'admin', slug: '', reviewToken, orderNumber};
+  }
+  if (path.startsWith('/login-admin')) {
+    return {page: 'admin', slug: '', reviewToken, orderNumber};
+  }
+  if (path.startsWith('/page/')) {
+    return {page: 'page', slug: path.replace(/^\/page\//, ''), reviewToken, orderNumber};
+  }
+  if (reviewToken) {
+    return {page: 'product', slug: '', reviewToken, orderNumber};
+  }
+  return {page: 'home', slug: '', reviewToken, orderNumber};
+}
+
 export default function App() {
+  const initialUrl = resolveInitialUrlState();
+
+  const [websiteName, setWebsiteName] = useState<string>('Advitya Sanatani Store');
+  const [websiteTagline, setWebsiteTagline] = useState<string>('Sacred Relics & Brass');
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
   const [menuItems, setMenuItems] = useState<MenuItemConfig[]>(FALLBACK_MENU_ITEMS);
   const [supportEmail, setSupportEmail] = useState<string>('orders@advityasanatani.in');
+  const [supportPhone, setSupportPhone] = useState<string>('');
+  const [shiprocketCfg, setShiprocketCfg] = useState<ShiprocketConfig | null>(null);
+  const [reviewsConfig, setReviewsConfig] = useState<ReviewsSettingsConfig>({
+    enabled: true,
+    verifiedBuyersOnly: false,
+    requireAdminApproval: true,
+  });
+  const [geolocationEnabled, setGeolocationEnabled] = useState<boolean>(true);
+  const [geoInfo, setGeoInfo] = useState<{
+    country: string;
+    state: string;
+    detectedFrom?: string;
+  } | null>(null);
   const [festival, setFestival] = useState<FestivalRuntimeInfo>(() => {
     const m = new Date().getMonth() + 1;
     return {
@@ -257,13 +309,23 @@ export default function App() {
     };
   });
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
+  const [enabledCurrencies, setEnabledCurrencies] = useState<CurrencyCode[]>([
+    'INR',
+    'USD',
+    'EUR',
+    'GBP',
+  ]);
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(DEFAULT_CURRENCY_CONFIG.rates);
+  const [language, setLanguage] = useState<string>('en');
   const [gateways, setGateways] = useState<PublicGatewayOption[]>([]);
-  const [activePage, setActivePage] = useState<ActiveRoute['page']>('home');
+
+  const [activePage, setActivePage] = useState<ActiveRoute['page']>(initialUrl.page);
   const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
-  const [activeProductSlug, setActiveProductSlug] = useState<string>(
-    'nirakar-zero-mukhi-rudraksha',
-  );
+  const [activeProductSlug, setActiveProductSlug] = useState<string>('nirakar-zero-mukhi-rudraksha');
+  const [activeCmsSlug, setActiveCmsSlug] = useState<string>(initialUrl.slug || 'journal');
+  const [reviewToken] = useState<string>(initialUrl.reviewToken);
+  const [reviewOrderNumber] = useState<string>(initialUrl.orderNumber);
+
   const [customerToken, setCustomerToken] = useState<string>('');
   const [customerUser, setCustomerUser] = useState<CustomerProfile | null>(null);
   const [cartItems, setCartItems] = useState<CartItem[]>([
@@ -274,6 +336,15 @@ export default function App() {
     },
   ]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [cartToast, setCartToast] = useState('');
+
+  // Keep <title> and social meta tags dynamically linked to Website Name
+  useEffect(() => {
+    const titleStr = `${websiteName} — ${websiteTagline}`;
+    document.title = titleStr;
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) ogTitle.setAttribute('content', titleStr);
+  }, [websiteName, websiteTagline]);
 
   const loadStoreData = useCallback(async () => {
     try {
@@ -287,32 +358,51 @@ export default function App() {
       }
       if (cfgRes.ok) {
         const cfg = (await cfgRes.json()) as {
-          currency?: {defaultCurrency: CurrencyCode; rates: Record<CurrencyCode, number>};
+          websiteName?: string;
+          websiteTagline?: string;
+          geolocationEnabled?: boolean;
+          currency?: {
+            defaultCurrency: CurrencyCode;
+            enabledCurrencies?: CurrencyCode[];
+            rates: Record<CurrencyCode, number>;
+            defaultLanguage?: string;
+          };
           gateways?: PublicGatewayOption[];
+          shiprocket?: ShiprocketConfig;
           homepage?: HomepageContent;
           menu?: MenuItemConfig[];
+          reviews?: ReviewsSettingsConfig;
           supportEmail?: string;
+          supportPhone?: string;
           festival?: FestivalRuntimeInfo;
         };
+        if (cfg.websiteName) setWebsiteName(cfg.websiteName);
+        if (cfg.websiteTagline) setWebsiteTagline(cfg.websiteTagline);
+        if (typeof cfg.geolocationEnabled === 'boolean') {
+          setGeolocationEnabled(cfg.geolocationEnabled);
+        }
         if (cfg.currency) {
           setRates(cfg.currency.rates);
-          setCurrency((prev) => prev || cfg.currency!.defaultCurrency || 'INR');
+          const allowed =
+            cfg.currency.enabledCurrencies && cfg.currency.enabledCurrencies.length > 0
+              ? cfg.currency.enabledCurrencies
+              : (['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]);
+          setEnabledCurrencies(allowed);
+          setCurrency((prev) =>
+            allowed.includes(prev) ? prev : cfg.currency!.defaultCurrency || allowed[0] || 'INR',
+          );
+          if (cfg.currency.defaultLanguage) {
+            setLanguage((prev) => prev || cfg.currency!.defaultLanguage!);
+          }
         }
-        if (cfg.gateways) {
-          setGateways(cfg.gateways);
-        }
-        if (cfg.homepage) {
-          setHomepage(cfg.homepage);
-        }
-        if (cfg.menu && cfg.menu.length > 0) {
-          setMenuItems(cfg.menu);
-        }
-        if (cfg.supportEmail) {
-          setSupportEmail(cfg.supportEmail);
-        }
-        if (cfg.festival) {
-          setFestival(cfg.festival);
-        }
+        if (cfg.gateways) setGateways(cfg.gateways);
+        if (cfg.shiprocket) setShiprocketCfg(cfg.shiprocket);
+        if (cfg.homepage) setHomepage(cfg.homepage);
+        if (cfg.menu && cfg.menu.length > 0) setMenuItems(cfg.menu);
+        if (cfg.reviews) setReviewsConfig(cfg.reviews);
+        if (cfg.supportEmail) setSupportEmail(cfg.supportEmail);
+        if (cfg.supportPhone) setSupportPhone(cfg.supportPhone);
+        if (cfg.festival) setFestival(cfg.festival);
       }
     } catch {
       // Fallbacks already seeded
@@ -323,11 +413,60 @@ export default function App() {
     void loadStoreData();
   }, [loadStoreData]);
 
+  // Geolocation auto-detect when enabled in Admin
+  useEffect(() => {
+    if (!geolocationEnabled) {
+      setGeoInfo(null);
+      return;
+    }
+    fetch('/api/geolocation')
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            enabled?: boolean;
+            country?: string;
+            state?: string;
+            currency?: CurrencyCode;
+            detectedFrom?: string;
+          } | null,
+        ) => {
+          if (data?.enabled && data.country) {
+            setGeoInfo({
+              country: data.country,
+              state: data.state || '',
+              detectedFrom: data.detectedFrom,
+            });
+            if (data.currency && enabledCurrencies.includes(data.currency)) {
+              setCurrency(data.currency);
+            }
+          }
+        },
+      )
+      .catch(() => {});
+  }, [geolocationEnabled, enabledCurrencies]);
+
+  // Keep browser URL synced for /login-admin & storefront routes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activePage === 'admin' && !window.location.pathname.startsWith('/login-admin')) {
+      window.history.pushState({}, '', '/login-admin');
+    } else if (
+      activePage !== 'admin' &&
+      (window.location.pathname.startsWith('/login-admin') ||
+        window.location.pathname.startsWith('/admin'))
+    ) {
+      window.history.pushState({}, '', '/');
+    }
+  }, [activePage]);
+
   function handleNavigateRoute(next: ActiveRoute) {
     if (next.page === 'category') {
       setActiveCategorySlug(next.slug || 'all');
     } else if (next.page === 'product') {
       setActiveProductSlug(next.slug);
+    } else if (next.page === 'page') {
+      setActiveCmsSlug(next.slug || 'journal');
     }
     setActivePage(next.page);
     window.scrollTo({top: 0, behavior: 'smooth'});
@@ -372,6 +511,8 @@ export default function App() {
       setActivePage('cart');
       window.scrollTo({top: 0, behavior: 'smooth'});
     } else {
+      setCartToast(`Added "${product.name}" to your bag`);
+      window.setTimeout(() => setCartToast(''), 2600);
       setDrawerOpen(true);
     }
   }
@@ -406,7 +547,9 @@ export default function App() {
       ? {page: 'category', slug: activeCategorySlug}
       : activePage === 'product'
         ? {page: 'product', slug: activeProductSlug}
-        : {page: activePage};
+        : activePage === 'page'
+          ? {page: 'page', slug: activeCmsSlug}
+          : {page: activePage};
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative">
@@ -414,20 +557,33 @@ export default function App() {
       <FestivalBackdrop theme={festival.activeTheme} />
 
       <Navbar
+        websiteName={websiteName}
+        websiteTagline={websiteTagline}
         cartCount={totalBagCount}
         activeRoute={navbarRoute}
         currency={currency}
+        enabledCurrencies={enabledCurrencies}
         rates={rates}
+        language={language}
         customerName={customerUser?.name}
         brandLogoUrl={homepage.brandLogoUrl}
         menuItems={menuItems}
         products={products}
         festival={festival}
         onChangeCurrency={setCurrency}
+        onChangeLanguage={setLanguage}
         onOpenCart={() => setDrawerOpen(true)}
         onNavigate={handleNavigateRoute}
         onSelectProduct={handleSelectProduct}
       />
+
+      {/* AJAX Cart Confirmation Toast */}
+      {cartToast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-[#1F1A16] text-[#FAF7F2] px-4 py-2.5 rounded-lg shadow-xl border border-[#B58938] text-xs font-semibold">
+          <CheckCircle2 className="w-4 h-4 text-[#E8C67A]" />
+          <span>{cartToast}</span>
+        </div>
+      )}
 
       <div className="flex-1 relative z-20">
         {activePage !== 'admin' &&
@@ -462,6 +618,7 @@ export default function App() {
             categories={homepage.categories}
             activeCategorySlug={activeCategorySlug}
             currency={currency}
+            enabledCurrencies={enabledCurrencies}
             rates={rates}
             pageCountdown={homepage.pageCountdown}
             onChangeCurrency={setCurrency}
@@ -473,10 +630,16 @@ export default function App() {
 
         {activePage === 'product' && selectedProduct && (
           <ProductDetailView
+            websiteName={websiteName}
             product={selectedProduct}
+            allProducts={products}
             relatedProducts={relatedProducts}
             currency={currency}
+            enabledCurrencies={enabledCurrencies}
             rates={rates}
+            reviewsConfig={reviewsConfig}
+            initialReviewToken={reviewToken}
+            initialOrderNumber={reviewOrderNumber}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onSelectProduct={handleSelectProduct}
@@ -484,17 +647,34 @@ export default function App() {
           />
         )}
 
+        {activePage === 'page' && (
+          <CmsPageView
+            slug={activeCmsSlug}
+            websiteName={websiteName}
+            onBackHome={() => handleNavigateRoute({page: 'home'})}
+          />
+        )}
+
         {activePage === 'cart' && (
           <CartCheckoutPage
+            websiteName={websiteName}
             items={cartItems}
             products={products}
             currency={currency}
+            enabledCurrencies={enabledCurrencies}
             rates={rates}
             gateways={gateways}
+            customerToken={customerToken}
+            customerUser={customerUser}
+            geolocationEnabled={geolocationEnabled}
+            geoInfo={geoInfo}
+            localPickupEnabled={Boolean(shiprocketCfg?.localPickupEnabled)}
+            localPickupAddress={shiprocketCfg?.localPickupAddress || ''}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onUpdateQty={handleUpdateQty}
             onRemoveItem={handleRemoveItem}
+            onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
             onOrderSuccess={() => {
               setCartItems([]);
               void loadStoreData();
@@ -506,14 +686,21 @@ export default function App() {
 
         {activePage === 'about' && (
           <AboutUsPage
+            websiteName={websiteName}
             storyBanner={homepage.storyBanner}
             onBrowseCatalog={() => handleOpenCategory('all')}
           />
         )}
 
-        {activePage === 'contact' && <ContactUsPage supportEmail={supportEmail} />}
+        {activePage === 'contact' && (
+          <ContactUsPage
+            websiteName={websiteName}
+            supportEmail={supportEmail}
+            supportPhone={supportPhone}
+          />
+        )}
 
-        {activePage === 'policies' && <PoliciesPage />}
+        {activePage === 'policies' && <PoliciesPage websiteName={websiteName} />}
 
         {activePage === 'account' && (
           <CustomerAccountPage
@@ -549,16 +736,16 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
+        onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
         onGoToCartPage={() => handleNavigateRoute({page: 'cart'})}
       />
 
       <footer className="border-t border-[#E4D9C8] bg-[#F3ECE1] py-10 relative z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+        <div className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div>
-            <p className="font-display text-xl font-bold text-[#1F1A16]">Advitya Sanatani Store</p>
+            <p className="font-display text-xl font-bold text-[#1F1A16]">{websiteName}</p>
             <p className="text-xs text-[#6B5E52] mt-1">
-              Authentic Himalayan Rudraksha · Razorpay, Cashfree, PhonePe, Paytm, PayU &amp;
-              Shiprocket Express
+              {websiteTagline} · Razorpay, Cashfree, PhonePe, Paytm, PayU &amp; Shiprocket Express
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-[#4A3F35]">
@@ -609,10 +796,10 @@ export default function App() {
               onClick={() => handleNavigateRoute({page: 'admin'})}
               className="hover:text-[#7A241D] cursor-pointer"
             >
-              Admin Panel
+              Admin Portal (/login-admin)
             </button>
           </div>
-          <p className="text-xs text-[#8C7E70]">© 2026 Advitya Sanatani Store</p>
+          <p className="text-xs text-[#8C7E70]">© 2026 {websiteName}</p>
         </div>
       </footer>
     </div>

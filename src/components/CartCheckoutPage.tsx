@@ -2,15 +2,20 @@ import {
   ArrowLeft,
   CheckCircle2,
   CreditCard,
+  Download,
+  FileDown,
   Gift,
+  Globe2,
   Mail,
+  MapPin,
   Minus,
   Plus,
   ShieldCheck,
+  Tag,
   Trash2,
   Truck,
 } from 'lucide-react';
-import {useEffect, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import {
   CURRENCY_META,
   formatCurrency,
@@ -18,11 +23,14 @@ import {
   type CartItem,
   type CourierEstimate,
   type CurrencyCode,
+  type CustomerAddress,
+  type CustomerProfile,
   type IndianGatewayId,
   type Order,
   type PaymentMethod,
   type Product,
 } from '../lib/storeTypes.ts';
+import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 
 export interface PublicGatewayOption {
@@ -34,29 +42,68 @@ export interface PublicGatewayOption {
   configured: boolean;
 }
 
+interface CheckoutTotalsResponse {
+  subtotal: number;
+  savings: number;
+  couponDiscount: number;
+  freeShippingByCoupon: boolean;
+  shippingFee: number;
+  shippingZoneName: string;
+  taxAmount: number;
+  taxBreakdownLabel: string;
+  totalAmount: number;
+  totalWeightKg: number;
+  appliedCoupon?: {
+    code: string;
+    description: string;
+    discountType: string;
+    amount: number;
+    freeShipping: boolean;
+  } | null;
+  couponError?: string;
+}
+
 interface CartCheckoutPageProps {
+  websiteName?: string;
   items: CartItem[];
   products: Product[];
   currency: CurrencyCode;
+  enabledCurrencies?: CurrencyCode[];
   rates: Record<CurrencyCode, number>;
   gateways: PublicGatewayOption[];
+  customerToken?: string;
+  customerUser?: CustomerProfile | null;
+  geolocationEnabled?: boolean;
+  geoInfo?: {country: string; state: string; detectedFrom?: string} | null;
+  localPickupEnabled?: boolean;
+  localPickupAddress?: string;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onUpdateQty: (productId: string, variantId: string, delta: number) => void;
   onRemoveItem: (productId: string, variantId: string) => void;
+  onQuickAddProduct?: (product: Product) => void;
   onOrderSuccess: (order: Order) => void;
 }
 
 export function CartCheckoutPage({
+  websiteName = 'Advitya Sanatani Store',
   items,
   products,
   currency,
+  enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
   rates,
   gateways,
+  customerToken = '',
+  customerUser = null,
+  geolocationEnabled = false,
+  geoInfo = null,
+  localPickupEnabled = false,
+  localPickupAddress = '',
   onChangeCurrency,
   onBackHome,
   onUpdateQty,
   onRemoveItem,
+  onQuickAddProduct,
   onOrderSuccess,
 }: CartCheckoutPageProps) {
   const prepaidGateways = gateways.filter((g) => !g.isCod);
@@ -66,18 +113,50 @@ export function CartCheckoutPage({
   const [selectedGatewayId, setSelectedGatewayId] = useState<IndianGatewayId>(
     prepaidGateways[0]?.id || 'razorpay',
   );
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
+  const [customerName, setCustomerName] = useState(customerUser?.name || '');
+  const [phone, setPhone] = useState(customerUser?.phone || '');
+  const [email, setEmail] = useState(customerUser?.email || '');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
-  const [stateName, setStateName] = useState('');
+  const [stateName, setStateName] = useState(geoInfo?.state || '');
+  const [country, setCountry] = useState(geoInfo?.country || 'India');
   const [pinCode, setPinCode] = useState('');
   const [gotraNote, setGotraNote] = useState('');
+  const [selectedCarrier, setSelectedCarrier] = useState('standard');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [calcTotals, setCalcTotals] = useState<CheckoutTotalsResponse | null>(null);
+
+  const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([]);
   const [couriers, setCouriers] = useState<CourierEstimate[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [phoneInlineError, setPhoneInlineError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+
+  const activeCurrencies: CurrencyCode[] =
+    enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
+
+  useEffect(() => {
+    if (customerUser) {
+      setCustomerName((prev) => prev || customerUser.name);
+      setEmail((prev) => prev || customerUser.email);
+      setPhone((prev) => prev || customerUser.phone);
+    }
+  }, [customerUser]);
+
+  useEffect(() => {
+    if (!customerToken) {
+      setSavedAddresses([]);
+      return;
+    }
+    fetch('/api/auth/addresses', {
+      headers: {Authorization: `Bearer ${customerToken}`},
+    })
+      .then((r) => (r.ok ? r.json() : {addresses: []}))
+      .then((d: {addresses?: CustomerAddress[]}) => setSavedAddresses(d.addresses || []))
+      .catch(() => setSavedAddresses([]));
+  }, [customerToken]);
 
   useEffect(() => {
     if (prepaidGateways.length > 0 && !prepaidGateways.some((g) => g.id === selectedGatewayId)) {
@@ -108,23 +187,222 @@ export function CartCheckoutPage({
     };
   }, [pinCode]);
 
+  // Live calculate taxes, shipping zones, and coupons via backend engine
+  useEffect(() => {
+    if (items.length === 0) {
+      setCalcTotals(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/checkout/calculate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        items,
+        couponCode: appliedCouponCode,
+        email,
+        country,
+        state: stateName,
+        pinCode,
+        selectedCarrier,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: CheckoutTotalsResponse | null) => {
+        if (!cancelled && data) setCalcTotals(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [items, appliedCouponCode, email, country, stateName, pinCode, selectedCarrier]);
+
+  const {resolvedItems, fallbackSubtotal, fallbackSavings, prepaidGiftEligible, crossSellProducts} =
+    useMemo(() => {
+      let sub = 0;
+      let sav = 0;
+      let giftEligible = false;
+      const crossIds = new Set<string>();
+      const cartIds = new Set(items.map((i) => i.productId));
+
+      const rows = items
+        .map((item) => {
+          const product = products.find((p) => p.id === item.productId);
+          if (!product) return null;
+          const variant =
+            product.variants.find((v) => v.id === item.variantId) || product.variants[0];
+          const regularUnit = Math.max(1, product.regularPrice + (variant?.priceDelta || 0));
+          const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
+          sub += unitPrice * item.quantity;
+          if (regularUnit > unitPrice) sav += (regularUnit - unitPrice) * item.quantity;
+          if (product.prepaidBonusEligible) giftEligible = true;
+          (product.crossSellProductIds || []).forEach((id) => {
+            if (!cartIds.has(id)) crossIds.add(id);
+          });
+          return {item, product, variant, unitPrice, regularUnit};
+        })
+        .filter(Boolean) as Array<{
+        item: CartItem;
+        product: Product;
+        variant: Product['variants'][0] | undefined;
+        unitPrice: number;
+        regularUnit: number;
+      }>;
+
+      if (sub >= 999) giftEligible = true;
+      const crossSells = Array.from(crossIds)
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is Product => Boolean(p))
+        .slice(0, 4);
+
+      return {
+        resolvedItems: rows,
+        fallbackSubtotal: sub,
+        fallbackSavings: sav,
+        prepaidGiftEligible: giftEligible,
+        crossSellProducts: crossSells,
+      };
+    }, [items, products]);
+
+  const subtotal = calcTotals ? calcTotals.subtotal : fallbackSubtotal;
+  const savings = calcTotals ? calcTotals.savings : fallbackSavings;
+  const couponDiscount = calcTotals?.couponDiscount || 0;
+  const shippingFee = calcTotals?.shippingFee || 0;
+  const taxAmount = calcTotals?.taxAmount || 0;
+  const finalTotal = calcTotals ? calcTotals.totalAmount : fallbackSubtotal;
+  const giftIncluded = paymentMethod === 'prepaid' && prepaidGiftEligible;
+
+  function applySavedAddress(addr: CustomerAddress) {
+    setCustomerName(addr.fullName);
+    setPhone(addr.phone);
+    setAddress(addr.address);
+    setCity(addr.city);
+    setStateName(addr.state);
+    setCountry(addr.country || 'India');
+    setPinCode(addr.pinCode);
+    setPhoneInlineError('');
+  }
+
+  function handlePhoneChange(val: string) {
+    setPhone(val);
+    if (val.trim().length >= 5) {
+      const check = validateAntiSpamPhone(val, country);
+      setPhoneInlineError(check.valid ? '' : check.error || 'Invalid mobile number.');
+    } else {
+      setPhoneInlineError('');
+    }
+  }
+
+  async function reportFailedAttempt(reason: string, stage: 'payment_failed' | 'abandoned') {
+    try {
+      await fetch('/api/orders/report-failed', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          reason,
+          stage,
+          customerName,
+          email,
+          phone,
+          amount: finalTotal,
+          itemsSummary: resolvedItems
+            .map((r) => `${r.product.name} x${r.item.quantity}`)
+            .join(', '),
+        }),
+      });
+    } catch {
+      // Non-blocking alert
+    }
+  }
+
+  async function handleCheckoutSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+
+    const phoneCheck = validateAntiSpamPhone(phone, country);
+    if (!phoneCheck.valid) {
+      const msg = phoneCheck.error || 'Please enter a valid 10-digit mobile number.';
+      setPhoneInlineError(msg);
+      setErrorMsg(msg);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const gatewayToSend: IndianGatewayId =
+        paymentMethod === 'cod' ? 'cod' : selectedGatewayId;
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          customerName,
+          phone: phoneCheck.normalized,
+          email,
+          address,
+          city,
+          state: stateName,
+          country,
+          pinCode,
+          gotraNote,
+          paymentMethod,
+          paymentGatewayId: gatewayToSend,
+          displayCurrency: currency,
+          couponCode: calcTotals?.appliedCoupon?.code || appliedCouponCode,
+          selectedCarrier,
+          items,
+        }),
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        const errText = data.error || 'Could not place your order. Please verify your details.';
+        setErrorMsg(errText);
+        if (email || customerName) {
+          void reportFailedAttempt(errText, 'payment_failed');
+        }
+        return;
+      }
+      setConfirmedOrder(data.order);
+      onOrderSuccess(data.order);
+    } catch {
+      setErrorMsg('Network error while submitting your order.');
+      if (email || customerName) {
+        void reportFailedAttempt('Network checkout error', 'payment_failed');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   if (confirmedOrder) {
+    const invoiceContact = encodeURIComponent(confirmedOrder.phone || confirmedOrder.email || '');
     return (
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 sm:p-10">
-          <div className="flex items-center gap-3 text-[#2E6F40] mb-4">
-            <CheckCircle2 className="w-7 h-7" />
-            <span className="text-sm font-semibold uppercase tracking-wider">Order Confirmed</span>
+      <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12">
+        <div className="bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-xl p-8 sm:p-10 w-full min-[1501px]:max-w-5xl min-[1501px]:mx-auto">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+            <div className="flex items-center gap-3 text-[#2E6F40]">
+              <CheckCircle2 className="w-7 h-7" />
+              <span className="text-sm font-semibold uppercase tracking-wider">Order Confirmed</span>
+            </div>
+            <a
+              href={`/api/orders/${encodeURIComponent(confirmedOrder.orderNumber)}/invoice.pdf?contact=${invoiceContact}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] hover:bg-[#342B24] rounded-md"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>Download Tax Invoice PDF</span>
+            </a>
           </div>
+
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1F1A16] mb-2">
-            Order {confirmedOrder.orderNumber} Confirmed — Preparing Shiprocket Dispatch
+            Order {confirmedOrder.orderNumber} Confirmed — {websiteName}
           </h1>
           <p className="text-sm text-[#6B5E52] mb-6">
-            Thank you, {confirmedOrder.customerName}. Your sacred offerings are being prepared for
-            insured dispatch to {confirmedOrder.city}, {confirmedOrder.pinCode}.
+            Thank you, {confirmedOrder.customerName}. Your order has been recorded and is queued for
+            fulfillment to {confirmedOrder.city}, {confirmedOrder.pinCode}.
             {confirmedOrder.email && (
               <span className="block mt-1 text-[#2E6F40] font-medium">
-                Order confirmation &amp; tracking updates scheduled for {confirmedOrder.email}.
+                Confirmation &amp; tracking updates dispatched to {confirmedOrder.email}.
               </span>
             )}
           </p>
@@ -147,6 +425,31 @@ export function CartCheckoutPage({
             ))}
           </div>
 
+          {confirmedOrder.downloadGrants && confirmedOrder.downloadGrants.length > 0 && (
+            <div className="mb-6 p-4 rounded-lg bg-[#FFF8EC] border border-[#DFC48C] space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#7A241D] flex items-center gap-1.5">
+                <Download className="w-4 h-4" />
+                Digital Downloads Unlocked
+              </p>
+              {confirmedOrder.downloadGrants.map((grant) => (
+                <div key={grant.id} className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#1F1A16]">
+                    {grant.productName} (Limit: {grant.downloadLimit || 'Unlimited'} · Expires{' '}
+                    {new Date(grant.expiresAt).toLocaleDateString()})
+                  </span>
+                  <a
+                    href={`/api/downloads/${encodeURIComponent(grant.token)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1 bg-[#7A241D] text-white rounded font-semibold"
+                  >
+                    Download Now
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm bg-[#FAF7F2] p-4 rounded-lg border border-[#E4D9C8] mb-8">
             <div>
               <p className="text-xs text-[#6B5E52]">Payment Gateway</p>
@@ -155,9 +458,10 @@ export function CartCheckoutPage({
               </p>
             </div>
             <div>
-              <p className="text-xs text-[#6B5E52]">Transaction Ref</p>
-              <p className="font-mono-tabular text-xs font-semibold text-[#1F1A16] mt-1">
-                {confirmedOrder.paymentRef || 'Confirmed'}
+              <p className="text-xs text-[#6B5E52]">Shipping &amp; Tax</p>
+              <p className="text-xs font-semibold text-[#1F1A16] mt-1">
+                Ship: {formatINR(confirmedOrder.shippingFee || 0)} · Tax:{' '}
+                {formatINR(confirmedOrder.taxAmount || 0)}
               </p>
             </div>
             <div>
@@ -185,78 +489,8 @@ export function CartCheckoutPage({
     );
   }
 
-  let subtotal = 0;
-  let savings = 0;
-  let prepaidGiftEligible = false;
-
-  const resolvedItems = items
-    .map((item) => {
-      const product = products.find((p) => p.id === item.productId);
-      if (!product) return null;
-      const variant = product.variants.find((v) => v.id === item.variantId) || product.variants[0];
-      const regularUnit = Math.max(1, product.regularPrice + (variant?.priceDelta || 0));
-      const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
-      subtotal += unitPrice * item.quantity;
-      if (regularUnit > unitPrice) {
-        savings += (regularUnit - unitPrice) * item.quantity;
-      }
-      if (product.prepaidBonusEligible) {
-        prepaidGiftEligible = true;
-      }
-      return {item, product, variant, unitPrice, regularUnit};
-    })
-    .filter(Boolean) as Array<{
-    item: CartItem;
-    product: Product;
-    variant: Product['variants'][0] | undefined;
-    unitPrice: number;
-    regularUnit: number;
-  }>;
-
-  if (subtotal >= 999) prepaidGiftEligible = true;
-  const giftIncluded = paymentMethod === 'prepaid' && prepaidGiftEligible;
-
-  async function handleCheckoutSubmit(e: FormEvent) {
-    e.preventDefault();
-    setErrorMsg('');
-    setSubmitting(true);
-    try {
-      const gatewayToSend: IndianGatewayId =
-        paymentMethod === 'cod' ? 'cod' : selectedGatewayId;
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          customerName,
-          phone,
-          email,
-          address,
-          city,
-          state: stateName,
-          pinCode,
-          gotraNote,
-          paymentMethod,
-          paymentGatewayId: gatewayToSend,
-          displayCurrency: currency,
-          items,
-        }),
-      });
-      const data = (await res.json()) as {order?: Order; error?: string};
-      if (!res.ok || !data.order) {
-        setErrorMsg(data.error || 'Could not place your order. Please verify your details.');
-        return;
-      }
-      setConfirmedOrder(data.order);
-      onOrderSuccess(data.order);
-    } catch {
-      setErrorMsg('Network error while submitting your order.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-8 lg:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#E4D9C8] mb-8">
         <div>
           <button
@@ -273,7 +507,7 @@ export function CartCheckoutPage({
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-[#F3ECE1] border border-[#E4D9C8] rounded-md">
-          {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+          {activeCurrencies.map((code) => (
             <button
               key={code}
               type="button"
@@ -296,7 +530,7 @@ export function CartCheckoutPage({
             Your shopping cart is currently empty
           </h2>
           <p className="text-sm text-[#6B5E52] mb-6">
-            Add our flagship Nirakar Zero Mukhi Rudraksha or handcrafted brass idols to proceed.
+            Add sacred beads, malas, or handcrafted brass idols to proceed.
           </p>
           <button
             type="button"
@@ -308,7 +542,7 @@ export function CartCheckoutPage({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Left: Cart Items + Prepaid Offer Module */}
+          {/* Left: Cart Items + Prepaid Offer Module + Cross-Sells */}
           <div className="lg:col-span-7 space-y-5">
             <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 bg-[#FAF7F2] border-b border-[#E4D9C8] flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
@@ -324,7 +558,7 @@ export function CartCheckoutPage({
                   >
                     <div className="w-24 h-24 rounded-md bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
                       <ResilientImage
-                        src={product.imageUrl}
+                        src={variant?.imageUrl || product.imageUrl}
                         alt={product.name}
                         className="w-full h-full object-cover"
                       />
@@ -431,6 +665,41 @@ export function CartCheckoutPage({
               </div>
             </div>
 
+            {crossSellProducts.length > 0 && onQuickAddProduct && (
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#9A6F26]">
+                  Recommended Cross-Sells for Your Bag
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {crossSellProducts.map((cs) => (
+                    <div
+                      key={cs.id}
+                      className="flex items-center gap-3 p-2.5 border border-[#E4D9C8] rounded-lg bg-[#FAF7F2]"
+                    >
+                      <ResilientImage
+                        src={cs.imageUrl}
+                        alt={cs.name}
+                        className="w-12 h-12 rounded object-cover shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-[#1F1A16] truncate">{cs.name}</p>
+                        <p className="text-xs font-bold text-[#7A241D] tabular-nums">
+                          {formatCurrency(cs.salePrice, currency, rates)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onQuickAddProduct(cs)}
+                        className="px-3 py-1.5 text-xs font-semibold bg-[#7A241D] text-white rounded cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex items-center gap-2.5 text-xs text-[#4A3F35]">
                 <Truck className="w-4 h-4 text-[#9A6F26] shrink-0" />
@@ -442,19 +711,57 @@ export function CartCheckoutPage({
               </div>
               <div className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex items-center gap-2.5 text-xs text-[#4A3F35]">
                 <Mail className="w-4 h-4 text-[#9A6F26] shrink-0" />
-                <span>Instant Email Receipt &amp; AWB</span>
+                <span>Instant PDF Invoice &amp; AWB</span>
               </div>
             </div>
           </div>
 
-          {/* Right: Indian Gateways + Shiprocket + Checkout Form */}
+          {/* Right: Guest/Saved Address Checkout, Coupons, Zones, 6-Mode Taxes */}
           <form
             onSubmit={handleCheckoutSubmit}
             className="lg:col-span-5 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5"
           >
-            <h2 className="font-display text-2xl font-semibold text-[#1F1A16] pb-3 border-b border-[#E4D9C8]">
-              Indian Payment Gateways &amp; Shipping
-            </h2>
+            <div className="pb-3 border-b border-[#E4D9C8]">
+              <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                Payment, Shipping Zones &amp; Checkout
+              </h2>
+              <p className="text-xs text-[#6B5E52] mt-1">
+                {customerUser
+                  ? `Signed in as ${customerUser.name} (${customerUser.email})`
+                  : 'Guest Checkout enabled — automatic devotee profile created for your email.'}
+              </p>
+            </div>
+
+            {geolocationEnabled && geoInfo && (
+              <div className="p-2.5 rounded-lg bg-[#FAF7F2] border border-[#DFC48C] flex items-center gap-2 text-xs text-[#4A3F35]">
+                <Globe2 className="w-4 h-4 text-[#9A6F26] shrink-0" />
+                <span>
+                  Location auto-detected: <strong>{geoInfo.country}</strong>
+                  {geoInfo.state ? ` (${geoInfo.state})` : ''}
+                </span>
+              </div>
+            )}
+
+            {savedAddresses.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52] flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#7A241D]" />
+                  Use Saved Address
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {savedAddresses.map((addr) => (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      onClick={() => applySavedAddress(addr)}
+                      className="px-3 py-1.5 text-xs bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#E4D9C8] rounded-md text-left cursor-pointer"
+                    >
+                      <strong>{addr.label}</strong>: {addr.city} ({addr.pinCode})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Payment Mode Switcher */}
             <div>
@@ -500,7 +807,6 @@ export function CartCheckoutPage({
               </div>
             </div>
 
-            {/* All Indian Payment Gateways Selector */}
             {paymentMethod === 'prepaid' && prepaidGateways.length > 0 && (
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52] mb-2">
@@ -529,6 +835,51 @@ export function CartCheckoutPage({
               </div>
             )}
 
+            {/* Coupon Code Box */}
+            <div className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2">
+              <p className="text-xs font-semibold text-[#4A3F35] flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-[#7A241D]" />
+                Have a Coupon Code?
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="Enter code (e.g. FIRST10)"
+                  className="flex-1 px-3 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAppliedCouponCode(couponInput.trim().toUpperCase())}
+                  className="px-3.5 py-1.5 text-xs font-semibold bg-[#1F1A16] text-white rounded cursor-pointer"
+                >
+                  Apply
+                </button>
+                {appliedCouponCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCouponCode('');
+                      setCouponInput('');
+                    }}
+                    className="px-2.5 py-1.5 text-xs text-[#7A241D] border border-[#E4D9C8] rounded bg-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              {calcTotals?.appliedCoupon && (
+                <p className="text-[11px] text-[#2E6F40] font-medium">
+                  Applied <strong>{calcTotals.appliedCoupon.code}</strong> —{' '}
+                  {calcTotals.appliedCoupon.description}
+                </p>
+              )}
+              {calcTotals?.couponError && (
+                <p className="text-[11px] text-[#7A241D] font-medium">{calcTotals.couponError}</p>
+              )}
+            </div>
+
             {/* Shipping Fields */}
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -553,16 +904,19 @@ export function CartCheckoutPage({
                     required
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
                     placeholder="9876543210"
                     className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
                   />
+                  {phoneInlineError && (
+                    <p className="text-[11px] text-[#7A241D] mt-1 font-medium">{phoneInlineError}</p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-[#4A3F35] mb-1">
-                  Email (For Order Confirmation &amp; Shiprocket Tracking)
+                  Email (For Order Confirmation, Invoice PDF &amp; Tracking)
                 </label>
                 <input
                   type="email"
@@ -587,7 +941,7 @@ export function CartCheckoutPage({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#4A3F35] mb-1">City *</label>
                   <input
@@ -596,7 +950,7 @@ export function CartCheckoutPage({
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="Varanasi"
-                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                   />
                 </div>
                 <div>
@@ -606,24 +960,55 @@ export function CartCheckoutPage({
                     value={stateName}
                     onChange={(e) => setStateName(e.target.value)}
                     placeholder="UP"
-                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#4A3F35] mb-1">Country</label>
+                  <input
+                    type="text"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    placeholder="India"
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#4A3F35] mb-1">
-                    PIN Code *
+                    PIN / Postal *
                   </label>
                   <input
                     required
                     type="text"
-                    maxLength={6}
-                    pattern="\d{6}"
+                    maxLength={10}
                     value={pinCode}
                     onChange={(e) => setPinCode(e.target.value)}
                     placeholder="221001"
-                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26] tabular-nums"
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] tabular-nums"
                   />
                 </div>
+              </div>
+
+              {/* Shipping Method / Carrier */}
+              <div>
+                <label className="block text-xs font-medium text-[#4A3F35] mb-1">
+                  Shipping Method
+                </label>
+                <select
+                  value={selectedCarrier}
+                  onChange={(e) => setSelectedCarrier(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                >
+                  <option value="standard">
+                    Zone Courier ({calcTotals?.shippingZoneName || 'Shiprocket Standard'})
+                  </option>
+                  <option value="express">Express Air Courier (Shiprocket / FedEx / UPS)</option>
+                  {localPickupEnabled && (
+                    <option value="local_pickup">
+                      Local Store Pickup (Free{localPickupAddress ? ` — ${localPickupAddress}` : ''})
+                    </option>
+                  )}
+                </select>
               </div>
 
               {couriers.length > 0 && (
@@ -632,7 +1017,7 @@ export function CartCheckoutPage({
                     Shiprocket Courier Available for {pinCode}:
                   </p>
                   <p className="text-[#2E6F40]">
-                    {couriers[0].courierName} — Est. {couriers[0].etdDate} (Free)
+                    {couriers[0].courierName} — Est. {couriers[0].etdDate}
                   </p>
                 </div>
               )}
@@ -646,32 +1031,48 @@ export function CartCheckoutPage({
                   value={gotraNote}
                   onChange={(e) => setGotraNote(e.target.value)}
                   placeholder="e.g., Kashyap Gotra · Sankalp for Family Peace"
-                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                 />
               </div>
             </div>
 
-            {/* Totals Breakdown */}
+            {/* Full Totals, Coupons, Shipping Zone & 6-Mode Tax Breakdown */}
             <div className="pt-4 border-t border-[#E4D9C8] space-y-2 text-sm tabular-nums">
               <div className="flex justify-between text-[#6B5E52]">
                 <span>Items Subtotal</span>
                 <span>{formatCurrency(subtotal, currency, rates)}</span>
               </div>
-              <div className="flex justify-between text-[#2E6F40]">
-                <span>Total Savings {giftIncluded ? '(incl. Free Gift)' : ''}</span>
-                <span>-{formatCurrency(savings + (giftIncluded ? 841 : 0), currency, rates)}</span>
-              </div>
+              {savings > 0 && (
+                <div className="flex justify-between text-[#2E6F40]">
+                  <span>Catalog Savings {giftIncluded ? '(+ Free Gift)' : ''}</span>
+                  <span>-{formatCurrency(savings + (giftIncluded ? 841 : 0), currency, rates)}</span>
+                </div>
+              )}
+              {couponDiscount > 0 && (
+                <div className="flex justify-between text-[#2E6F40] font-medium">
+                  <span>Coupon Discount ({calcTotals?.appliedCoupon?.code})</span>
+                  <span>-{formatCurrency(couponDiscount, currency, rates)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-[#6B5E52]">
-                <span>Shiprocket Insured Delivery</span>
-                <span className="text-[#2E6F40] font-medium">Free</span>
+                <span>Shipping ({calcTotals?.shippingZoneName || 'Standard'})</span>
+                <span className={shippingFee === 0 ? 'text-[#2E6F40] font-medium' : ''}>
+                  {shippingFee === 0 ? 'Free' : formatCurrency(shippingFee, currency, rates)}
+                </span>
               </div>
+              {calcTotals && (
+                <div className="flex justify-between text-xs text-[#6B5E52]">
+                  <span>Tax ({calcTotals.taxBreakdownLabel})</span>
+                  <span>{formatCurrency(taxAmount, currency, rates)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-[#1F1A16] pt-2 border-t border-[#F3ECE1]">
                 <span>Total Payable ({currency})</span>
-                <span>{formatCurrency(subtotal, currency, rates)}</span>
+                <span>{formatCurrency(finalTotal, currency, rates)}</span>
               </div>
               {currency !== 'INR' && (
                 <p className="text-[11px] text-[#6B5E52] text-right">
-                  Indian Gateway Settlement Amount: {formatINR(subtotal)}
+                  Indian Gateway Settlement Amount: {formatINR(finalTotal)}
                 </p>
               )}
             </div>
@@ -692,8 +1093,8 @@ export function CartCheckoutPage({
                 : paymentMethod === 'prepaid'
                   ? `Pay via ${
                       prepaidGateways.find((g) => g.id === selectedGatewayId)?.name || 'Gateway'
-                    } (${formatCurrency(subtotal, currency, rates)})`
-                  : `Place COD Order (${formatCurrency(subtotal, currency, rates)})`}
+                    } (${formatCurrency(finalTotal, currency, rates)})`
+                  : `Place COD Order (${formatCurrency(finalTotal, currency, rates)})`}
             </button>
           </form>
         </div>

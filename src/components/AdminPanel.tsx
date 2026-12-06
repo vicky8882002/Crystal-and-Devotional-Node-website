@@ -1,7 +1,10 @@
 import {
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Bell,
+  BookOpen,
+  Calculator,
   Check,
   Code2,
   Copy,
@@ -9,6 +12,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  FileSpreadsheet,
   FolderTree,
   Globe,
   ImagePlus,
@@ -22,18 +26,22 @@ import {
   Package,
   Plus,
   QrCode,
+  Receipt,
   Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   Smartphone,
+  Star,
+  Tag,
   Trash2,
   Truck,
   UploadCloud,
   UserCheck,
   UserX,
   Users,
+  Webhook,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
@@ -42,11 +50,16 @@ import {
   getDiscountPercent,
   slugify,
   type AdminAuthStatus,
+  type AdminRole,
+  type AdminUserProfile,
+  type BackorderMode,
   type BannerBlock,
   type BannerMediaType,
   type CategoryHighlight,
+  type CmsPostPage,
   type ContactInquiry,
   type CountdownPageKey,
+  type Coupon,
   type CurrencyCode,
   type CustomerProfile,
   type EmailDispatchLog,
@@ -59,14 +72,35 @@ import {
   type OrderStatus,
   type PhpFileEntry,
   type Product,
+  type ProductAttribute,
   type ProductNotificationSubscriber,
+  type ProductReview,
   type ProductStatus,
+  type ProductType,
   type ProductVariant,
   type StoreSettings,
+  type TaxMode,
+  type WebhookConfig,
+  type WebhookDeliveryLog,
 } from '../lib/storeTypes.ts';
+import {LOCALIZATION_LANGUAGES} from '../lib/validationAndPricing.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {MenuIconGraphic} from './SacredArt.tsx';
+import {
+  AnalyticsAndFeedsTab,
+  CmsPagesAndPostsTab,
+  InvoiceSetupTab,
+  WebhooksAndCliTab,
+  type AnalyticsPayload,
+} from './admin/AdminGrowthAndCmsTabs.tsx';
+import {
+  CouponsManagerTab,
+  OrdersExtendedManager,
+  ReviewsManagerTab,
+  ShippingAndTaxTab,
+  downloadAuthenticatedBlob,
+} from './admin/AdminOperationsTabs.tsx';
 
 interface AdminPanelProps {
   onCatalogUpdated: () => void;
@@ -81,10 +115,57 @@ type AdminTab =
   | 'menu'
   | 'homepage'
   | 'orders'
+  | 'reviews'
+  | 'coupons'
+  | 'shipping_tax'
   | 'payments'
-  | 'security'
+  | 'invoice'
+  | 'cms'
+  | 'analytics'
   | 'notifications'
+  | 'security'
+  | 'webhooks_cli'
   | 'php';
+
+const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
+  super_admin: [
+    'overview',
+    'products',
+    'editor',
+    'categories',
+    'menu',
+    'homepage',
+    'orders',
+    'reviews',
+    'coupons',
+    'shipping_tax',
+    'payments',
+    'invoice',
+    'cms',
+    'analytics',
+    'notifications',
+    'security',
+    'webhooks_cli',
+    'php',
+  ],
+  catalog_manager: [
+    'overview',
+    'products',
+    'editor',
+    'categories',
+    'menu',
+    'homepage',
+    'reviews',
+    'coupons',
+    'cms',
+  ],
+  order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'analytics'],
+  support: ['overview', 'orders', 'reviews', 'notifications', 'cms'],
+};
+
+function canAccessTab(role: AdminRole, tab: AdminTab): boolean {
+  return (ROLE_TAB_MAP[role] || ROLE_TAB_MAP.super_admin).includes(tab);
+}
 
 interface TotpSetupPayload {
   secret: string;
@@ -156,9 +237,30 @@ const EMPTY_FORM = {
   slug: '',
   sku: '',
   category: 'Rudraksha',
+  productType: 'simple' as ProductType,
+  tagsText: '',
+  attributes: [] as ProductAttribute[],
+  groupedProductIds: [] as string[],
+  externalUrl: '',
+  externalButtonText: 'Buy on Partner Store',
+  digitalFileUrl: '',
+  downloadLimit: '3',
+  downloadExpiryDays: '30',
   regularPrice: '1999',
   salePrice: '1151',
   stock: '20',
+  lowStockThreshold: '5',
+  outOfStockThreshold: '0',
+  backorderMode: 'deny' as BackorderMode,
+  weightKg: '0.35',
+  shippingClass: '',
+  taxClass: 'standard',
+  taxMode: 'inclusive' as TaxMode,
+  upsellProductIds: [] as string[],
+  crossSellProductIds: [] as string[],
+  seoMetaTitle: '',
+  seoMetaDescription: '',
+  seoFocusKeyword: '',
   origin: 'Himalayan Nepal',
   weightOrSize: '18–20 mm',
   badge: 'Lab Certified',
@@ -166,6 +268,7 @@ const EMPTY_FORM = {
   description: '',
   ritualNote: '',
   imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+  galleryUrls: [] as string[],
   prepaidBonusEligible: true,
   featured: false,
   countdownEnabled: false,
@@ -173,13 +276,14 @@ const EMPTY_FORM = {
   countdownEndsAt: '',
   status: 'published' as ProductStatus,
   variants: [
-    {id: 'var-1', label: 'Natural Bead (Silk Thread)', priceDelta: 0},
-    {id: 'var-2', label: 'Temple Prana-Pratishtha (+Puja)', priceDelta: 251},
+    {id: 'var-1', label: 'Natural Bead (Silk Thread)', priceDelta: 0, stock: 20, galleryUrls: []},
+    {id: 'var-2', label: 'Temple Prana-Pratishtha (+Puja)', priceDelta: 251, stock: 10, galleryUrls: []},
   ] as ProductVariant[],
 };
 
 export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [token, setToken] = useState<string>('');
+  const [adminRole, setAdminRole] = useState<AdminRole>('super_admin');
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authView, setAuthView] = useState<
     | 'login'
@@ -208,6 +312,19 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [cmsPages, setCmsPages] = useState<CmsPostPage[]>([]);
+  const [adminTeam, setAdminTeam] = useState<AdminUserProfile[]>([]);
+  const [webhooks, setWebhooks] = useState<WebhookConfig[]>([]);
+  const [webhookLogs, setWebhookLogs] = useState<WebhookDeliveryLog[]>([]);
+  const [hposStats, setHposStats] = useState<{
+    ordersCount?: number;
+    productsCount?: number;
+    dbSizeBytes?: number;
+    engine?: string;
+  } | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [envSecrets, setEnvSecrets] = useState<Record<string, boolean>>({});
   const [securityInfo, setSecurityInfo] = useState<SecurityOverviewResponse | null>(null);
@@ -216,6 +333,19 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [adminTotpConfirmCode, setAdminTotpConfirmCode] = useState('');
   const [otpTestEmail, setOtpTestEmail] = useState('');
   const [securityBusy, setSecurityBusy] = useState(false);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<AdminRole>('catalog_manager');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState<
+    'publish' | 'draft' | 'delete' | 'price_percent' | 'set_stock' | 'set_category'
+  >('publish');
+  const [bulkValue, setBulkValue] = useState('');
+  const [runningBulk, setRunningBulk] = useState(false);
+
   const [subscribers, setSubscribers] = useState<ProductNotificationSubscriber[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
@@ -240,6 +370,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [newMenuLabel, setNewMenuLabel] = useState('');
   const [newMenuType, setNewMenuType] = useState<MenuLinkType>('category');
   const [newMenuCatSlug, setNewMenuCatSlug] = useState('all');
+  const [newMenuPageSlug, setNewMenuPageSlug] = useState('');
   const [newMenuExtUrl, setNewMenuExtUrl] = useState('https://');
   const [newMenuNewTab, setNewMenuNewTab] = useState(true);
   const [dispatchingOrderId, setDispatchingOrderId] = useState<string>('');
@@ -248,7 +379,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
     'Fresh Himalayan Nirakar Rudraksha Batch Now Available',
   );
   const [broadcastMessage, setBroadcastMessage] = useState(
-    'Namaste,\n\nA fresh lab-certified Himalayan Rudraksha batch is now live on Advitya Sanatani Store. Prepaid orders include a complimentary 5 Mukhi Nepali Rudraksha.\n\nWarm regards,\nAdvitya Sanatani Store',
+    'Namaste,\n\nA fresh lab-certified Himalayan Rudraksha batch is now live at our store.\n\nWarm regards,\nStore Team',
   );
   const [broadcastProductId, setBroadcastProductId] = useState('all');
 
@@ -319,13 +450,32 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const fetchAdminData = useCallback(
     async (authToken: string) => {
       const headers = {Authorization: `Bearer ${authToken}`};
-      const [prodRes, ordRes, setRes, notRes, phpRes, secRes] = await Promise.all([
+      const [
+        prodRes,
+        ordRes,
+        setRes,
+        notRes,
+        phpRes,
+        secRes,
+        revRes,
+        cpnRes,
+        pgRes,
+        teamRes,
+        whRes,
+        anaRes,
+      ] = await Promise.all([
         fetch('/api/admin/products', {headers}),
         fetch('/api/admin/orders', {headers}),
         fetch('/api/admin/settings', {headers}),
         fetch('/api/admin/notifications', {headers}),
         fetch('/api/admin/php-bundle', {headers}),
         fetch('/api/admin/security', {headers}),
+        fetch('/api/admin/reviews', {headers}),
+        fetch('/api/admin/coupons', {headers}),
+        fetch('/api/admin/pages', {headers}),
+        fetch('/api/admin/team', {headers}),
+        fetch('/api/admin/webhooks', {headers}),
+        fetch('/api/admin/analytics', {headers}),
       ]);
       if (prodRes.status === 401) {
         setToken('');
@@ -368,6 +518,36 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       if (secRes.ok) {
         const secData = (await secRes.json()) as SecurityOverviewResponse;
         setSecurityInfo(secData);
+      }
+      if (revRes.ok) {
+        const revData = (await revRes.json()) as {reviews: ProductReview[]};
+        setReviews(revData.reviews || []);
+      }
+      if (cpnRes.ok) {
+        const cpnData = (await cpnRes.json()) as {coupons: Coupon[]};
+        setCoupons(cpnData.coupons || []);
+      }
+      if (pgRes.ok) {
+        const pgData = (await pgRes.json()) as {pages: CmsPostPage[]};
+        setCmsPages(pgData.pages || []);
+      }
+      if (teamRes.ok) {
+        const teamData = (await teamRes.json()) as {adminUsers: AdminUserProfile[]};
+        setAdminTeam(teamData.adminUsers || []);
+      }
+      if (whRes.ok) {
+        const whData = (await whRes.json()) as {
+          webhooks: WebhookConfig[];
+          logs: WebhookDeliveryLog[];
+          hpos: {ordersCount?: number; productsCount?: number; dbSizeBytes?: number; engine?: string};
+        };
+        setWebhooks(whData.webhooks || []);
+        setWebhookLogs(whData.logs || []);
+        setHposStats(whData.hpos || null);
+      }
+      if (anaRes.ok) {
+        const anaData = (await anaRes.json()) as AnalyticsPayload;
+        setAnalytics(anaData);
       }
     },
     [selectedPhpFile],
@@ -435,6 +615,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       });
       const data = (await res.json()) as {
         token?: string;
+        role?: AdminRole;
         requiresTotp?: boolean;
         challengeToken?: string;
         email?: string;
@@ -453,6 +634,8 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         setAuthError(data.error || 'Authentication failed.');
         return;
       }
+      setAdminRole(data.role || 'super_admin');
+      setActiveTab('overview');
       setToken(data.token);
       setPasscodeInput('');
       loadAdminAuthStatus();
@@ -473,11 +656,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({challengeToken: adminChallengeToken, code: adminTotpCode.trim()}),
       });
-      const data = (await res.json()) as {token?: string; error?: string};
+      const data = (await res.json()) as {token?: string; role?: AdminRole; error?: string};
       if (!res.ok || !data.token) {
         setAuthError(data.error || 'Incorrect 6-digit Authenticator App code.');
         return;
       }
+      setAdminRole(data.role || 'super_admin');
+      setActiveTab('overview');
       setToken(data.token);
       setAdminChallengeToken('');
       setAdminTotpCode('');
@@ -761,9 +946,30 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       slug: product.slug,
       sku: product.sku,
       category: product.category,
+      productType: product.productType || 'simple',
+      tagsText: (product.tags || []).join(', '),
+      attributes: product.attributes || [],
+      groupedProductIds: product.groupedProductIds || [],
+      externalUrl: product.externalUrl || '',
+      externalButtonText: product.externalButtonText || 'Buy on Partner Store',
+      digitalFileUrl: product.digitalFileUrl || '',
+      downloadLimit: String(product.downloadLimit ?? 3),
+      downloadExpiryDays: String(product.downloadExpiryDays ?? 30),
       regularPrice: String(product.regularPrice),
       salePrice: String(product.salePrice),
       stock: String(product.stock),
+      lowStockThreshold: String(product.lowStockThreshold ?? 5),
+      outOfStockThreshold: String(product.outOfStockThreshold ?? 0),
+      backorderMode: product.backorderMode || 'deny',
+      weightKg: String(product.weightKg ?? 0.35),
+      shippingClass: product.shippingClass || '',
+      taxClass: product.taxClass || 'standard',
+      taxMode: product.taxMode || 'inclusive',
+      upsellProductIds: product.upsellProductIds || [],
+      crossSellProductIds: product.crossSellProductIds || [],
+      seoMetaTitle: product.seoMetaTitle || '',
+      seoMetaDescription: product.seoMetaDescription || '',
+      seoFocusKeyword: product.seoFocusKeyword || '',
       origin: product.origin,
       weightOrSize: product.weightOrSize,
       badge: product.badge,
@@ -771,6 +977,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       description: product.description,
       ritualNote: product.ritualNote,
       imageUrl: product.imageUrl,
+      galleryUrls: product.galleryUrls || [],
       prepaidBonusEligible: product.prepaidBonusEligible,
       featured: product.featured,
       countdownEnabled: Boolean(product.countdownEnabled),
@@ -780,7 +987,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       variants:
         product.variants.length > 0
           ? product.variants
-          : [{id: 'var-1', label: 'Standard Edition', priceDelta: 0}],
+          : [{id: 'var-1', label: 'Standard Edition', priceDelta: 0, galleryUrls: []}],
     });
     setFeedbackMsg('');
     setErrorMsg('');
@@ -798,9 +1005,33 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         slug: form.slug || slugify(form.name),
         sku: form.sku,
         category: form.category,
+        productType: form.productType,
+        tags: form.tagsText
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        attributes: form.attributes.filter((a) => a.name.trim()),
+        groupedProductIds: form.groupedProductIds,
+        externalUrl: form.externalUrl,
+        externalButtonText: form.externalButtonText,
+        digitalFileUrl: form.digitalFileUrl,
+        downloadLimit: Number(form.downloadLimit || 3),
+        downloadExpiryDays: Number(form.downloadExpiryDays || 30),
         regularPrice: Number(form.regularPrice),
         salePrice: Number(form.salePrice),
         stock: Number(form.stock),
+        lowStockThreshold: Number(form.lowStockThreshold || 5),
+        outOfStockThreshold: Number(form.outOfStockThreshold || 0),
+        backorderMode: form.backorderMode,
+        weightKg: Number(form.weightKg || 0.35),
+        shippingClass: form.shippingClass,
+        taxClass: form.taxClass,
+        taxMode: form.taxMode,
+        upsellProductIds: form.upsellProductIds,
+        crossSellProductIds: form.crossSellProductIds,
+        seoMetaTitle: form.seoMetaTitle,
+        seoMetaDescription: form.seoMetaDescription,
+        seoFocusKeyword: form.seoFocusKeyword,
         origin: form.origin,
         weightOrSize: form.weightOrSize,
         badge: form.badge,
@@ -808,6 +1039,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         description: form.description,
         ritualNote: form.ritualNote,
         imageUrl: form.imageUrl,
+        galleryUrls: form.galleryUrls,
         prepaidBonusEligible: form.prepaidBonusEligible,
         featured: form.featured,
         countdownEnabled: form.countdownEnabled,
@@ -858,6 +1090,126 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       await fetchAdminData(token);
       onCatalogUpdated();
       setFeedbackMsg(`Deleted "${product.name}".`);
+    }
+  }
+
+  async function handleBulkProductAction() {
+    if (selectedProductIds.length === 0) return;
+    setRunningBulk(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/products/bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productIds: selectedProductIds,
+          action: bulkAction,
+          value: bulkValue,
+        }),
+      });
+      const data = (await res.json()) as {affected?: number; error?: string};
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Bulk action failed.');
+        return;
+      }
+      setSelectedProductIds([]);
+      setBulkValue('');
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Bulk action (${bulkAction}) applied to ${data.affected || 0} product(s).`);
+    } finally {
+      setRunningBulk(false);
+    }
+  }
+
+  async function handleImportProductsCsv(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    try {
+      const csvText = await file.text();
+      const res = await fetch('/api/admin/products/import.csv', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({csv: csvText}),
+      });
+      const data = (await res.json()) as {created?: number; updated?: number; error?: string};
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Product CSV import failed.');
+        return;
+      }
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Products CSV imported: ${data.created || 0} created, ${data.updated || 0} updated.`);
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleCreateAdminUser(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    setCreatingAdmin(true);
+    try {
+      const res = await fetch('/api/admin/team', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: newAdminName,
+          email: newAdminEmail,
+          password: newAdminPassword,
+          role: newAdminRole,
+        }),
+      });
+      const data = (await res.json()) as {adminUser?: AdminUserProfile; error?: string};
+      if (!res.ok || !data.adminUser) {
+        setErrorMsg(data.error || 'Could not add admin team user.');
+        return;
+      }
+      setNewAdminName('');
+      setNewAdminEmail('');
+      setNewAdminPassword('');
+      await fetchAdminData(token);
+      setFeedbackMsg(`Created ${data.adminUser.role.replace('_', ' ')} profile for ${data.adminUser.email}.`);
+    } finally {
+      setCreatingAdmin(false);
+    }
+  }
+
+  async function handleUpdateAdminTeam(id: string, patch: {active?: boolean; role?: AdminRole}) {
+    setErrorMsg('');
+    const res = await fetch(`/api/admin/team/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      await fetchAdminData(token);
+      setFeedbackMsg('Updated admin team profile.');
+    }
+  }
+
+  async function handleDeleteAdminTeam(id: string) {
+    setErrorMsg('');
+    const res = await fetch(`/api/admin/team/${id}`, {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (res.ok) {
+      await fetchAdminData(token);
+      setFeedbackMsg('Removed admin user.');
     }
   }
 
@@ -1023,6 +1375,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       label: newMenuLabel.trim(),
       linkType: newMenuType,
       categorySlug: newMenuType === 'category' ? newMenuCatSlug || 'all' : undefined,
+      pageSlug: newMenuType === 'page' ? newMenuPageSlug || cmsPages[0]?.slug || '' : undefined,
       externalUrl: newMenuType === 'external' ? newMenuExtUrl.trim() : undefined,
       openInNewTab: newMenuType === 'external' ? newMenuNewTab : undefined,
       enabled: true,
@@ -1275,16 +1628,21 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       (authStatus?.googleEnabled || authStatus?.microsoftEnabled);
 
     return (
-      <main className="max-w-md mx-auto px-4 py-14">
+      <main className="w-full max-w-lg mx-auto px-4 py-14">
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
-          <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-5">
-            {authView === 'totp_challenge' ? (
-              <ShieldCheck className="w-5 h-5" />
-            ) : authView.startsWith('recovery_') ? (
-              <ShieldAlert className="w-5 h-5" />
-            ) : (
-              <Lock className="w-5 h-5" />
-            )}
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
+              {authView === 'totp_challenge' ? (
+                <ShieldCheck className="w-5 h-5" />
+              ) : authView.startsWith('recovery_') ? (
+                <ShieldAlert className="w-5 h-5" />
+              ) : (
+                <Lock className="w-5 h-5" />
+              )}
+            </div>
+            <span className="text-[11px] font-mono-tabular font-semibold px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D]">
+              Dedicated Portal · /login-admin
+            </span>
           </div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16] mb-2">
             {authView === 'forgot'
@@ -1728,162 +2086,74 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const formDiscount = getDiscountPercent(Number(form.regularPrice), Number(form.salePrice));
 
   return (
-    <div className="min-h-[calc(100vh-110px)] flex flex-col lg:flex-row bg-[#FAF7F2]">
-      {/* WooCommerce-style Dark Sidebar */}
-      <aside className="lg:w-64 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex flex-col justify-between">
+    <div className="min-h-[calc(100vh-110px)] w-full flex flex-col lg:flex-row bg-[#FAF7F2]">
+      {/* Full-Height Store Admin Sidebar */}
+      <aside className="lg:w-68 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex flex-col justify-between">
         <div>
           <div className="px-5 py-5 border-b border-white/10">
             <p className="text-[11px] uppercase tracking-[0.14em] text-[#B58938] font-semibold">
-              Store Manager
+              {settings?.websiteName || 'Store Manager'}
             </p>
             <p className="font-display text-xl font-semibold text-white mt-0.5">
-              Woo-Style Backend
+              Admin Console
             </p>
+            <span className="inline-block mt-1.5 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F3ECE1]">
+              Role: {adminRole.replace('_', ' ')}
+            </span>
           </div>
 
           <nav className="p-3 space-y-1" aria-label="Admin Navigation">
-            <button
-              type="button"
-              onClick={() => setActiveTab('overview')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'overview'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <LayoutDashboard className="w-4 h-4" />
-              <span>Overview</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('products')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'products'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Package className="w-4 h-4" />
-              <span>All Products ({products.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={startNewProduct}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'editor'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add New Product</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('categories')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'categories'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <FolderTree className="w-4 h-4" />
-              <span>Categories ({settings?.homepage.categories.length || 0})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('menu')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'menu'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <ListTree className="w-4 h-4" />
-              <span>Menu Builder</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('homepage')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'homepage'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <LayoutTemplate className="w-4 h-4" />
-              <span>Homepage CMS</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('orders')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'orders'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span>Orders &amp; Shiprocket ({orders.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('payments')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'payments'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <CreditCard className="w-4 h-4" />
-              <span>Payments &amp; Currency</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('security')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'security'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>SSO, Users &amp; OTP</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'notifications'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Bell className="w-4 h-4" />
-              <span>Email &amp; Alerts ({subscribers.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('php')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'php'
-                  ? 'bg-[#7A241D] text-white'
-                  : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Code2 className="w-4 h-4" />
-              <span>PHP + DB Download</span>
-            </button>
+            {(
+              [
+                {id: 'overview', label: 'Overview', icon: LayoutDashboard},
+                {id: 'products', label: `All Products (${products.length})`, icon: Package},
+                {id: 'editor', label: form.id ? 'Edit Product' : 'Add New Product', icon: Plus},
+                {
+                  id: 'categories',
+                  label: `Categories (${settings?.homepage.categories.length || 0})`,
+                  icon: FolderTree,
+                },
+                {id: 'menu', label: 'Menu Builder', icon: ListTree},
+                {id: 'homepage', label: 'Homepage CMS', icon: LayoutTemplate},
+                {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
+                {id: 'reviews', label: `Reviews (${reviews.length})`, icon: Star},
+                {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
+                {id: 'shipping_tax', label: 'Shipping & Tax Rules', icon: Calculator},
+                {id: 'payments', label: 'Site Name & Payments', icon: CreditCard},
+                {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
+                {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
+                {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
+                {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
+                {id: 'security', label: 'Roles, Users & 2FA', icon: Shield},
+                {id: 'webhooks_cli', label: 'HPOS, Webhooks & CLI', icon: Webhook},
+                {id: 'php', label: 'PHP + DB Download', icon: Code2},
+              ] as const
+            )
+              .filter((item) => canAccessTab(adminRole, item.id))
+              .map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.id === 'editor' && activeTab !== 'editor') {
+                        startNewProduct();
+                      } else {
+                        setActiveTab(item.id);
+                      }
+                    }}
+                    className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      activeTab === item.id
+                        ? 'bg-[#7A241D] text-white'
+                        : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
           </nav>
         </div>
 
@@ -1899,8 +2169,8 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         </div>
       </aside>
 
-      {/* Main Workspace */}
-      <div className="flex-1 p-6 lg:p-10 max-w-6xl">
+      {/* Main Full-Screen Workspace */}
+      <div className="flex-1 w-full max-w-none py-6 px-0 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
         {feedbackMsg && (
           <div className="mb-6 px-4 py-3 bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-[#1F4E2C] rounded-md text-sm font-medium flex items-center justify-between">
             <span>{feedbackMsg}</span>
@@ -2029,32 +2299,137 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 2: WooCommerce-Style Products Table */}
+        {/* TAB 2: Products Table + Bulk Actions + CSV Import/Export */}
         {activeTab === 'products' && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">Products</h1>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Products &amp; Bulk Inventory
+                </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Add, edit, price, and upload pictures for your storefront catalog.
+                  Manage simple, variable, grouped, external, virtual &amp; digital products, run bulk edits, or import/export CSV.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={startNewProduct}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Product</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadAuthenticatedBlob(
+                      '/api/admin/products/export.csv',
+                      token,
+                      'products-catalog.csv',
+                      setErrorMsg,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1F1A16] bg-white border border-[#CDBEAA] hover:border-[#9A6F26] rounded-md cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#2E6F40]" />
+                  <span>Export CSV</span>
+                </button>
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] hover:border-[#9A6F26] rounded-md cursor-pointer">
+                  <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                  <span>Import CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleImportProductsCsv}
+                    className="sr-only"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={startNewProduct}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Product</span>
+                </button>
+              </div>
             </div>
+
+            {selectedProductIds.length > 0 && (
+              <div className="bg-white border-2 border-[#7A241D]/30 rounded-xl p-4 flex flex-wrap items-center gap-3 text-xs">
+                <span className="font-semibold text-[#1F1A16]">
+                  {selectedProductIds.length} selected:
+                </span>
+                <select
+                  value={bulkAction}
+                  onChange={(e) =>
+                    setBulkAction(
+                      e.target.value as
+                        | 'publish'
+                        | 'draft'
+                        | 'delete'
+                        | 'price_percent'
+                        | 'set_stock'
+                        | 'set_category',
+                    )
+                  }
+                  className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  <option value="publish">Publish Selected</option>
+                  <option value="draft">Move to Draft</option>
+                  <option value="price_percent">Adjust Sale Price by % (e.g. -10 or 15)</option>
+                  <option value="set_stock">Set Stock Quantity</option>
+                  <option value="set_category">Change Category Name</option>
+                  <option value="delete">Delete Selected</option>
+                </select>
+                {(bulkAction === 'price_percent' ||
+                  bulkAction === 'set_stock' ||
+                  bulkAction === 'set_category') && (
+                  <input
+                    type="text"
+                    value={bulkValue}
+                    onChange={(e) => setBulkValue(e.target.value)}
+                    placeholder={
+                      bulkAction === 'price_percent'
+                        ? '-10 or +15'
+                        : bulkAction === 'set_stock'
+                          ? '25'
+                          : 'Rudraksha'
+                    }
+                    className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={runningBulk}
+                  onClick={() => void handleBulkProductAction()}
+                  className="px-4 py-1.5 font-semibold text-white bg-[#1F1A16] rounded cursor-pointer"
+                >
+                  {runningBulk ? 'Applying...' : 'Apply Bulk Action'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProductIds([])}
+                  className="text-[#6B5E52] underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
 
             <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#E4D9C8] bg-[#FAF7F2] text-xs font-semibold text-[#6B5E52]">
+                    <th className="py-3 px-4 w-8">
+                      <input
+                        type="checkbox"
+                        checked={
+                          products.length > 0 && selectedProductIds.length === products.length
+                        }
+                        onChange={(e) =>
+                          setSelectedProductIds(
+                            e.target.checked ? products.map((p) => p.id) : [],
+                          )
+                        }
+                        className="accent-[#7A241D]"
+                      />
+                    </th>
                     <th className="py-3 px-4">Product</th>
-                    <th className="py-3 px-4">SKU</th>
+                    <th className="py-3 px-4">SKU &amp; Type</th>
                     <th className="py-3 px-4">Stock</th>
                     <th className="py-3 px-4">Price (INR)</th>
                     <th className="py-3 px-4">Category</th>
@@ -2063,83 +2438,122 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3ECE1] text-sm">
-                  {products.map((product) => (
-                    <tr key={product.id} className="hover:bg-[#FAF7F2]/60">
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
-                            <ResilientImage
-                              src={product.imageUrl}
-                              alt={product.name}
-                              className="w-full h-full object-cover"
-                            />
+                  {products.map((product) => {
+                    const isLow =
+                      product.stock > (product.outOfStockThreshold ?? 0) &&
+                      product.stock <= (product.lowStockThreshold ?? 5);
+                    return (
+                      <tr key={product.id} className="hover:bg-[#FAF7F2]/60">
+                        <td className="py-3.5 px-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedProductIds.includes(product.id)}
+                            onChange={(e) =>
+                              setSelectedProductIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, product.id]
+                                  : prev.filter((id) => id !== product.id),
+                              )
+                            }
+                            className="accent-[#7A241D]"
+                          />
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-11 h-11 rounded bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
+                              <ResilientImage
+                                src={product.imageUrl}
+                                alt={product.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => startEditProduct(product)}
+                                className="font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left cursor-pointer"
+                              >
+                                {product.name}
+                              </button>
+                              <div className="flex items-center gap-2 text-xs text-[#6B5E52]">
+                                <button
+                                  type="button"
+                                  onClick={() => onViewProduct(product.slug)}
+                                  className="hover:underline cursor-pointer"
+                                >
+                                  View on storefront
+                                </button>
+                                {product.featured && (
+                                  <span className="text-[10px] font-semibold text-[#9A6F26]">
+                                    · Featured
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div>
+                        </td>
+                        <td className="py-3.5 px-4 font-mono-tabular text-xs text-[#6B5E52]">
+                          {product.sku}
+                          <span className="block text-[10px] uppercase text-[#8C7E70]">
+                            {product.productType || 'simple'}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 tabular-nums text-xs">
+                          <span
+                            className={
+                              product.stock <= (product.outOfStockThreshold ?? 0)
+                                ? 'text-[#7A241D] font-semibold'
+                                : isLow
+                                  ? 'text-[#9A6F26] font-semibold'
+                                  : 'text-[#2E6F40] font-medium'
+                            }
+                          >
+                            {product.stock <= (product.outOfStockThreshold ?? 0)
+                              ? product.backorderMode === 'allow'
+                                ? 'Backorder'
+                                : 'Out of stock'
+                              : isLow
+                                ? `Low stock (${product.stock})`
+                                : `In stock (${product.stock})`}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 tabular-nums">
+                          <span className="font-semibold text-[#1F1A16]">
+                            {formatINR(product.salePrice)}
+                          </span>
+                          {product.regularPrice > product.salePrice && (
+                            <span className="block text-xs text-[#8C7E70] line-through">
+                              {formatINR(product.regularPrice)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-[#4A3F35]">{product.category}</td>
+                        <td className="py-3.5 px-4 text-xs capitalize text-[#4A3F35]">
+                          {product.status}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => startEditProduct(product)}
-                              className="font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left cursor-pointer"
+                              aria-label={`Edit ${product.name}`}
+                              className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] border border-[#E4D9C8] rounded cursor-pointer"
                             >
-                              {product.name}
+                              <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => onViewProduct(product.slug)}
-                              className="block text-xs text-[#6B5E52] hover:underline cursor-pointer"
+                              onClick={() => handleDeleteProduct(product)}
+                              aria-label={`Delete ${product.name}`}
+                              className="p-1.5 text-[#6B5E52] hover:text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
                             >
-                              View on storefront
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono-tabular text-xs text-[#6B5E52]">
-                        {product.sku}
-                      </td>
-                      <td className="py-3.5 px-4 tabular-nums text-xs">
-                        <span
-                          className={
-                            product.stock > 0 ? 'text-[#2E6F40] font-medium' : 'text-[#7A241D]'
-                          }
-                        >
-                          {product.stock > 0 ? `In stock (${product.stock})` : 'Out of stock'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 tabular-nums">
-                        <span className="font-semibold text-[#1F1A16]">
-                          {formatINR(product.salePrice)}
-                        </span>
-                        {product.regularPrice > product.salePrice && (
-                          <span className="block text-xs text-[#8C7E70] line-through">
-                            {formatINR(product.regularPrice)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-[#4A3F35]">{product.category}</td>
-                      <td className="py-3.5 px-4 text-xs capitalize text-[#4A3F35]">
-                        {product.status}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => startEditProduct(product)}
-                            aria-label={`Edit ${product.name}`}
-                            className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] border border-[#E4D9C8] rounded cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteProduct(product)}
-                            aria-label={`Delete ${product.name}`}
-                            className="p-1.5 text-[#6B5E52] hover:text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2155,8 +2569,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   {form.id ? 'Edit Product' : 'Add New Product'}
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Configure product title, upload picture, set regular &amp; sale pricing in INR,
-                  and publish.
+                  Configure product type, variation galleries, granular stock/backorders, 6-mode tax, upsells, and SEO.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -2181,10 +2594,10 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               <div className="lg:col-span-8 space-y-6">
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
-                    Product Title &amp; Sacred Copy
+                    Product Title, Type &amp; Sacred Copy
                   </h2>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                         Product Name *
@@ -2216,7 +2629,129 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                         className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Product Type
+                      </label>
+                      <select
+                        value={form.productType}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, productType: e.target.value as ProductType}))
+                        }
+                        className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      >
+                        <option value="simple">Simple Product</option>
+                        <option value="variable">Variable (with Variations)</option>
+                        <option value="grouped">Grouped Product Bundle</option>
+                        <option value="external">External / Affiliate</option>
+                        <option value="virtual">Virtual Service (Puja / Consult)</option>
+                        <option value="downloadable">Downloadable Digital File</option>
+                      </select>
+                    </div>
                   </div>
+
+                  {form.productType === 'external' && (
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label className="block font-semibold mb-1">External / Affiliate URL *</label>
+                        <input
+                          type="url"
+                          value={form.externalUrl}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, externalUrl: e.target.value}))
+                          }
+                          placeholder="https://..."
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">External Button Text</label>
+                        <input
+                          type="text"
+                          value={form.externalButtonText}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, externalButtonText: e.target.value}))
+                          }
+                          placeholder="Buy on Partner Store"
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {form.productType === 'downloadable' && (
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold mb-1">Digital File URL (PDF/ZIP/Audio)</label>
+                        <input
+                          type="text"
+                          value={form.digitalFileUrl}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, digitalFileUrl: e.target.value}))
+                          }
+                          placeholder="https://... or /uploads/guide.pdf"
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Download Limit</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={form.downloadLimit}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, downloadLimit: e.target.value}))
+                          }
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Link Expiry (Days)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={form.downloadExpiryDays}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, downloadExpiryDays: e.target.value}))
+                          }
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {form.productType === 'grouped' && (
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] text-xs space-y-2">
+                      <p className="font-semibold text-[#4A3F35]">
+                        Select Child Products Included in Grouped Bundle:
+                      </p>
+                      <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
+                        {products
+                          .filter((p) => p.id !== form.id)
+                          .map((p) => (
+                            <label
+                              key={p.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={form.groupedProductIds.includes(p.id)}
+                                onChange={(e) =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    groupedProductIds: e.target.checked
+                                      ? [...prev.groupedProductIds, p.id]
+                                      : prev.groupedProductIds.filter((id) => id !== p.id),
+                                  }))
+                                }
+                                className="accent-[#7A241D]"
+                              />
+                              <span>{p.name}</span>
+                            </label>
+                          ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
@@ -2259,10 +2794,10 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
 
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
-                    Product Data — Pricing &amp; Inventory (Base INR)
+                    Pricing, Granular Inventory, Shipping &amp; 6-Mode Tax
                   </h2>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                         Regular Price (₹) *
@@ -2309,6 +2844,124 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                         className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Weight ({settings?.currency.weightUnit || 'kg'})
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0.01}
+                        value={form.weightKg}
+                        onChange={(e) => setForm((prev) => ({...prev, weightKg: e.target.value}))}
+                        className="w-full px-3 py-2 text-sm tabular-nums border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Low-Stock Alert Threshold
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={form.lowStockThreshold}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, lowStockThreshold: e.target.value}))
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Out-of-Stock Threshold
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={form.outOfStockThreshold}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, outOfStockThreshold: e.target.value}))
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Backorder Policy
+                      </label>
+                      <select
+                        value={form.backorderMode}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            backorderMode: e.target.value as BackorderMode,
+                          }))
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="deny">Block Backorders (Strict Stock)</option>
+                        <option value="notify">Allow &amp; Notify Customer</option>
+                        <option value="allow">Allow Backorders Freely</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Shipping Class
+                      </label>
+                      <select
+                        value={form.shippingClass}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, shippingClass: e.target.value}))
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="">Standard Shipping</option>
+                        {(settings?.shippingClasses || []).map((sc) => (
+                          <option key={sc.id} value={sc.slug}>
+                            {sc.name} (+{formatINR(sc.surcharge)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">Tax Class</label>
+                      <select
+                        value={form.taxClass}
+                        onChange={(e) => setForm((prev) => ({...prev, taxClass: e.target.value}))}
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        {(settings?.tax.classes || []).map((tc) => (
+                          <option key={tc.id} value={tc.slug}>
+                            {tc.name} ({tc.ratePercent}%)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Product Tax Mode (6 Options)
+                      </label>
+                      <select
+                        value={form.taxMode}
+                        onChange={(e) =>
+                          setForm((prev) => ({...prev, taxMode: e.target.value as TaxMode}))
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="exclusive">Exclusive of Tax</option>
+                        <option value="inclusive">Inclusive of Tax</option>
+                        <option value="exclusive_after_coupon">Exclusive After Coupon</option>
+                        <option value="exclusive_after_shipping">Exclusive + Shipping</option>
+                        <option value="inclusive_after_coupon">Inclusive After Coupon</option>
+                        <option value="inclusive_after_shipping">Inclusive + Shipping</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -2334,7 +2987,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        Weight / Dimensions
+                        Dimensions ({settings?.currency.dimensionUnit || 'cm'})
                       </label>
                       <input
                         type="text"
@@ -2347,10 +3000,11 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     </div>
                   </div>
 
+                  {/* Variation Galleries & Variant Stock */}
                   <div className="pt-2 border-t border-[#F3ECE1]">
                     <div className="flex items-center justify-between mb-2.5">
                       <span className="text-xs font-semibold text-[#4A3F35]">
-                        Product Options / Energization Variants
+                        Product Variations &amp; Variation Galleries (Auto-Swaps on Color/Option Select)
                       </span>
                       <button
                         type="button"
@@ -2363,56 +3017,324 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                 id: `var-${Date.now().toString().slice(-4)}`,
                                 label: 'New Option',
                                 priceDelta: 0,
+                                stock: 10,
+                                galleryUrls: [],
                               },
                             ],
                           }))
                         }
                         className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
                       >
-                        + Add Option
+                        + Add Variation
                       </button>
                     </div>
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       {form.variants.map((v, idx) => (
-                        <div key={v.id} className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={v.label}
-                            onChange={(e) => {
-                              const next = [...form.variants];
-                              next[idx] = {...v, label: e.target.value};
-                              setForm((prev) => ({...prev, variants: next}));
-                            }}
-                            className="flex-1 px-3 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                          />
-                          <input
-                            type="number"
-                            value={v.priceDelta}
-                            onChange={(e) => {
-                              const next = [...form.variants];
-                              next[idx] = {...v, priceDelta: Number(e.target.value || 0)};
-                              setForm((prev) => ({...prev, variants: next}));
-                            }}
-                            className="w-24 px-3 py-1.5 text-xs tabular-nums border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                          />
-                          {form.variants.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setForm((prev) => ({
-                                  ...prev,
-                                  variants: prev.variants.filter((_, i) => i !== idx),
-                                }))
-                              }
-                              className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
-                              aria-label="Remove option"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                        <div
+                          key={v.id}
+                          className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2 text-xs"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              value={v.label}
+                              placeholder="Variant label (e.g. Golden Beads)"
+                              onChange={(e) => {
+                                const next = [...form.variants];
+                                next[idx] = {...v, label: e.target.value};
+                                setForm((prev) => ({...prev, variants: next}));
+                              }}
+                              className="sm:col-span-4 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-semibold"
+                            />
+                            <input
+                              type="number"
+                              value={v.priceDelta}
+                              placeholder="Price +/- ₹"
+                              onChange={(e) => {
+                                const next = [...form.variants];
+                                next[idx] = {...v, priceDelta: Number(e.target.value || 0)};
+                                setForm((prev) => ({...prev, variants: next}));
+                              }}
+                              className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              value={v.stock ?? ''}
+                              placeholder="Var Stock"
+                              onChange={(e) => {
+                                const next = [...form.variants];
+                                next[idx] = {
+                                  ...v,
+                                  stock: e.target.value === '' ? undefined : Number(e.target.value),
+                                };
+                                setForm((prev) => ({...prev, variants: next}));
+                              }}
+                              className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={v.sku || ''}
+                              placeholder="Var SKU"
+                              onChange={(e) => {
+                                const next = [...form.variants];
+                                next[idx] = {...v, sku: e.target.value};
+                                setForm((prev) => ({...prev, variants: next}));
+                              }}
+                              className="sm:col-span-3 px-2.5 py-1.5 font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                            />
+                            {form.variants.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    variants: prev.variants.filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="sm:col-span-1 p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                                aria-label="Remove option"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={v.imageUrl || ''}
+                              placeholder="Variant primary image URL"
+                              onChange={(e) => {
+                                const next = [...form.variants];
+                                next[idx] = {...v, imageUrl: e.target.value};
+                                setForm((prev) => ({...prev, variants: next}));
+                              }}
+                              className="flex-1 min-w-[200px] px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                            />
+                            <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                              Upload Main Variant Img
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) =>
+                                  void handleCmsImageUpload(`var-img-${v.id}`, e, (url) => {
+                                    setForm((prev) => {
+                                      const next = [...prev.variants];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        imageUrl: url,
+                                        galleryUrls: [
+                                          url,
+                                          ...(next[idx].galleryUrls || []).filter((u) => u !== url),
+                                        ],
+                                      };
+                                      return {...prev, variants: next};
+                                    });
+                                  })
+                                }
+                                className="sr-only"
+                              />
+                            </label>
+                            <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                              + Add to Variant Gallery ({v.galleryUrls?.length || 0})
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={(e) =>
+                                  void handleCmsImageUpload(`var-gal-${v.id}`, e, (url) => {
+                                    setForm((prev) => {
+                                      const next = [...prev.variants];
+                                      const currGal = next[idx].galleryUrls || [];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        imageUrl: next[idx].imageUrl || url,
+                                        galleryUrls: [...currGal, url],
+                                      };
+                                      return {...prev, variants: next};
+                                    });
+                                  })
+                                }
+                                className="sr-only"
+                              />
+                            </label>
+                          </div>
+
+                          {(v.galleryUrls || []).length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {(v.galleryUrls || []).map((gUrl, gIdx) => (
+                                <div key={`${gUrl}-${gIdx}`} className="relative w-11 h-11 rounded border border-[#E4D9C8] overflow-hidden bg-white">
+                                  <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...form.variants];
+                                      next[idx] = {
+                                        ...v,
+                                        galleryUrls: (v.galleryUrls || []).filter((_, i) => i !== gIdx),
+                                      };
+                                      setForm((prev) => ({...prev, variants: next}));
+                                    }}
+                                    className="absolute top-0 right-0 bg-black/70 text-white text-[9px] px-1 cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
                           )}
                         </div>
                       ))}
                     </div>
+                  </div>
+                </div>
+
+                {/* Product Organization: Tags, Custom Attributes, Upsells, Cross-Sells & SEO */}
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
+                    Tags, Custom Attributes, Upsells, Cross-Sells &amp; SEO
+                  </h2>
+                  <div>
+                    <label className="block font-semibold mb-1">Tags (comma-separated)</label>
+                    <input
+                      value={form.tagsText}
+                      onChange={(e) => setForm((prev) => ({...prev, tagsText: e.target.value}))}
+                      placeholder="nepal, shiva, meditation, lab-certified"
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">Custom Attributes</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            attributes: [...prev.attributes, {name: '', options: []}],
+                          }))
+                        }
+                        className="text-[#7A241D] font-semibold cursor-pointer"
+                      >
+                        + Add Attribute
+                      </button>
+                    </div>
+                    {form.attributes.map((attr, aIdx) => (
+                      <div key={aIdx} className="flex gap-2 items-center">
+                        <input
+                          value={attr.name}
+                          placeholder="Name (e.g. Finish)"
+                          onChange={(e) => {
+                            const next = [...form.attributes];
+                            next[aIdx] = {...attr, name: e.target.value};
+                            setForm((prev) => ({...prev, attributes: next}));
+                          }}
+                          className="w-1/3 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                        <input
+                          value={attr.options.join(', ')}
+                          placeholder="Options CSV (Matte, Polished)"
+                          onChange={(e) => {
+                            const next = [...form.attributes];
+                            next[aIdx] = {
+                              ...attr,
+                              options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                            };
+                            setForm((prev) => ({...prev, attributes: next}));
+                          }}
+                          className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              attributes: prev.attributes.filter((_, i) => i !== aIdx),
+                            }))
+                          }
+                          className="text-[#7A241D] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <p className="font-semibold mb-1.5">Upsells (Shown on Product Page):</p>
+                      <div className="max-h-28 overflow-y-auto p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] space-y-1">
+                        {products
+                          .filter((p) => p.id !== form.id)
+                          .map((p) => (
+                            <label key={p.id} className="flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={form.upsellProductIds.includes(p.id)}
+                                onChange={(e) =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    upsellProductIds: e.target.checked
+                                      ? [...prev.upsellProductIds, p.id]
+                                      : prev.upsellProductIds.filter((id) => id !== p.id),
+                                  }))
+                                }
+                                className="accent-[#7A241D]"
+                              />
+                              <span className="truncate">{p.name}</span>
+                            </label>
+                          ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="font-semibold mb-1.5">Cross-Sells (Shown in Cart/Checkout):</p>
+                      <div className="max-h-28 overflow-y-auto p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] space-y-1">
+                        {products
+                          .filter((p) => p.id !== form.id)
+                          .map((p) => (
+                            <label key={p.id} className="flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={form.crossSellProductIds.includes(p.id)}
+                                onChange={(e) =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    crossSellProductIds: e.target.checked
+                                      ? [...prev.crossSellProductIds, p.id]
+                                      : prev.crossSellProductIds.filter((id) => id !== p.id),
+                                  }))
+                                }
+                                className="accent-[#7A241D]"
+                              />
+                              <span className="truncate">{p.name}</span>
+                            </label>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#F3ECE1]">
+                    <input
+                      value={form.seoFocusKeyword}
+                      onChange={(e) => setForm((prev) => ({...prev, seoFocusKeyword: e.target.value}))}
+                      placeholder="SEO Focus Keyword"
+                      className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                    <input
+                      value={form.seoMetaTitle}
+                      onChange={(e) => setForm((prev) => ({...prev, seoMetaTitle: e.target.value}))}
+                      placeholder="SEO Meta Title"
+                      className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                    <input
+                      value={form.seoMetaDescription}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, seoMetaDescription: e.target.value}))
+                      }
+                      placeholder="SEO Meta Description"
+                      className="sm:col-span-2 px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
                   </div>
                 </div>
               </div>
@@ -2421,7 +3343,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-4">
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5 flex items-center gap-2">
                     <ImagePlus className="w-4 h-4 text-[#9A6F26]" />
-                    <span>Product Picture</span>
+                    <span>Product Picture &amp; Gallery</span>
                   </h2>
 
                   <div className="aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
@@ -2434,7 +3356,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
 
                   <label className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md cursor-pointer transition-colors">
                     <UploadCloud className="w-4 h-4 text-[#7A241D]" />
-                    <span>{uploadingImage ? 'Uploading...' : 'Upload Product Photo (PNG/JPG)'}</span>
+                    <span>{uploadingImage ? 'Uploading...' : 'Upload Main Product Photo (PNG/JPG)'}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -2453,6 +3375,51 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                       onChange={(e) => setForm((prev) => ({...prev, imageUrl: e.target.value}))}
                       className="w-full px-3 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                     />
+                  </div>
+
+                  <div className="pt-2 border-t border-[#F3ECE1] space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#4A3F35]">
+                        Extra Gallery Images ({form.galleryUrls.length})
+                      </span>
+                      <label className="text-[#7A241D] font-semibold cursor-pointer">
+                        + Upload Photo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) =>
+                            void handleCmsImageUpload('prod-gal', e, (url) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                galleryUrls: [...prev.galleryUrls, url],
+                              })),
+                            )
+                          }
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                    {form.galleryUrls.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {form.galleryUrls.map((url, idx) => (
+                          <div key={`${url}-${idx}`} className="relative w-12 h-12 rounded border border-[#E4D9C8] overflow-hidden">
+                            <ResilientImage src={url} alt="Gallery" className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  galleryUrls: prev.galleryUrls.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="absolute top-0 right-0 bg-black/70 text-white text-[9px] px-1 cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -4556,6 +5523,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                   >
                     <option value="category">Category Page</option>
+                    <option value="page">CMS Page / Post</option>
                     <option value="external">External Website Link (https://)</option>
                     <option value="home">Home Page</option>
                     <option value="track">Track Order</option>
@@ -4583,6 +5551,29 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                           {cat.name}
                         </option>
                       ))}
+                    </select>
+                  </div>
+                )}
+
+                {newMenuType === 'page' && (
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Target CMS Page / Post
+                    </label>
+                    <select
+                      value={newMenuPageSlug || cmsPages[0]?.slug || ''}
+                      onChange={(e) => setNewMenuPageSlug(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      {cmsPages.length === 0 ? (
+                        <option value="">No CMS pages yet (create in Pages &amp; Blog)</option>
+                      ) : (
+                        cmsPages.map((pg) => (
+                          <option key={pg.id} value={pg.slug}>
+                            [{pg.type.toUpperCase()}] {pg.title}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
                 )}
@@ -4724,6 +5715,10 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                 linkType: nextType,
                                 categorySlug:
                                   nextType === 'category' ? item.categorySlug || 'all' : undefined,
+                                pageSlug:
+                                  nextType === 'page'
+                                    ? item.pageSlug || cmsPages[0]?.slug || ''
+                                    : undefined,
                                 externalUrl:
                                   nextType === 'external'
                                     ? item.externalUrl || 'https://'
@@ -4735,6 +5730,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                           >
                             <option value="home">Home</option>
                             <option value="category">Category Page</option>
+                            <option value="page">CMS Page / Post</option>
                             <option value="external">External URL</option>
                             <option value="track">Track Order</option>
                             <option value="about">About Us</option>
@@ -4764,6 +5760,28 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                 {settings.homepage.categories.map((cat) => (
                                   <option key={cat.id} value={cat.slug}>
                                     {cat.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : item.linkType === 'page' ? (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                CMS Page / Post Slug
+                              </label>
+                              <select
+                                value={item.pageSlug || ''}
+                                onChange={(e) => {
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, pageSlug: e.target.value};
+                                  setSettings({...settings, menu: next});
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                              >
+                                <option value="">Select CMS Page</option>
+                                {cmsPages.map((pg) => (
+                                  <option key={pg.id} value={pg.slug}>
+                                    {pg.title}
                                   </option>
                                 ))}
                               </select>
@@ -4957,6 +5975,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                 className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                               >
                                 <option value="category">Category Page</option>
+                                <option value="page">CMS Page / Post</option>
                                 <option value="external">External URL</option>
                                 <option value="about">About Us</option>
                                 <option value="contact">Contact Us</option>
@@ -4982,6 +6001,25 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                   {settings.homepage.categories.map((cat) => (
                                     <option key={cat.id} value={cat.slug}>
                                       {cat.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : sub.linkType === 'page' ? (
+                                <select
+                                  value={sub.pageSlug || ''}
+                                  onChange={(e) => {
+                                    const nextSubs = [...subList];
+                                    nextSubs[subIdx] = {...sub, pageSlug: e.target.value};
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                >
+                                  <option value="">Select CMS Page</option>
+                                  {cmsPages.map((pg) => (
+                                    <option key={pg.id} value={pg.slug}>
+                                      {pg.title}
                                     </option>
                                   ))}
                                 </select>
@@ -5031,140 +6069,33 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 4: Orders & Shiprocket Dispatch */}
+        {/* TAB 4: Orders, Manual Booking, CSV Import/Export, Invoices & Refunds */}
         {activeTab === 'orders' && (
-          <div className="space-y-6">
-            <div>
-              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                Orders &amp; Shiprocket Courier Dispatch
-              </h1>
-              <p className="text-sm text-[#6B5E52]">
-                View gateway payments, schedule Shiprocket pickups, generate AWB tracking codes, and
-                trigger shipping emails.
-              </p>
-            </div>
-
-            {orders.length === 0 ? (
-              <div className="bg-white border border-[#E4D9C8] rounded-xl p-12 text-center">
-                <p className="font-display text-2xl text-[#1F1A16] mb-1">No orders placed yet</p>
-                <p className="text-sm text-[#6B5E52]">
-                  Orders placed through the storefront checkout will appear here immediately.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {orders.map((order) => (
-                  <div
-                    key={order.id}
-                    className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-[#F3ECE1]">
-                      <div>
-                        <span className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
-                          {order.orderNumber}
-                        </span>
-                        <span className="mx-2 text-[#CDBEAA]">·</span>
-                        <span className="text-sm font-semibold text-[#1F1A16]">
-                          {order.customerName}
-                        </span>
-                        <span className="mx-2 text-[#CDBEAA]">·</span>
-                        <span className="text-xs text-[#6B5E52]">
-                          {order.paymentGatewayName || order.paymentMethod.toUpperCase()}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        {!order.shipment ? (
-                          <button
-                            type="button"
-                            disabled={dispatchingOrderId === order.id}
-                            onClick={() => handleDispatchShiprocket(order.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
-                          >
-                            <Truck className="w-3.5 h-3.5" />
-                            <span>
-                              {dispatchingOrderId === order.id
-                                ? 'Scheduling...'
-                                : 'Ship via Shiprocket'}
-                            </span>
-                          </button>
-                        ) : (
-                          <span className="text-xs font-mono-tabular font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2.5 py-1 rounded">
-                            {order.shipment.courierName} · AWB: {order.shipment.awbCode}
-                          </span>
-                        )}
-
-                        <select
-                          value={order.status}
-                          onChange={(e) =>
-                            handleOrderStatusChange(order.id, e.target.value as OrderStatus)
-                          }
-                          aria-label={`Order status for ${order.orderNumber}`}
-                          className="px-2.5 py-1 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2] capitalize"
-                        >
-                          <option value="processing">Processing</option>
-                          <option value="shipped">Shipped</option>
-                          <option value="delivered">Delivered</option>
-                          <option value="cancelled">Cancelled</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#4A3F35]">
-                      <div>
-                        <p className="text-[#8C7E70] mb-1">Delivery Address</p>
-                        <p>
-                          {order.address}, {order.city}
-                          {order.state ? `, ${order.state}` : ''} — {order.pinCode}
-                        </p>
-                        <p className="mt-1 text-[#6B5E52]">
-                          Phone: {order.phone} {order.email ? `· ${order.email}` : ''}
-                        </p>
-                        {order.gotraNote && (
-                          <p className="mt-1.5 text-[#7A241D]">
-                            <strong>Sankalp / Gotra:</strong> {order.gotraNote}
-                          </p>
-                        )}
-                      </div>
-
-                      <div>
-                        <p className="text-[#8C7E70] mb-1">Items ({order.items.length})</p>
-                        <ul className="space-y-1">
-                          {order.items.map((item, idx) => (
-                            <li key={`${item.sku}-${idx}`} className="flex justify-between">
-                              <span>
-                                {item.productName} × {item.quantity}
-                              </span>
-                              <span className="tabular-nums font-medium">
-                                {item.isFreeGift ? 'FREE' : formatINR(item.lineTotal)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-2 pt-2 border-t border-[#F3ECE1] flex justify-between font-bold text-sm text-[#1F1A16] tabular-nums">
-                          <span>Total ({order.displayCurrency || 'INR'} view)</span>
-                          <span>{formatINR(order.totalAmount)}</span>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <OrdersExtendedManager
+            token={token}
+            adminRole={adminRole}
+            orders={orders}
+            products={products}
+            settings={settings}
+            dispatchingOrderId={dispatchingOrderId}
+            onRefresh={() => fetchAdminData(token)}
+            onOrderStatusChange={handleOrderStatusChange}
+            onDispatchShiprocket={handleDispatchShiprocket}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
         )}
 
-        {/* TAB 5: Indian Payment Gateways, Multi-Currency & Shiprocket Config */}
+        {/* TAB 5: Website Branding, Currency, Localization, Payment Gateways & Shiprocket */}
         {activeTab === 'payments' && settings && (
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  Indian Payment Gateways, Currency &amp; Shiprocket
+                  Website Name, Currency, Gateways &amp; Store Behavior
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  INR is your main currency. Enable USD, EUR &amp; GBP conversion, toggle Indian
-                  gateways, and configure Shiprocket pickup details.
+                  Update your Website Name globally across every page/email/PDF, toggle currencies ON/OFF, pick language &amp; units, and configure gateways.
                 </p>
               </div>
               <button
@@ -5173,15 +6104,103 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 onClick={() => handleSaveSettings(settings)}
                 className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
               >
-                {savingSettings ? 'Saving...' : 'Save Settings'}
+                {savingSettings ? 'Saving...' : 'Save All Settings'}
               </button>
             </div>
 
-            {/* Currency Section */}
+            {/* Global Website Name & Catalog/Geo Toggles */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
+                Website Name &amp; Global Catalog Behavior
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Website Name (Linked Across All Pages, SEO, Emails &amp; Invoices) *
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.websiteName}
+                    onChange={(e) => setSettings({...settings, websiteName: e.target.value})}
+                    placeholder="e.g. Advitya Sanatani"
+                    className="w-full px-3 py-2 text-sm font-semibold border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Website Tagline
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.websiteTagline}
+                    onChange={(e) => setSettings({...settings, websiteTagline: e.target.value})}
+                    placeholder="Sacred Devotionals & Lab-Certified Himalayan Crystals"
+                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
+                <label className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.geolocationEnabled}
+                    onChange={(e) =>
+                      setSettings({...settings, geolocationEnabled: e.target.checked})
+                    }
+                    className="mt-0.5 accent-[#7A241D]"
+                  />
+                  <span>
+                    <strong className="block text-[#1F1A16]">Geolocation Auto-Detect</strong>
+                    <span className="text-[#6B5E52]">
+                      Auto-fill city, state, country &amp; currency via customer IP / browser location.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.hideOutOfStock}
+                    onChange={(e) =>
+                      setSettings({...settings, hideOutOfStock: e.target.checked})
+                    }
+                    className="mt-0.5 accent-[#7A241D]"
+                  />
+                  <span>
+                    <strong className="block text-[#1F1A16]">Auto-Hide Out-of-Stock Items</strong>
+                    <span className="text-[#6B5E52]">
+                      Automatically remove 0-stock items from storefront (unless backorders allowed).
+                    </span>
+                  </span>
+                </label>
+
+                <label className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.reviews.enabled}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        reviews: {...settings.reviews, enabled: e.target.checked},
+                      })
+                    }
+                    className="mt-0.5 accent-[#7A241D]"
+                  />
+                  <span>
+                    <strong className="block text-[#1F1A16]">Enable Product Ratings &amp; Reviews</strong>
+                    <span className="text-[#6B5E52]">
+                      Quick ON/OFF switch for star ratings &amp; verified buyer reviews across catalog.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Currency Section + ON/OFF Toggles + Localization Units */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
               <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
                 <Globe className="w-4 h-4 text-[#9A6F26]" />
-                <span>Multi-Currency Settings (Main Currency: INR)</span>
+                <span>Multi-Currency ON/OFF Control, Exchange Rates &amp; 65+ Languages</span>
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div>
@@ -5190,18 +6209,23 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   </label>
                   <select
                     value={settings.currency.defaultCurrency}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextDef = e.target.value as CurrencyCode;
+                      const currentEnabled = settings.currency.enabledCurrencies || ['INR'];
                       setSettings({
                         ...settings,
                         currency: {
                           ...settings.currency,
-                          defaultCurrency: e.target.value as CurrencyCode,
+                          defaultCurrency: nextDef,
+                          enabledCurrencies: currentEnabled.includes(nextDef)
+                            ? currentEnabled
+                            : [...currentEnabled, nextDef],
                         },
-                      })
-                    }
+                      });
+                    }}
                     className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                   >
-                    <option value="INR">INR (₹) — Main Currency</option>
+                    <option value="INR">INR (₹) — Indian Rupee</option>
                     <option value="USD">USD ($)</option>
                     <option value="EUR">EUR (€)</option>
                     <option value="GBP">GBP (£)</option>
@@ -5233,6 +6257,143 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     />
                   </div>
                 ))}
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-[#4A3F35] mb-2">
+                  Toggle Currencies ON / OFF for Storefront Switcher
+                </p>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {(['INR', 'USD', 'EUR', 'GBP'] as const).map((code) => {
+                    const enabledList = settings.currency.enabledCurrencies || ['INR'];
+                    const isChecked = enabledList.includes(code);
+                    return (
+                      <label
+                        key={code}
+                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-md border cursor-pointer ${
+                          isChecked
+                            ? 'bg-[#2E6F40]/10 border-[#2E6F40]/40 text-[#1F1A16] font-semibold'
+                            : 'bg-[#FAF7F2] border-[#E4D9C8] text-[#6B5E52]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            let nextList = e.target.checked
+                              ? Array.from(new Set([...enabledList, code]))
+                              : enabledList.filter((c) => c !== code);
+                            if (nextList.length === 0) nextList = [settings.currency.defaultCurrency];
+                            setSettings({
+                              ...settings,
+                              currency: {
+                                ...settings.currency,
+                                enabledCurrencies: nextList,
+                                defaultCurrency: nextList.includes(settings.currency.defaultCurrency)
+                                  ? settings.currency.defaultCurrency
+                                  : nextList[0],
+                              },
+                            });
+                          }}
+                          className="accent-[#7A241D]"
+                        />
+                        <span>
+                          {code} ({isChecked ? 'ON' : 'OFF'})
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-[#F3ECE1]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Price Decimal Places
+                  </label>
+                  <select
+                    value={settings.currency.decimalPlaces ?? 2}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        currency: {
+                          ...settings.currency,
+                          decimalPlaces: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    <option value={0}>0 decimals (₹1,151)</option>
+                    <option value={2}>2 decimals (₹1,151.00)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Weight Unit
+                  </label>
+                  <select
+                    value={settings.currency.weightUnit || 'kg'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        currency: {
+                          ...settings.currency,
+                          weightUnit: e.target.value as 'kg' | 'lbs',
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    <option value="kg">Kilograms (kg)</option>
+                    <option value="lbs">Pounds (lbs)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Dimension Unit
+                  </label>
+                  <select
+                    value={settings.currency.dimensionUnit || 'cm'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        currency: {
+                          ...settings.currency,
+                          dimensionUnit: e.target.value as 'cm' | 'in',
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    <option value="cm">Centimeters (cm)</option>
+                    <option value="in">Inches (in)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Storefront Language ({LOCALIZATION_LANGUAGES.length}+ Supported)
+                  </label>
+                  <select
+                    value={settings.currency.defaultLanguage || 'en'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        currency: {
+                          ...settings.currency,
+                          defaultLanguage: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    {LOCALIZATION_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.name} ({lang.nativeName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -5510,6 +6671,121 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     </div>
                   </div>
 
+                  <div className="pt-3 border-t border-[#F3ECE1] space-y-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Store Admin Alert Email ID (New Orders, Failed Payments &amp; Abandoned Checkouts)
+                      </label>
+                      <input
+                        type="email"
+                        value={settings.email.adminAlertEmail || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            email: {...settings.email, adminAlertEmail: e.target.value},
+                          })
+                        }
+                        placeholder="admin@advityasanatani.in"
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.sendOrderConfirmation}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {...settings.email, sendOrderConfirmation: e.target.checked},
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Customer Order Confirmation</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.sendDispatchAlert}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {...settings.email, sendDispatchAlert: e.target.checked},
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Customer Dispatch / Tracking Email</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.sendReviewRequestOnDelivery}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {
+                                ...settings.email,
+                                sendReviewRequestOnDelivery: e.target.checked,
+                              },
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Verified Review Email on Delivery</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.notifyAdminOnNewOrder}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {...settings.email, notifyAdminOnNewOrder: e.target.checked},
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Alert Admin: New Order</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.notifyAdminOnPaymentFailed}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {
+                                ...settings.email,
+                                notifyAdminOnPaymentFailed: e.target.checked,
+                              },
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Alert Admin: Failed Payment</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.email.notifyAdminOnAbandonedCheckout}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              email: {
+                                ...settings.email,
+                                notifyAdminOnAbandonedCheckout: e.target.checked,
+                              },
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Alert Admin: Abandoned Checkout</span>
+                      </label>
+                    </div>
+                  </div>
+
                   <p className="text-[11px] text-[#6B5E52]">
                     SMTP Password Status:{' '}
                     <strong className={envSecrets.smtp ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
@@ -5535,6 +6811,84 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                       Send Test
                     </button>
                   </form>
+                </div>
+
+                {/* Order Email Templates Editor */}
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+                  <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+                    <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                      Automated Order Email Templates
+                    </h2>
+                    <button
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={() => handleSaveSettings(settings)}
+                      className="px-3.5 py-1.5 font-semibold text-white bg-[#7A241D] rounded cursor-pointer"
+                    >
+                      Save Templates
+                    </button>
+                  </div>
+                  <p className="text-[#6B5E52]">
+                    Placeholders: <code>{'{{orderNumber}}'}</code>, <code>{'{{customerName}}'}</code>,{' '}
+                    <code>{'{{totalAmount}}'}</code>, <code>{'{{websiteName}}'}</code>
+                  </p>
+                  {settings.email.templates && (
+                    <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                      {(
+                        [
+                          ['newOrder', 'New Order Confirmation'],
+                          ['processing', 'Processing Update'],
+                          ['completed', 'Completed / Delivered + Review Request'],
+                          ['refund', 'Refund Confirmation'],
+                          ['manualEdit', 'Manual Order Edit Notification'],
+                        ] as const
+                      ).map(([prefix, title]) => {
+                        const subjKey = `${prefix}Subject` as keyof NonNullable<typeof settings.email.templates>;
+                        const bodyKey = `${prefix}Body` as keyof NonNullable<typeof settings.email.templates>;
+                        return (
+                          <div key={prefix} className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded space-y-2">
+                            <p className="font-semibold text-[#1F1A16]">{title}</p>
+                            <input
+                              type="text"
+                              value={settings.email.templates?.[subjKey] || ''}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    templates: {
+                                      ...settings.email.templates!,
+                                      [subjKey]: e.target.value,
+                                    },
+                                  },
+                                })
+                              }
+                              placeholder="Subject line"
+                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                            />
+                            <textarea
+                              rows={2}
+                              value={settings.email.templates?.[bodyKey] || ''}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    templates: {
+                                      ...settings.email.templates!,
+                                      [bodyKey]: e.target.value,
+                                    },
+                                  },
+                                })
+                              }
+                              placeholder="Email body"
+                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Email Dispatch Log */}
@@ -5965,6 +7319,166 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               </div>
             </div>
 
+            {/* Section 2B: Multi-Role Admin Users & Backend Roles */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Multi-Role Admin Team &amp; Portal Security (/login-admin)</span>
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Create additional Admins, Catalog Managers, Order Fulfillment staff, or Support agents and toggle them Active/Disabled.
+                  </p>
+                </div>
+                <span className="text-xs font-mono-tabular px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8]">
+                  Current Role: <strong>{adminRole.replace('_', ' ')}</strong>
+                </span>
+              </div>
+
+              {adminRole === 'super_admin' ? (
+                <form
+                  onSubmit={handleCreateAdminUser}
+                  className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs"
+                >
+                  <div className="md:col-span-3">
+                    <label className="block font-semibold mb-1">Team Member Name *</label>
+                    <input
+                      required
+                      value={newAdminName}
+                      onChange={(e) => setNewAdminName(e.target.value)}
+                      placeholder="e.g. Priya Verma"
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <label className="block font-semibold mb-1">Admin Login Email *</label>
+                    <input
+                      required
+                      type="email"
+                      value={newAdminEmail}
+                      onChange={(e) => setNewAdminEmail(e.target.value)}
+                      placeholder="catalog@advityasanatani.in"
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-semibold mb-1">Password *</label>
+                    <input
+                      required
+                      type="password"
+                      minLength={6}
+                      value={newAdminPassword}
+                      onChange={(e) => setNewAdminPassword(e.target.value)}
+                      placeholder="Min 6 chars"
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-semibold mb-1">Role</label>
+                    <select
+                      value={newAdminRole}
+                      onChange={(e) => setNewAdminRole(e.target.value as AdminRole)}
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                    >
+                      <option value="super_admin">Super Admin</option>
+                      <option value="catalog_manager">Catalog Manager</option>
+                      <option value="order_fulfillment">Order Fulfillment</option>
+                      <option value="support">Support</option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={creatingAdmin}
+                      className="w-full py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                    >
+                      {creatingAdmin ? 'Adding...' : '+ Add Admin User'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <p className="text-xs text-[#9A6F26] bg-[#9A6F26]/10 px-3 py-2 rounded">
+                  Only Super Admins can add or modify backend Admin team accounts.
+                </p>
+              )}
+
+              {adminTeam.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E4D9C8] text-[#6B5E52]">
+                        <th className="py-2 pr-4 font-semibold">Team Member</th>
+                        <th className="py-2 pr-4 font-semibold">Role</th>
+                        <th className="py-2 pr-4 font-semibold">Status</th>
+                        <th className="py-2 text-right font-semibold">Controls</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F3ECE1]">
+                      {adminTeam.map((member) => (
+                        <tr key={member.id}>
+                          <td className="py-2.5 pr-4">
+                            <p className="font-semibold text-[#1F1A16]">{member.name}</p>
+                            <p className="text-[#6B5E52]">{member.email}</p>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <select
+                              disabled={adminRole !== 'super_admin'}
+                              value={member.role}
+                              onChange={(e) =>
+                                void handleUpdateAdminTeam(member.id, {
+                                  role: e.target.value as AdminRole,
+                                })
+                              }
+                              className="px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2] capitalize"
+                            >
+                              <option value="super_admin">Super Admin</option>
+                              <option value="catalog_manager">Catalog Manager</option>
+                              <option value="order_fulfillment">Order Fulfillment</option>
+                              <option value="support">Support</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <span
+                              className={`font-semibold ${
+                                member.active ? 'text-[#2E6F40]' : 'text-[#7A241D]'
+                              }`}
+                            >
+                              {member.active ? 'Active' : 'Disabled'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right space-x-2">
+                            {adminRole === 'super_admin' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleUpdateAdminTeam(member.id, {
+                                      active: !member.active,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 border border-[#CDBEAA] rounded font-semibold cursor-pointer"
+                                >
+                                  {member.active ? 'Disable' : 'Activate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteAdminTeam(member.id)}
+                                  className="px-2.5 py-1 text-[#7A241D] border border-[#7A241D]/30 rounded font-semibold cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             {/* Section 3: Registered Users Access Control (Disable / Enable & Reset 2FA) */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
@@ -5978,7 +7492,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
 
               {!securityInfo || securityInfo.users.length === 0 ? (
                 <p className="text-xs text-[#6B5E52]">
-                  No registered customer users yet. Accounts created via Email, Google, or Microsoft
+                  No registered customer users yet. Accounts created via Email, Google, Microsoft, or Guest Auto-Account
                   will appear here so you can enable, disable, or reset Authenticator 2FA.
                 </p>
               ) : (
@@ -6001,7 +7515,9 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                             <p className="text-[#6B5E52]">{usr.email}</p>
                           </td>
                           <td className="py-3 pr-4 capitalize text-[#4A3F35]">
-                            {usr.authProvider || 'email'}
+                            {usr.authProvider === 'guest_auto'
+                              ? 'Guest Auto-Account'
+                              : usr.authProvider || 'email'}
                           </td>
                           <td className="py-3 pr-4">
                             {usr.totpEnabled ? (
@@ -6321,6 +7837,94 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 6C: Product Ratings & Verified Reviews */}
+        {activeTab === 'reviews' && settings && (
+          <ReviewsManagerTab
+            token={token}
+            reviews={reviews}
+            settings={settings}
+            onSaveSettings={handleSaveSettings}
+            onRefreshReviews={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6D: Coupons & Eligibility Rules */}
+        {activeTab === 'coupons' && (
+          <CouponsManagerTab
+            token={token}
+            coupons={coupons}
+            products={products}
+            onRefreshCoupons={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6E: Shipping Zones, Classes & Tax Automation */}
+        {activeTab === 'shipping_tax' && settings && (
+          <ShippingAndTaxTab
+            settings={settings}
+            setSettings={setSettings}
+            savingSettings={savingSettings}
+            onSaveSettings={handleSaveSettings}
+          />
+        )}
+
+        {/* TAB 6F: Customizable Order Tax Invoice PDF */}
+        {activeTab === 'invoice' && settings && (
+          <InvoiceSetupTab
+            token={token}
+            settings={settings}
+            setSettings={setSettings}
+            latestOrder={orders[0]}
+            savingSettings={savingSettings}
+            uploadImage={uploadServerImage}
+            onSaveSettings={handleSaveSettings}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6G: CMS Pages, Blog Posts & Mobile App Sync */}
+        {activeTab === 'cms' && (
+          <CmsPagesAndPostsTab
+            token={token}
+            pages={cmsPages}
+            uploadImage={uploadServerImage}
+            onRefreshPages={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6H: Analytics & Marketing Feeds */}
+        {activeTab === 'analytics' && settings && (
+          <AnalyticsAndFeedsTab
+            token={token}
+            analytics={analytics}
+            settings={settings}
+            setSettings={setSettings}
+            onSaveSettings={handleSaveSettings}
+            onRefreshAnalytics={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6I: HPOS SQLite, Webhooks, CLI & REST API */}
+        {activeTab === 'webhooks_cli' && (
+          <WebhooksAndCliTab
+            token={token}
+            webhooks={webhooks}
+            webhookLogs={webhookLogs}
+            hposStats={hposStats}
+            onRefreshWebhooks={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
         )}
 
         {/* TAB 7: PHP Website + Database Download & Deployment Guide */}

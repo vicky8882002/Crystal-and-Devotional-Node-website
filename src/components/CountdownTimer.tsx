@@ -91,7 +91,7 @@ export function CountdownTimer({
   if (variant === 'banner') {
     return (
       <div className="bg-gradient-to-r from-[#2B1D16] via-[#4D1E18] to-[#2B1D16] text-[#FAF7F2] border-b border-[#B58938]/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-center sm:justify-between gap-3">
+        <div className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-2.5 flex flex-wrap items-center justify-center sm:justify-between gap-3">
           <div className="inline-flex items-start gap-2 text-xs font-semibold tracking-wide text-[#F2D89B] leading-snug break-words">
             <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#E8C67A]" />
             <span>{label || 'Sacred Collection Offer Ends In'}</span>

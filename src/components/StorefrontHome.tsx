@@ -315,10 +315,14 @@ export function StorefrontHome({
             <button
               type="button"
               onClick={() => onQuickAdd(product)}
-              disabled={product.stock <= 0}
+              disabled={product.stock <= (product.outOfStockThreshold ?? 0) && product.backorderMode !== 'allow'}
               className="px-3.5 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {product.stock > 0 ? 'Add to Bag' : 'Out of Stock'}
+              {product.stock > (product.outOfStockThreshold ?? 0)
+                ? 'Add to Bag'
+                : product.backorderMode === 'allow'
+                  ? 'Backorder'
+                  : 'Out of Stock'}
             </button>
           </div>
         </div>
@@ -374,7 +378,7 @@ export function StorefrontHome({
   function renderFullBanner(banner?: BannerBlock) {
     if (!banner) return null;
     return (
-      <div className="relative rounded-xl overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[260px] sm:min-h-[300px] flex items-center">
+      <div className="relative rounded-none min-[1501px]:rounded-xl overflow-hidden border-y min-[1501px]:border border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[260px] sm:min-h-[300px] flex items-center">
         <BannerMedia
           mediaType={banner.mediaType}
           imageUrl={banner.imageUrl}
@@ -414,7 +418,7 @@ export function StorefrontHome({
     return (
       <section
         key={cat.id}
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8 border-t border-[#E4D9C8]"
+        className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-10 pb-8 border-t border-[#E4D9C8]"
       >
         {/* Centered Category Showcase Title with Left & Right Ornamental Vector Art */}
         <SacredShowcaseHeader
@@ -469,8 +473,8 @@ export function StorefrontHome({
     <div className="space-y-10 pb-16 relative z-20">
       {/* Editable Seasonal / Summer Collection Hero Banner (Image or Video) */}
       {summerBanner.enabled && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7">
-          <div className="relative overflow-hidden rounded-2xl border border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
+        <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4 min-[1501px]:pt-7">
+          <div className="relative overflow-hidden rounded-none min-[1501px]:rounded-2xl border-y min-[1501px]:border border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
             <div className="lg:col-span-6 p-7 sm:p-11 flex flex-col justify-center space-y-5">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -527,7 +531,7 @@ export function StorefrontHome({
       )}
 
       {/* Store Trust Promises Strip */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-5 border-y border-[#E4D9C8]">
           <div className="flex items-center gap-3">
             <ShieldCheck className="w-5 h-5 text-[#9A6F26] shrink-0" />
@@ -561,7 +565,7 @@ export function StorefrontHome({
       </section>
 
       {/* SECTION 1: ALL CATEGORIES SHOWCASE */}
-      <section id="catalog" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+      <section id="catalog" className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4">
         <SacredShowcaseHeader
           eyebrow="Sacred Collections"
           title="All Sacred Offerings"
@@ -642,8 +646,8 @@ export function StorefrontHome({
       {visibleHomeCategories.map((cat) => renderCategoryBlock(cat))}
 
       {/* Editable Story / Craftsmanship Banner Section (Image or Video) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <div className="bg-white border border-[#E4D9C8] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
+        <div className="bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="lg:col-span-6 min-h-[280px]">
             <BannerMedia
               mediaType={storyBanner.mediaType}
@@ -679,8 +683,8 @@ export function StorefrontHome({
 
       {/* Editable Google Business Reviews Sliding Carousel */}
       {googleReviews && googleReviews.enabled && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-          <div className="bg-white border border-[#E4D9C8] rounded-2xl p-6 sm:p-9 space-y-7">
+        <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
+          <div className="bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-2xl p-6 sm:p-9 space-y-7">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-[#F3ECE1]">
               <div className="flex items-start sm:items-center gap-4">
                 <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-center shrink-0">
@@ -790,7 +794,7 @@ export function StorefrontHome({
       )}
 
       {/* Editable Devotee Testimonials Sliding Carousel */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
         <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-1">

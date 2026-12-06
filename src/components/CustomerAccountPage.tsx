@@ -1,21 +1,28 @@
 import {
+  Download,
+  FileDown,
   KeyRound,
   LogOut,
   MailCheck,
+  MapPin,
   Package,
+  Plus,
   QrCode,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Trash2,
   User,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type FormEvent} from 'react';
 import {
   formatCurrency,
   type CurrencyCode,
+  type CustomerAddress,
   type CustomerProfile,
   type Order,
 } from '../lib/storeTypes.ts';
+import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 
 interface CustomerAccountPageProps {
   token: string;
@@ -77,6 +84,16 @@ export function CustomerAccountPage({
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([]);
+  const [addrLabel, setAddrLabel] = useState('Home');
+  const [addrName, setAddrName] = useState('');
+  const [addrPhone, setAddrPhone] = useState('');
+  const [addrStreet, setAddrStreet] = useState('');
+  const [addrCity, setAddrCity] = useState('');
+  const [addrState, setAddrState] = useState('');
+  const [addrCountry, setAddrCountry] = useState('India');
+  const [addrPin, setAddrPin] = useState('');
+  const [addrMsg, setAddrMsg] = useState('');
 
   // Dashboard 2FA setup state
   const [dashTotpSetup, setDashTotpSetup] = useState<TotpSetupPayload | null>(null);
@@ -99,17 +116,22 @@ export function CustomerAccountPage({
 
   const loadOrders = useCallback(async () => {
     if (!token) return;
-    const res = await fetch('/api/auth/me', {
-      headers: {Authorization: `Bearer ${token}`},
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {user?: CustomerProfile; orders?: Order[]};
+    const [meRes, addrRes] = await Promise.all([
+      fetch('/api/auth/me', {headers: {Authorization: `Bearer ${token}`}}),
+      fetch('/api/auth/addresses', {headers: {Authorization: `Bearer ${token}`}}),
+    ]);
+    if (meRes.ok) {
+      const data = (await meRes.json()) as {user?: CustomerProfile; orders?: Order[]};
       setOrders(data.orders || []);
       if (data.user) {
         onAuthSuccess(token, data.user);
       }
-    } else if (res.status === 403 || res.status === 401) {
+    } else if (meRes.status === 403 || meRes.status === 401) {
       onLogout();
+    }
+    if (addrRes.ok) {
+      const ad = (await addrRes.json()) as {addresses?: CustomerAddress[]};
+      setSavedAddresses(ad.addresses || []);
     }
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -458,6 +480,57 @@ export function CustomerAccountPage({
     }
   }
 
+  async function handleAddSavedAddress(e: FormEvent) {
+    e.preventDefault();
+    setAddrMsg('');
+    const pCheck = validateAntiSpamPhone(addrPhone, addrCountry);
+    if (!pCheck.valid) {
+      setAddrMsg(pCheck.error || 'Enter a valid phone number.');
+      return;
+    }
+    const res = await fetch('/api/auth/addresses', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        label: addrLabel,
+        fullName: addrName,
+        phone: pCheck.normalized,
+        address: addrStreet,
+        city: addrCity,
+        state: addrState,
+        country: addrCountry,
+        pinCode: addrPin,
+      }),
+    });
+    const data = (await res.json()) as {addresses?: CustomerAddress[]; error?: string};
+    if (res.ok && data.addresses) {
+      setSavedAddresses(data.addresses);
+      setAddrName('');
+      setAddrPhone('');
+      setAddrStreet('');
+      setAddrCity('');
+      setAddrState('');
+      setAddrPin('');
+      setAddrMsg('Address saved to your account.');
+    } else {
+      setAddrMsg(data.error || 'Could not save address.');
+    }
+  }
+
+  async function handleDeleteSavedAddress(id: string) {
+    const res = await fetch(`/api/auth/addresses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (res.ok) {
+      const d = (await res.json()) as {addresses?: CustomerAddress[]};
+      setSavedAddresses(d.addresses || []);
+    }
+  }
+
   if (token && user) {
     const providerLabel =
       user.authProvider === 'google'
@@ -467,7 +540,7 @@ export function CustomerAccountPage({
           : 'Email ID & Password';
 
     return (
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
@@ -596,11 +669,117 @@ export function CustomerAccountPage({
           )}
         </div>
 
+        {/* Saved Addresses Manager */}
+        <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-[#9A6F26]" />
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Saved Delivery Addresses ({savedAddresses.length})
+            </h2>
+          </div>
+
+          {savedAddresses.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {savedAddresses.map((addr) => (
+                <div
+                  key={addr.id}
+                  className="p-3.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] flex items-start justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-[#1F1A16]">
+                      {addr.label} · {addr.fullName}
+                    </p>
+                    <p className="text-[#4A3F35] mt-0.5">{addr.address}</p>
+                    <p className="text-[#6B5E52]">
+                      {addr.city}, {addr.state} {addr.pinCode} ({addr.country})
+                    </p>
+                    <p className="font-mono-tabular text-[#6B5E52] mt-0.5">{addr.phone}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteSavedAddress(addr.id)}
+                    aria-label="Delete saved address"
+                    className="text-[#8C7E70] hover:text-[#7A241D] p-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleAddSavedAddress} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[#F3ECE1]">
+            <input
+              required
+              type="text"
+              value={addrLabel}
+              onChange={(e) => setAddrLabel(e.target.value)}
+              placeholder="Label (Home / Office)"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              required
+              type="text"
+              value={addrName}
+              onChange={(e) => setAddrName(e.target.value)}
+              placeholder="Full Name"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              required
+              type="tel"
+              value={addrPhone}
+              onChange={(e) => setAddrPhone(e.target.value)}
+              placeholder="10-digit Mobile"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              required
+              type="text"
+              value={addrStreet}
+              onChange={(e) => setAddrStreet(e.target.value)}
+              placeholder="Street Address"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              required
+              type="text"
+              value={addrCity}
+              onChange={(e) => setAddrCity(e.target.value)}
+              placeholder="City"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              type="text"
+              value={addrState}
+              onChange={(e) => setAddrState(e.target.value)}
+              placeholder="State"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <input
+              required
+              type="text"
+              value={addrPin}
+              onChange={(e) => setAddrPin(e.target.value)}
+              placeholder="PIN / Postal"
+              className="px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Save Address</span>
+            </button>
+          </form>
+          {addrMsg && <p className="text-xs text-[#7A241D] font-medium">{addrMsg}</p>}
+        </div>
+
         <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
           <div className="px-6 py-4 border-b border-[#E4D9C8] bg-[#FAF7F2] flex items-center gap-2">
             <Package className="w-4 h-4 text-[#9A6F26]" />
             <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-              Your Orders ({orders.length})
+              Your Orders &amp; Invoices ({orders.length})
             </h2>
           </div>
 
@@ -611,24 +790,66 @@ export function CustomerAccountPage({
           ) : (
             <div className="divide-y divide-[#F3ECE1]">
               {orders.map((ord) => (
-                <div key={ord.id} className="p-6 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <p className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
-                      {ord.orderNumber}
-                    </p>
-                    <p className="text-xs text-[#6B5E52] mt-0.5">
-                      {ord.items.length} item(s) · {ord.paymentGatewayName} ·{' '}
-                      <span className="capitalize font-medium text-[#7A241D]">{ord.status}</span>
-                    </p>
-                    {ord.shipment && (
-                      <p className="text-xs text-[#2E6F40] mt-1 font-medium">
-                        {ord.shipment.courierName} · AWB: {ord.shipment.awbCode}
+                <div key={ord.id} className="p-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
+                        {ord.orderNumber}
                       </p>
-                    )}
+                      <p className="text-xs text-[#6B5E52] mt-0.5">
+                        {ord.items.length} item(s) · {ord.paymentGatewayName} ·{' '}
+                        <span className="capitalize font-medium text-[#7A241D]">{ord.status}</span>
+                      </p>
+                      {ord.shipment && (
+                        <p className="text-xs text-[#2E6F40] mt-1 font-medium">
+                          {ord.shipment.courierName} · AWB: {ord.shipment.awbCode}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={`/api/orders/${encodeURIComponent(ord.orderNumber)}/invoice.pdf?contact=${encodeURIComponent(ord.email || ord.phone)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] border border-[#CDBEAA] rounded"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>Invoice PDF</span>
+                      </a>
+                      <p className="font-bold text-base tabular-nums text-[#1F1A16]">
+                        {formatCurrency(ord.totalAmount, currency, rates)}
+                      </p>
+                    </div>
                   </div>
-                  <p className="font-bold text-base tabular-nums text-[#1F1A16]">
-                    {formatCurrency(ord.totalAmount, currency, rates)}
-                  </p>
+
+                  {ord.downloadGrants && ord.downloadGrants.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[#F3ECE1]">
+                      {ord.downloadGrants.map((grant) => (
+                        <a
+                          key={grant.id}
+                          href={`/api/downloads/${encodeURIComponent(grant.token)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded bg-[#FFF8EC] border border-[#DFC48C] text-[#7A241D]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {grant.productName} ({grant.downloadsUsed}/{grant.downloadLimit || '∞'})
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {ord.notes && ord.notes.filter((n) => n.visibility === 'customer').length > 0 && (
+                    <div className="p-2.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-xs text-[#4A3F35]">
+                      {ord.notes
+                        .filter((n) => n.visibility === 'customer')
+                        .map((n) => (
+                          <p key={n.id}>Note: {n.message}</p>
+                        ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

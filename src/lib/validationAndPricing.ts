@@ -1,0 +1,590 @@
+import type {
+  CartItem,
+  Coupon,
+  OrderLineItem,
+  Product,
+  ShippingClassRule,
+  ShippingZone,
+  TaxMode,
+  TaxSettingsConfig,
+} from './storeTypes.ts';
+
+export interface PhoneValidationResult {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+}
+
+/**
+ * Validates customer mobile numbers against spam, fake, sequential, or repetitive cheat inputs.
+ * Rejects <10 digits, repeated digits (9999999999), ascending/descending sequences (1234567890, 9876543210),
+ * repeating pairs/blocks (1212121212, 1234512345), low-entropy digits, and invalid Indian prefixes.
+ */
+export function validateAntiSpamPhone(rawInput: string, country = 'India'): PhoneValidationResult {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) {
+    return {valid: false, normalized: '', error: 'Mobile number is required.'};
+  }
+
+  let digits = trimmed.replace(/[\s\-().+]/g, '');
+  const isIndia = !country || country.trim().toLowerCase() === 'india' || country.trim().toUpperCase() === 'IN';
+
+  // Normalize leading country code for India (+91 / 91 / 0)
+  if (isIndia) {
+    if (digits.startsWith('91') && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith('0') && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+  }
+
+  if (!/^\d+$/.test(digits)) {
+    return {valid: false, normalized: digits, error: 'Phone number must contain only digits.'};
+  }
+
+  if (digits.length < 10) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Mobile number cannot be less than 10 digits.',
+    };
+  }
+
+  if (isIndia && digits.length !== 10) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Enter a valid 10-digit Indian mobile number.',
+    };
+  }
+
+  if (digits.length > 15) {
+    return {valid: false, normalized: digits, error: 'Mobile number is too long (max 15 digits).'};
+  }
+
+  // Check last 10 digits for anti-spam patterns
+  const core = digits.slice(-10);
+
+  // 1. All identical digits (e.g., 0000000000, 9999999999)
+  if (/^(\d)\1{9}$/.test(core)) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Fake/repeated digits like 9999999999 are not allowed.',
+    };
+  }
+
+  // 2. Low digit entropy (<= 2 unique digits or any single digit appears 7+ times)
+  const counts: Record<string, number> = {};
+  for (const ch of core) {
+    counts[ch] = (counts[ch] || 0) + 1;
+  }
+  const uniqueCount = Object.keys(counts).length;
+  const maxFreq = Math.max(...Object.values(counts));
+  if (uniqueCount <= 2 || maxFreq >= 7) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Please enter a genuine mobile number without repeated digits.',
+    };
+  }
+
+  // 3. Repeating 2-digit, 3-digit, or 5-digit blocks (e.g., 1212121212, 1231231231, 1234512345)
+  if (
+    /^(\d{2})\1{4}$/.test(core) ||
+    /^(\d{5})\1$/.test(core) ||
+    core.slice(0, 6) === core.slice(3, 9)
+  ) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Repeating pattern mobile numbers (like 1212121212 or 1234512345) are blocked.',
+    };
+  }
+
+  // 4. Sequential ascending/descending patterns (1234567890, 0123456789, 9876543210, 8765432109, or >=6 consecutive steps)
+  const asc = '01234567890123456789';
+  const desc = '98765432109876543210';
+  for (let i = 0; i <= core.length - 6; i++) {
+    const chunk = core.slice(i, i + 6);
+    if (asc.includes(chunk) || desc.includes(chunk)) {
+      return {
+        valid: false,
+        normalized: digits,
+        error: 'Sequential test numbers like 1234567890 or 9876543210 are not permitted.',
+      };
+    }
+  }
+
+  // 5. Known dummy prefixes / Indian mobile series (6, 7, 8, 9)
+  if (isIndia && !/^[6-9]\d{9}$/.test(core)) {
+    return {
+      valid: false,
+      normalized: digits,
+      error: 'Indian mobile numbers must start with 6, 7, 8, or 9.',
+    };
+  }
+
+  return {valid: true, normalized: isIndia ? core : digits};
+}
+
+export interface PricingCalculationInput {
+  items: CartItem[];
+  products: Product[];
+  coupon?: Coupon | null;
+  customerPriorOrderCount?: number;
+  shippingZones: ShippingZone[];
+  shippingClasses: ShippingClassRule[];
+  taxConfig: TaxSettingsConfig;
+  destinationCountry?: string;
+  destinationState?: string;
+  destinationPin?: string;
+  selectedCarrier?: string;
+  isManualPriceOverride?: boolean;
+}
+
+export interface PricingCalculationOutput {
+  lineItems: OrderLineItem[];
+  subtotal: number;
+  savings: number;
+  couponDiscount: number;
+  freeShippingByCoupon: boolean;
+  shippingFee: number;
+  shippingZoneName: string;
+  taxAmount: number;
+  taxBreakdownLabel: string;
+  totalAmount: number;
+  totalWeightKg: number;
+}
+
+export function matchShippingZone(
+  zones: ShippingZone[],
+  country = 'India',
+  state = '',
+  pinCode = '',
+): ShippingZone | null {
+  const active = zones.filter((z) => z.enabled !== false);
+  const cNorm = country.trim().toLowerCase();
+  const sNorm = state.trim().toLowerCase();
+  const pNorm = pinCode.trim();
+
+  // Highest specificity: PIN prefix match -> State match -> Country match -> Fallback All
+  for (const z of active) {
+    if (pNorm && z.pinPrefixes.some((p) => p && pNorm.startsWith(p.trim()))) {
+      return z;
+    }
+  }
+  for (const z of active) {
+    if (sNorm && z.states.some((s) => s && s.trim().toLowerCase() === sNorm)) {
+      return z;
+    }
+  }
+  for (const z of active) {
+    if (cNorm && z.countries.some((c) => c && (c.trim().toLowerCase() === cNorm || c.trim() === '*'))) {
+      return z;
+    }
+  }
+  return active[0] || null;
+}
+
+export function resolveTaxRatePercent(
+  taxClassSlug: string | undefined,
+  taxConfig: TaxSettingsConfig,
+  country = 'India',
+  state = '',
+): number {
+  if (!taxConfig.automationEnabled) return 0;
+  const slug = (taxClassSlug || 'standard').toLowerCase();
+  const cNorm = country.trim().toLowerCase();
+  const sNorm = state.trim().toLowerCase();
+
+  // Match state-specific rule first
+  const stateMatch = taxConfig.classes.find(
+    (r) =>
+      r.slug.toLowerCase() === slug &&
+      r.state &&
+      r.state.trim().toLowerCase() === sNorm &&
+      (!r.country || r.country.trim().toLowerCase() === cNorm),
+  );
+  if (stateMatch) return Math.max(0, stateMatch.ratePercent);
+
+  const countryMatch = taxConfig.classes.find(
+    (r) =>
+      r.slug.toLowerCase() === slug &&
+      !r.state &&
+      r.country &&
+      r.country.trim().toLowerCase() === cNorm,
+  );
+  if (countryMatch) return Math.max(0, countryMatch.ratePercent);
+
+  const fallback = taxConfig.classes.find((r) => r.slug.toLowerCase() === slug);
+  return fallback ? Math.max(0, fallback.ratePercent) : 0;
+}
+
+export function calculateCartTotals(input: PricingCalculationInput): PricingCalculationOutput {
+  const {
+    items,
+    products,
+    coupon,
+    shippingZones,
+    shippingClasses,
+    taxConfig,
+    destinationCountry = 'India',
+    destinationState = '',
+    destinationPin = '',
+    selectedCarrier = '',
+  } = input;
+
+  let subtotal = 0;
+  let savings = 0;
+  let totalWeightKg = 0;
+  let shippingClassSurcharge = 0;
+  let virtualOrDownloadableOnly = true;
+
+  const resolvedLines: Array<{
+    line: OrderLineItem;
+    product: Product;
+    taxRate: number;
+    taxMode: TaxMode;
+  }> = [];
+
+  for (const cartItem of items) {
+    const product = products.find((p) => p.id === cartItem.productId);
+    if (!product) continue;
+    const qty = Math.max(1, Math.floor(cartItem.quantity));
+    const variant =
+      product.variants.find((v) => v.id === cartItem.variantId) || product.variants[0];
+    const baseRegular = Math.max(1, product.regularPrice + (variant?.priceDelta || 0));
+    const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
+    const lineTotal = unitPrice * qty;
+
+    subtotal += lineTotal;
+    if (baseRegular > unitPrice) {
+      savings += (baseRegular - unitPrice) * qty;
+    }
+
+    const pType = product.productType || 'simple';
+    if (pType !== 'virtual' && pType !== 'downloadable') {
+      virtualOrDownloadableOnly = false;
+      const weight = (variant?.weightKg ?? product.weightKg ?? 0.35) * qty;
+      totalWeightKg += weight;
+      if (product.shippingClass) {
+        const cls = shippingClasses.find(
+          (c) => c.slug.toLowerCase() === product.shippingClass!.toLowerCase(),
+        );
+        if (cls) shippingClassSurcharge += cls.surcharge * qty;
+      }
+    }
+
+    const rate = resolveTaxRatePercent(
+      product.taxClass,
+      taxConfig,
+      taxConfig.calculateBasedOn === 'shop' ? taxConfig.shopCountry : destinationCountry,
+      taxConfig.calculateBasedOn === 'shop' ? taxConfig.shopState : destinationState,
+    );
+    const mode: TaxMode = product.taxMode || taxConfig.defaultTaxMode || 'inclusive';
+
+    resolvedLines.push({
+      product,
+      taxRate: rate,
+      taxMode: mode,
+      line: {
+        productId: product.id,
+        productName: product.name,
+        sku: variant?.sku || product.sku,
+        variantLabel: variant?.label || 'Standard',
+        unitPrice,
+        quantity: qty,
+        lineTotal,
+        taxRatePercent: rate,
+        taxMode: mode,
+        imageUrl: variant?.imageUrl || product.imageUrl,
+        digitalFileUrl: product.digitalFileUrl,
+      },
+    });
+  }
+
+  // Coupon discount calculation
+  let couponDiscount = 0;
+  let freeShippingByCoupon = false;
+  if (coupon && coupon.enabled && subtotal >= (coupon.minSpend || 0)) {
+    freeShippingByCoupon = Boolean(coupon.freeShipping);
+    if (coupon.discountType === 'percentage') {
+      couponDiscount = Math.round((subtotal * Math.min(100, Math.max(0, coupon.amount))) / 100);
+    } else if (coupon.discountType === 'fixed_cart') {
+      couponDiscount = Math.min(subtotal, Math.max(0, Math.round(coupon.amount)));
+    } else if (coupon.discountType === 'fixed_product') {
+      for (const entry of resolvedLines) {
+        if (
+          coupon.applicableProductIds.length === 0 ||
+          coupon.applicableProductIds.includes(entry.product.id)
+        ) {
+          couponDiscount += Math.min(entry.line.lineTotal, coupon.amount * entry.line.quantity);
+        }
+      }
+      couponDiscount = Math.min(subtotal, Math.round(couponDiscount));
+    }
+  }
+
+  // Shipping fee calculation
+  const zone = matchShippingZone(shippingZones, destinationCountry, destinationState, destinationPin);
+  let shippingFee = 0;
+  let shippingZoneName = zone?.name || 'Pan-India Shiprocket Standard';
+
+  if (selectedCarrier === 'local_pickup') {
+    shippingFee = 0;
+    shippingZoneName = 'Local Temple Sanctum Pickup (Free)';
+  } else if (virtualOrDownloadableOnly || freeShippingByCoupon) {
+    shippingFee = 0;
+  } else if (zone) {
+    const netAfterCoupon = Math.max(0, subtotal - couponDiscount);
+    if (zone.freeShippingThreshold > 0 && netAfterCoupon >= zone.freeShippingThreshold) {
+      shippingFee = 0;
+    } else {
+      shippingFee = Math.round(
+        (zone.flatRate || 0) +
+          (zone.perKgRate || 0) * Math.max(0, totalWeightKg) +
+          shippingClassSurcharge,
+      );
+    }
+  }
+
+  // Tax calculation across ALL 6 user-requested product tax modes
+  let exclusiveTaxAdded = 0;
+  let totalTaxRecorded = 0;
+  const modesPresent = new Set<string>();
+
+  for (const entry of resolvedLines) {
+    const {line, taxRate, taxMode} = entry;
+    if (taxRate <= 0 || subtotal <= 0) {
+      line.taxAmount = 0;
+      continue;
+    }
+
+    const lineShare = line.lineTotal / subtotal;
+    const allocatedDiscount = couponDiscount * lineShare;
+    const allocatedShipping = shippingFee * lineShare;
+
+    let taxableAmount = line.lineTotal;
+    if (taxMode === 'exclusive_after_coupon' || taxMode === 'inclusive_after_coupon') {
+      taxableAmount = Math.max(0, line.lineTotal - allocatedDiscount);
+    } else if (taxMode === 'exclusive_after_shipping' || taxMode === 'inclusive_after_shipping') {
+      taxableAmount = Math.max(0, line.lineTotal - allocatedDiscount + allocatedShipping);
+    }
+
+    const isInclusive = taxMode.startsWith('inclusive');
+    if (isInclusive) {
+      const extracted = Math.round((taxableAmount - taxableAmount / (1 + taxRate / 100)) * 100) / 100;
+      line.taxAmount = extracted;
+      totalTaxRecorded += extracted;
+      modesPresent.add(`Incl. ${taxRate}% (${taxMode.replace(/_/g, ' ')})`);
+    } else {
+      const added = Math.round(((taxableAmount * taxRate) / 100) * 100) / 100;
+      line.taxAmount = added;
+      totalTaxRecorded += added;
+      exclusiveTaxAdded += added;
+      modesPresent.add(`Excl. +${taxRate}% (${taxMode.replace(/_/g, ' ')})`);
+    }
+  }
+
+  const taxAmount = Math.round(totalTaxRecorded);
+  const totalAmount = Math.max(
+    0,
+    Math.round(subtotal - couponDiscount + shippingFee + exclusiveTaxAdded),
+  );
+
+  return {
+    lineItems: resolvedLines.map((e) => e.line),
+    subtotal: Math.round(subtotal),
+    savings: Math.round(savings),
+    couponDiscount: Math.round(couponDiscount),
+    freeShippingByCoupon,
+    shippingFee: Math.round(shippingFee),
+    shippingZoneName,
+    taxAmount,
+    taxBreakdownLabel:
+      modesPresent.size > 0
+        ? Array.from(modesPresent).join(' · ')
+        : taxConfig.automationEnabled
+          ? 'Zero Tax / Exempt'
+          : 'Tax Automation Off',
+    totalAmount,
+    totalWeightKg: Math.round(totalWeightKg * 100) / 100,
+  };
+}
+
+export interface LanguageOption {
+  code: string;
+  name: string;
+  nativeName: string;
+}
+
+// 65+ Global & Indian Localization Languages
+export const LOCALIZATION_LANGUAGES: LanguageOption[] = [
+  {code: 'en', name: 'English', nativeName: 'English'},
+  {code: 'hi', name: 'Hindi', nativeName: 'हिन्दी'},
+  {code: 'sa', name: 'Sanskrit', nativeName: 'संस्कृतम्'},
+  {code: 'ta', name: 'Tamil', nativeName: 'தமிழ்'},
+  {code: 'te', name: 'Telugu', nativeName: 'తెలుగు'},
+  {code: 'kn', name: 'Kannada', nativeName: 'ಕನ್ನಡ'},
+  {code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം'},
+  {code: 'mr', name: 'Marathi', nativeName: 'मराठी'},
+  {code: 'gu', name: 'Gujarati', nativeName: 'ગુજરાતી'},
+  {code: 'bn', name: 'Bengali', nativeName: 'বাংলা'},
+  {code: 'pa', name: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ'},
+  {code: 'or', name: 'Odia', nativeName: 'ଓଡ଼ିଆ'},
+  {code: 'as', name: 'Assamese', nativeName: 'অসমীয়া'},
+  {code: 'ne', name: 'Nepali', nativeName: 'नेपाली'},
+  {code: 'ur', name: 'Urdu', nativeName: 'اردو'},
+  {code: 'es', name: 'Spanish', nativeName: 'Español'},
+  {code: 'fr', name: 'French', nativeName: 'Français'},
+  {code: 'de', name: 'German', nativeName: 'Deutsch'},
+  {code: 'it', name: 'Italian', nativeName: 'Italiano'},
+  {code: 'pt', name: 'Portuguese', nativeName: 'Português'},
+  {code: 'nl', name: 'Dutch', nativeName: 'Nederlands'},
+  {code: 'ru', name: 'Russian', nativeName: 'Русский'},
+  {code: 'ja', name: 'Japanese', nativeName: '日本語'},
+  {code: 'ko', name: 'Korean', nativeName: '한국어'},
+  {code: 'zh', name: 'Chinese (Simplified)', nativeName: '简体中文'},
+  {code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文'},
+  {code: 'ar', name: 'Arabic', nativeName: 'العربية'},
+  {code: 'tr', name: 'Turkish', nativeName: 'Türkçe'},
+  {code: 'th', name: 'Thai', nativeName: 'ไทย'},
+  {code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt'},
+  {code: 'id', name: 'Indonesian', nativeName: 'Bahasa Indonesia'},
+  {code: 'ms', name: 'Malay', nativeName: 'Bahasa Melayu'},
+  {code: 'pl', name: 'Polish', nativeName: 'Polski'},
+  {code: 'uk', name: 'Ukrainian', nativeName: 'Українська'},
+  {code: 'sv', name: 'Swedish', nativeName: 'Svenska'},
+  {code: 'no', name: 'Norwegian', nativeName: 'Norsk'},
+  {code: 'da', name: 'Danish', nativeName: 'Dansk'},
+  {code: 'fi', name: 'Finnish', nativeName: 'Suomi'},
+  {code: 'el', name: 'Greek', nativeName: 'Ελληνικά'},
+  {code: 'he', name: 'Hebrew', nativeName: 'עברית'},
+  {code: 'cs', name: 'Czech', nativeName: 'Čeština'},
+  {code: 'hu', name: 'Hungarian', nativeName: 'Magyar'},
+  {code: 'ro', name: 'Romanian', nativeName: 'Română'},
+  {code: 'bg', name: 'Bulgarian', nativeName: 'Български'},
+  {code: 'hr', name: 'Croatian', nativeName: 'Hrvatski'},
+  {code: 'sk', name: 'Slovak', nativeName: 'Slovenčina'},
+  {code: 'sl', name: 'Slovenian', nativeName: 'Slovenščina'},
+  {code: 'sr', name: 'Serbian', nativeName: 'Српски'},
+  {code: 'lt', name: 'Lithuanian', nativeName: 'Lietuvių'},
+  {code: 'lv', name: 'Latvian', nativeName: 'Latviešu'},
+  {code: 'et', name: 'Estonian', nativeName: 'Eesti'},
+  {code: 'fa', name: 'Persian', nativeName: 'فارسی'},
+  {code: 'sw', name: 'Swahili', nativeName: 'Kiswahili'},
+  {code: 'af', name: 'Afrikaans', nativeName: 'Afrikaans'},
+  {code: 'fil', name: 'Filipino', nativeName: 'Filipino'},
+  {code: 'si', name: 'Sinhala', nativeName: 'සිංහල'},
+  {code: 'my', name: 'Burmese', nativeName: 'မြန်မာ'},
+  {code: 'km', name: 'Khmer', nativeName: 'ខ្មែរ'},
+  {code: 'lo', name: 'Lao', nativeName: 'ລາວ'},
+  {code: 'mn', name: 'Mongolian', nativeName: 'Монгол'},
+  {code: 'ka', name: 'Georgian', nativeName: 'ქართული'},
+  {code: 'hy', name: 'Armenian', nativeName: 'Հայերեն'},
+  {code: 'az', name: 'Azerbaijani', nativeName: 'Azərbaycan'},
+  {code: 'kk', name: 'Kazakh', nativeName: 'Қазақ'},
+  {code: 'uz', name: 'Uzbek', nativeName: 'Oʻzbek'},
+  {code: 'is', name: 'Icelandic', nativeName: 'Íslenska'},
+  {code: 'ga', name: 'Irish', nativeName: 'Gaeilge'},
+  {code: 'cy', name: 'Welsh', nativeName: 'Cymraeg'},
+];
+
+export const UI_TRANSLATIONS: Record<string, Record<string, string>> = {
+  en: {
+    search: 'Search',
+    cart: 'Bag',
+    addToCart: 'Add to Cart',
+    buyNow: 'Buy Now',
+    trackOrder: 'Track Order',
+    signIn: 'Sign In',
+    home: 'Home',
+    explore: 'Explore Sacred Offerings',
+  },
+  hi: {
+    search: 'खोजें',
+    cart: 'बैग',
+    addToCart: 'कार्ट में जोड़ें',
+    buyNow: 'अभी खरीदें',
+    trackOrder: 'ऑर्डर ट्रैक करें',
+    signIn: 'साइन इन',
+    home: 'होम',
+    explore: 'पवित्र संग्रह देखें',
+  },
+  sa: {
+    search: 'अन्वेषणम्',
+    cart: 'स्यूतः',
+    addToCart: 'स्यूते योजयतु',
+    buyNow: 'अधुना क्रीणातु',
+    trackOrder: 'आदेशं पश्यतु',
+    signIn: 'प्रवेशः',
+    home: 'गृहम्',
+    explore: 'पवित्रसंग्रहः',
+  },
+  ta: {
+    search: 'தேடு',
+    cart: 'பை',
+    addToCart: 'கார்ட்டில் சேர்',
+    buyNow: 'இப்போதே வாங்கு',
+    trackOrder: 'ஆர்டர் நிலை',
+    signIn: 'உள்நுழை',
+    home: 'முகப்பு',
+    explore: 'புனித பொருட்கள்',
+  },
+  te: {
+    search: 'వెతకండి',
+    cart: 'సంచి',
+    addToCart: 'కార్ట్‌లో చేర్చు',
+    buyNow: 'ఇప్పుడే కొనండి',
+    trackOrder: 'ఆర్డర్ ట్రాక్',
+    signIn: 'సైన్ ఇన్',
+    home: 'హోమ్',
+    explore: 'పవిత్ర వస్తువులు',
+  },
+  es: {
+    search: 'Buscar',
+    cart: 'Bolsa',
+    addToCart: 'Añadir al carrito',
+    buyNow: 'Comprar ahora',
+    trackOrder: 'Rastrear pedido',
+    signIn: 'Iniciar sesión',
+    home: 'Inicio',
+    explore: 'Explorar ofrendas',
+  },
+  fr: {
+    search: 'Rechercher',
+    cart: 'Panier',
+    addToCart: 'Ajouter au panier',
+    buyNow: 'Acheter maintenant',
+    trackOrder: 'Suivre la commande',
+    signIn: 'Connexion',
+    home: 'Accueil',
+    explore: 'Explorer la collection',
+  },
+  de: {
+    search: 'Suchen',
+    cart: 'Tasche',
+    addToCart: 'In den Warenkorb',
+    buyNow: 'Jetzt kaufen',
+    trackOrder: 'Bestellung verfolgen',
+    signIn: 'Anmelden',
+    home: 'Startseite',
+    explore: 'Kollektion entdecken',
+  },
+  ja: {
+    search: '検索',
+    cart: 'バッグ',
+    addToCart: 'カートに追加',
+    buyNow: '今すぐ購入',
+    trackOrder: '注文追跡',
+    signIn: 'ログイン',
+    home: 'ホーム',
+    explore: 'コレクションを見る',
+  },
+};
+
+export function tUi(lang: string, key: string): string {
+  const dict = UI_TRANSLATIONS[lang] || UI_TRANSLATIONS.en;
+  return dict[key] || UI_TRANSLATIONS.en[key] || key;
+}

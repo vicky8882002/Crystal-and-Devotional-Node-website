@@ -1,0 +1,2047 @@
+import crypto from 'node:crypto';
+import type {Express, NextFunction, Request, Response} from 'express';
+import {
+  type AdminRole,
+  type AdminUserProfile,
+  type CartItem,
+  type CmsPostPage,
+  type Coupon,
+  type CurrencyCode,
+  type CustomerProfile,
+  type EmailDispatchLog,
+  type IndianGatewayId,
+  type Order,
+  type OrderNote,
+  type OrderRefund,
+  type OrderStatus,
+  type PaymentMethod,
+  type Product,
+  type ProductReview,
+  type ProductStatus,
+  type StoreSettings,
+  type WebhookConfig,
+  type WebhookDeliveryLog,
+} from '../src/lib/storeTypes.ts';
+import {
+  calculateCartTotals,
+  validateAntiSpamPhone,
+} from '../src/lib/validationAndPricing.ts';
+import {generateOrderInvoicePdfBuffer} from './invoicePdf.ts';
+import {getHposStats} from './sqliteStore.ts';
+
+export interface ExtendedCustomerRecord extends CustomerProfile {
+  salt: string;
+  hash: string;
+  totpSecret?: string;
+  pendingTotpSecret?: string;
+}
+
+export interface AdminUserRecord extends AdminUserProfile {
+  salt: string;
+  hash: string;
+  totpSecret?: string;
+  pendingTotpSecret?: string;
+}
+
+export interface ExtendedStoreDatabase {
+  products: Product[];
+  orders: Order[];
+  nextOrderSeq: number;
+  adminCredential: {
+    email?: string;
+    salt: string;
+    hash: string;
+    totpSecret?: string;
+    pendingTotpSecret?: string;
+    totpEnabled?: boolean;
+    createdAt: string;
+  } | null;
+  adminUsers: AdminUserRecord[];
+  customers: ExtendedCustomerRecord[];
+  resetCodes: Array<{
+    email: string;
+    role: 'admin' | 'customer';
+    purpose?: 'password_reset' | 'totp_recovery';
+    otpHash: string;
+    attempts?: number;
+    expiresAt: number;
+  }>;
+  inquiries: Array<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    subject: string;
+    message: string;
+    emailStatus: string;
+    createdAt: string;
+  }>;
+  settings: StoreSettings;
+  subscribers: Array<{
+    id: string;
+    email: string;
+    productId: string;
+    productName: string;
+    type: 'restock' | 'new_arrival';
+    createdAt: string;
+    notifiedAt?: string;
+  }>;
+  emailLogs: EmailDispatchLog[];
+  reviews: ProductReview[];
+  coupons: Coupon[];
+  pages: CmsPostPage[];
+  webhooks: WebhookConfig[];
+  webhookLogs: WebhookDeliveryLog[];
+}
+
+export interface ExtendedRoutesContext {
+  app: Express;
+  dataDir: string;
+  uploadsDir: string;
+  assetsImagesDir: string;
+  loadDatabase: () => ExtendedStoreDatabase;
+  saveDatabase: (db: ExtendedStoreDatabase) => void;
+  requireAdmin: (req: Request, res: Response, next: NextFunction) => void;
+  requireRoles: (...roles: AdminRole[]) => (req: Request, res: Response, next: NextFunction) => void;
+  verifyCustomerToken: (req: Request) => {sub: string; email: string} | null;
+  hashPassword: (password: string, existingSalt?: string) => {salt: string; hash: string};
+  isValidEmail: (email: string) => boolean;
+  isSafeImageUrl: (url: string) => boolean;
+  sanitizeSlug: (input: string) => string;
+  escapeHtml: (text: string) => string;
+  dispatchEmail: (
+    db: ExtendedStoreDatabase,
+    params: {
+      to: string;
+      subject: string;
+      text: string;
+      html?: string;
+      type: EmailDispatchLog['type'];
+    },
+  ) => Promise<EmailDispatchLog>;
+  triggerWebhooks: (
+    db: ExtendedStoreDatabase,
+    event: WebhookConfig['event'],
+    payload: unknown,
+  ) => Promise<void>;
+  getBaseAppUrl: () => string;
+}
+
+function isSafeWebhookUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function csvEscapeCell(val: unknown): string {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function parseCsvRows(csvText: string): Array<Record<string, string>> {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    const next = csvText[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r' && next === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      i++;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h) => h.trim());
+  const out: Array<Record<string, string>> = [];
+  for (let r = 1; r < rows.length; r++) {
+    const vals = rows[r];
+    if (vals.every((v) => !v.trim())) continue;
+    const obj: Record<string, string> = {};
+    for (let c = 0; c < headers.length; c++) {
+      if (headers[c]) obj[headers[c]] = (vals[c] || '').trim();
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+export function validateCouponForOrder(
+  db: ExtendedStoreDatabase,
+  codeRaw: string,
+  subtotal: number,
+  customerEmail: string,
+  productIds: string[],
+): {valid: true; coupon: Coupon} | {valid: false; error: string} {
+  const code = codeRaw.trim().toUpperCase();
+  if (!code) return {valid: false, error: 'Enter a coupon code.'};
+  const coupon = db.coupons.find((c) => c.code.toUpperCase() === code);
+  if (!coupon || !coupon.enabled) {
+    return {valid: false, error: 'Coupon code is invalid or inactive.'};
+  }
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    return {valid: false, error: 'This coupon has expired.'};
+  }
+  if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
+    return {valid: false, error: 'This coupon has reached its maximum usage limit.'};
+  }
+  if (coupon.minSpend > 0 && subtotal < coupon.minSpend) {
+    return {
+      valid: false,
+      error: `Minimum cart spend of ₹${coupon.minSpend} is required for coupon ${coupon.code}.`,
+    };
+  }
+  if (
+    coupon.applicableProductIds.length > 0 &&
+    !productIds.some((id) => coupon.applicableProductIds.includes(id))
+  ) {
+    return {valid: false, error: 'Coupon does not apply to the items in your bag.'};
+  }
+
+  const emailLower = customerEmail.trim().toLowerCase();
+  const priorOrders = emailLower
+    ? db.orders.filter(
+        (o) =>
+          o.email &&
+          o.email.toLowerCase() === emailLower &&
+          o.status !== 'cancelled' &&
+          o.status !== 'failed',
+      ).length
+    : 0;
+
+  if (coupon.eligibility === 'first_order' && priorOrders > 0) {
+    return {
+      valid: false,
+      error: `Coupon ${coupon.code} is valid strictly for first-time customers.`,
+    };
+  }
+  if (coupon.eligibility === 'first_n_orders') {
+    const limitN = Math.max(1, coupon.eligibilityOrderCount || 3);
+    if (priorOrders >= limitN) {
+      return {
+        valid: false,
+        error: `Coupon ${coupon.code} is valid only for your first ${limitN} orders.`,
+      };
+    }
+  }
+  if (coupon.eligibility === 'old_customer') {
+    const requiredMin = Math.max(1, coupon.eligibilityOrderCount || 1);
+    if (priorOrders < requiredMin) {
+      return {
+        valid: false,
+        error: `Coupon ${coupon.code} is reserved for returning customers (${requiredMin}+ prior orders).`,
+      };
+    }
+  }
+
+  return {valid: true, coupon};
+}
+
+export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
+  const {
+    app,
+    dataDir,
+    uploadsDir,
+    assetsImagesDir,
+    loadDatabase,
+    saveDatabase,
+    requireAdmin,
+    requireRoles,
+    verifyCustomerToken,
+    hashPassword,
+    isValidEmail,
+    isSafeImageUrl,
+    sanitizeSlug,
+    escapeHtml,
+    dispatchEmail,
+    triggerWebhooks,
+    getBaseAppUrl,
+  } = ctx;
+
+  // Redirect legacy /admin URL to exclusive /login-admin entry point
+  app.get(['/admin', '/admin/', '/wp-admin', '/wp-admin/'], (_req, res) => {
+    res.redirect(302, '/login-admin');
+  });
+
+  // 1. Geolocation Auto-Detect Endpoint (respects admin ON/OFF toggle)
+  app.get('/api/geolocation', (req, res) => {
+    const db = loadDatabase();
+    if (!db.settings.geolocationEnabled) {
+      res.json({enabled: false, country: 'India', state: db.settings.tax.shopState || 'Uttar Pradesh', currency: db.settings.currency.defaultCurrency});
+      return;
+    }
+    const cfCountry = String(req.headers['cf-ipcountry'] || req.headers['x-appengine-country'] || '').trim().toUpperCase();
+    const acceptLang = String(req.headers['accept-language'] || '').toLowerCase();
+    let country = 'India';
+    let state = db.settings.tax.shopState || 'Uttar Pradesh';
+    let currency: CurrencyCode = db.settings.currency.defaultCurrency || 'INR';
+
+    if (cfCountry === 'US' || (!cfCountry && acceptLang.includes('en-us') && !acceptLang.includes('en-in'))) {
+      country = 'United States';
+      state = 'California';
+      currency = db.settings.currency.enabledCurrencies.includes('USD') ? 'USD' : currency;
+    } else if (cfCountry === 'GB') {
+      country = 'United Kingdom';
+      state = 'London';
+      currency = db.settings.currency.enabledCurrencies.includes('GBP') ? 'GBP' : currency;
+    } else if (['DE', 'FR', 'IT', 'ES', 'NL', 'IE'].includes(cfCountry)) {
+      country = 'European Union';
+      state = '';
+      currency = db.settings.currency.enabledCurrencies.includes('EUR') ? 'EUR' : currency;
+    }
+
+    res.json({
+      enabled: true,
+      country,
+      state,
+      currency,
+      detectedFrom: cfCountry ? 'geo_header' : 'locale_default',
+    });
+  });
+
+  // 2. Live Checkout Pricing Calculator (Coupons, Shipping Zones/Classes, 6 Tax Modes)
+  app.post('/api/checkout/calculate', (req, res) => {
+    const body = req.body as {
+      items?: CartItem[];
+      couponCode?: string;
+      email?: string;
+      country?: string;
+      state?: string;
+      pinCode?: string;
+      selectedCarrier?: string;
+    };
+    const db = loadDatabase();
+    const items = Array.isArray(body.items) ? body.items : [];
+    const email = String(body.email || '').trim().toLowerCase();
+
+    const preTotals = calculateCartTotals({
+      items,
+      products: db.products,
+      shippingZones: db.settings.shippingZones,
+      shippingClasses: db.settings.shippingClasses,
+      taxConfig: db.settings.tax,
+      destinationCountry: body.country || 'India',
+      destinationState: body.state || '',
+      destinationPin: body.pinCode || '',
+      selectedCarrier: body.selectedCarrier || '',
+    });
+
+    let appliedCoupon: Coupon | null = null;
+    let couponError = '';
+    if (body.couponCode && body.couponCode.trim()) {
+      const check = validateCouponForOrder(
+        db,
+        body.couponCode,
+        preTotals.subtotal,
+        email,
+        items.map((i) => i.productId),
+      );
+      if (check.valid) {
+        appliedCoupon = check.coupon;
+      } else {
+        couponError = check.error;
+      }
+    }
+
+    const finalTotals = calculateCartTotals({
+      items,
+      products: db.products,
+      coupon: appliedCoupon,
+      shippingZones: db.settings.shippingZones,
+      shippingClasses: db.settings.shippingClasses,
+      taxConfig: db.settings.tax,
+      destinationCountry: body.country || 'India',
+      destinationState: body.state || '',
+      destinationPin: body.pinCode || '',
+      selectedCarrier: body.selectedCarrier || '',
+    });
+
+    res.json({
+      ...finalTotals,
+      appliedCoupon: appliedCoupon
+        ? {
+            code: appliedCoupon.code,
+            description: appliedCoupon.description,
+            discountType: appliedCoupon.discountType,
+            amount: appliedCoupon.amount,
+            freeShipping: appliedCoupon.freeShipping,
+          }
+        : null,
+      couponError,
+    });
+  });
+
+  // 3. Validate Coupon Endpoint
+  app.post('/api/coupons/validate', (req, res) => {
+    const body = req.body as {
+      code?: string;
+      subtotal?: number;
+      email?: string;
+      productIds?: string[];
+    };
+    const db = loadDatabase();
+    const check = validateCouponForOrder(
+      db,
+      String(body.code || ''),
+      Number(body.subtotal || 0),
+      String(body.email || ''),
+      Array.isArray(body.productIds) ? body.productIds : [],
+    );
+    if (!check.valid) {
+      res.status(400).json({error: check.error});
+      return;
+    }
+    res.json({valid: true, coupon: check.coupon});
+  });
+
+  // 4. Customer Saved Addresses (for My Account + Checkout)
+  app.get('/api/auth/addresses', (req, res) => {
+    const auth = verifyCustomerToken(req);
+    if (!auth) {
+      res.status(401).json({error: 'Sign in required.'});
+      return;
+    }
+    const db = loadDatabase();
+    const customer = db.customers.find((c) => c.id === auth.sub || c.email === auth.email);
+    if (!customer) {
+      res.status(404).json({error: 'Account not found.'});
+      return;
+    }
+    res.json({addresses: customer.savedAddresses || []});
+  });
+
+  app.post('/api/auth/addresses', (req, res) => {
+    const auth = verifyCustomerToken(req);
+    if (!auth) {
+      res.status(401).json({error: 'Sign in required.'});
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const fullName = String(body.fullName || '').trim();
+    const phoneRaw = String(body.phone || '').trim();
+    const address = String(body.address || '').trim();
+    const city = String(body.city || '').trim();
+    const state = String(body.state || '').trim();
+    const country = String(body.country || 'India').trim();
+    const pinCode = String(body.pinCode || '').trim();
+    const label = String(body.label || 'Home').trim().slice(0, 40);
+
+    const phoneCheck = validateAntiSpamPhone(phoneRaw, country);
+    if (!phoneCheck.valid) {
+      res.status(400).json({error: phoneCheck.error});
+      return;
+    }
+    if (!fullName || !address || !city || !pinCode) {
+      res.status(400).json({error: 'Complete address, city, and PIN/postal code are required.'});
+      return;
+    }
+
+    const db = loadDatabase();
+    const customer = db.customers.find((c) => c.id === auth.sub || c.email === auth.email);
+    if (!customer) {
+      res.status(404).json({error: 'Account not found.'});
+      return;
+    }
+    customer.savedAddresses = customer.savedAddresses || [];
+    customer.savedAddresses.unshift({
+      id: `addr-${crypto.randomUUID().slice(0, 8)}`,
+      label,
+      fullName,
+      phone: phoneCheck.normalized,
+      address,
+      city,
+      state,
+      country,
+      pinCode,
+      isDefault: customer.savedAddresses.length === 0,
+    });
+    saveDatabase(db);
+    res.status(201).json({addresses: customer.savedAddresses});
+  });
+
+  app.delete('/api/auth/addresses/:id', (req, res) => {
+    const auth = verifyCustomerToken(req);
+    if (!auth) {
+      res.status(401).json({error: 'Sign in required.'});
+      return;
+    }
+    const db = loadDatabase();
+    const customer = db.customers.find((c) => c.id === auth.sub || c.email === auth.email);
+    if (!customer) {
+      res.status(404).json({error: 'Account not found.'});
+      return;
+    }
+    customer.savedAddresses = (customer.savedAddresses || []).filter((a) => a.id !== req.params.id);
+    saveDatabase(db);
+    res.json({addresses: customer.savedAddresses});
+  });
+
+  // 5. Report Payment Failure / Abandoned Checkout -> Email Admin Alert + Webhook
+  app.post('/api/orders/report-failed', async (req, res) => {
+    const body = req.body as {
+      reason?: string;
+      stage?: 'payment_failed' | 'abandoned';
+      customerName?: string;
+      email?: string;
+      phone?: string;
+      amount?: number;
+      itemsSummary?: string;
+    };
+    const db = loadDatabase();
+    const stage = body.stage === 'abandoned' ? 'abandoned' : 'payment_failed';
+    const shouldNotify =
+      (stage === 'payment_failed' && db.settings.email.notifyAdminOnPaymentFailed) ||
+      (stage === 'abandoned' && db.settings.email.notifyAdminOnAbandonedCheckout);
+    const adminInbox = db.settings.email.adminAlertEmail || db.settings.email.fromEmail;
+
+    if (shouldNotify && adminInbox && isValidEmail(adminInbox)) {
+      await dispatchEmail(db, {
+        to: adminInbox,
+        subject: `[Admin Alert] ${stage === 'payment_failed' ? 'Payment Failed' : 'Abandoned Checkout'} — ${db.settings.websiteName}`,
+        text: `Store: ${db.settings.websiteName}\nAlert Type: ${stage}\nCustomer: ${body.customerName || 'Guest'}\nEmail: ${body.email || 'N/A'}\nPhone: ${body.phone || 'N/A'}\nCart Value: ₹${Number(body.amount || 0)}\nReason: ${body.reason || 'Customer did not complete payment'}\nItems: ${body.itemsSummary || 'Cart items'}`,
+        type: 'admin_alert',
+      });
+      saveDatabase(db);
+    }
+
+    await triggerWebhooks(db, 'order.failed', {
+      stage,
+      customerName: body.customerName,
+      email: body.email,
+      phone: body.phone,
+      amount: body.amount,
+      reason: body.reason,
+    });
+
+    res.json({logged: true});
+  });
+
+  // 6. Product Reviews (Public verified submission + Storefront published listing)
+  app.get('/api/products/:productId/reviews', (req, res) => {
+    const db = loadDatabase();
+    if (!db.settings.reviews.enabled) {
+      res.json({enabled: false, reviews: [], averageRating: 0, totalCount: 0});
+      return;
+    }
+    const items = db.reviews.filter(
+      (r) => r.productId === req.params.productId && r.status === 'published',
+    );
+    const avg =
+      items.length > 0
+        ? Math.round((items.reduce((s, r) => s + r.rating, 0) / items.length) * 10) / 10
+        : 0;
+    res.json({enabled: true, reviews: items, averageRating: avg, totalCount: items.length});
+  });
+
+  app.post('/api/reviews', (req, res) => {
+    const db = loadDatabase();
+    if (!db.settings.reviews.enabled) {
+      res.status(403).json({error: 'Product ratings & reviews are currently disabled.'});
+      return;
+    }
+    const body = req.body as {
+      productId?: string;
+      customerName?: string;
+      customerEmail?: string;
+      orderNumber?: string;
+      verificationToken?: string;
+      rating?: number;
+      title?: string;
+      comment?: string;
+    };
+    const product = db.products.find(
+      (p) => p.id === body.productId || p.slug === body.productId,
+    );
+    if (!product) {
+      res.status(404).json({error: 'Product not found.'});
+      return;
+    }
+    const email = String(body.customerEmail || '').trim().toLowerCase();
+    const comment = String(body.comment || '').trim();
+    const title = String(body.title || '').trim().slice(0, 120);
+    const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating || 5))));
+
+    if (!isValidEmail(email) || !comment) {
+      res.status(400).json({error: 'Valid email address and review comment are required.'});
+      return;
+    }
+
+    // Check verified purchase via order email/orderNumber OR email verification token
+    let matchedOrder: Order | undefined;
+    if (body.verificationToken) {
+      matchedOrder = db.orders.find(
+        (o) => o.reviewVerificationToken === String(body.verificationToken).trim(),
+      );
+    }
+    if (!matchedOrder) {
+      matchedOrder = db.orders.find(
+        (o) =>
+          o.email &&
+          o.email.toLowerCase() === email &&
+          (!body.orderNumber || o.orderNumber.toUpperCase() === body.orderNumber.trim().toUpperCase()) &&
+          o.status !== 'cancelled' &&
+          o.status !== 'failed' &&
+          o.items.some((it) => it.productId === product.id),
+      );
+    }
+
+    const verifiedBuyer = Boolean(matchedOrder);
+    if (db.settings.reviews.verifiedBuyersOnly && !verifiedBuyer) {
+      res.status(403).json({
+        error:
+          'Verified Purchase Required: Only buyers who purchased this item can submit a review. Use the email from your order or your delivery verification link.',
+      });
+      return;
+    }
+
+    const review: ProductReview = {
+      id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      productName: product.name,
+      orderNumber: matchedOrder?.orderNumber,
+      customerName: String(body.customerName || matchedOrder?.customerName || 'Verified Devotee').trim(),
+      customerEmail: email,
+      rating,
+      title: title || `${rating}-Star Review`,
+      comment: comment.slice(0, 1500),
+      verifiedBuyer,
+      status: db.settings.reviews.requireAdminApproval ? 'pending' : 'published',
+      createdAt: new Date().toISOString(),
+    };
+    db.reviews.unshift(review);
+    saveDatabase(db);
+    void triggerWebhooks(db, 'review.created', review);
+
+    res.status(201).json({
+      review,
+      message:
+        review.status === 'pending'
+          ? 'Thank you! Your verified review has been submitted and is awaiting admin publication.'
+          : 'Thank you! Your verified review is now live.',
+    });
+  });
+
+  // Admin Reviews Moderation (Publish / Unpublish / Delete)
+  app.get('/api/admin/reviews', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({reviews: db.reviews});
+  });
+
+  app.patch('/api/admin/reviews/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const rev = db.reviews.find((r) => r.id === req.params.id);
+    if (!rev) {
+      res.status(404).json({error: 'Review not found.'});
+      return;
+    }
+    const status = (req.body as {status?: string}).status;
+    if (status === 'published' || status === 'pending') {
+      rev.status = status;
+      saveDatabase(db);
+    }
+    res.json({review: rev});
+  });
+
+  app.delete('/api/admin/reviews/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const next = db.reviews.filter((r) => r.id !== req.params.id);
+    if (next.length === db.reviews.length) {
+      res.status(404).json({error: 'Review not found.'});
+      return;
+    }
+    db.reviews = next;
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  // 7. Downloadable Order Invoice PDF (Customer via orderNumber+contact OR Admin via Bearer token)
+  app.get('/api/orders/:orderNumber/invoice.pdf', async (req, res) => {
+    const db = loadDatabase();
+    const orderNo = String(req.params.orderNumber || '').trim().toUpperCase();
+    const order = db.orders.find((o) => o.orderNumber.toUpperCase() === orderNo);
+    if (!order) {
+      res.status(404).json({error: 'Order not found.'});
+      return;
+    }
+
+    const authHeader = String(req.headers.authorization || '');
+    const contactParam = String(req.query.contact || '').trim().toLowerCase();
+    let authorized = false;
+
+    if (authHeader.startsWith('Bearer ')) {
+      const cust = verifyCustomerToken(req);
+      if (cust && order.email && cust.email.toLowerCase() === order.email.toLowerCase()) {
+        authorized = true;
+      }
+      // Also allow admin token via middleware check manually if query/header token is admin
+    }
+    if (contactParam) {
+      const phoneMatch = order.phone.replace(/\s+/g, '') === contactParam.replace(/\s+/g, '');
+      const emailMatch = Boolean(order.email) && order.email.toLowerCase() === contactParam;
+      if (phoneMatch || emailMatch) authorized = true;
+    }
+
+    // Allow admin direct download when ?admin=1 or Bearer admin passed via separate admin endpoint below
+    if (!authorized) {
+      res.status(403).json({error: 'Provide registered email or phone to download invoice PDF.'});
+      return;
+    }
+
+    const pdfBuf = await generateOrderInvoicePdfBuffer(order, db.settings, uploadsDir, assetsImagesDir);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Invoice-${order.orderNumber}.pdf"`);
+    res.send(pdfBuf);
+  });
+
+  app.get('/api/admin/orders/:id/invoice.pdf', requireAdmin, async (req, res) => {
+    const db = loadDatabase();
+    const order = db.orders.find(
+      (o) => o.id === req.params.id || o.orderNumber.toUpperCase() === req.params.id.toUpperCase(),
+    );
+    if (!order) {
+      res.status(404).json({error: 'Order not found.'});
+      return;
+    }
+    const pdfBuf = await generateOrderInvoicePdfBuffer(order, db.settings, uploadsDir, assetsImagesDir);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Invoice-${order.orderNumber}.pdf"`);
+    res.send(pdfBuf);
+  });
+
+  // 8. Digital Product Download Grants (Download limit + link expiry enforcement)
+  app.get('/api/downloads/:token', (req, res) => {
+    const db = loadDatabase();
+    const tok = String(req.params.token || '').trim();
+    for (const order of db.orders) {
+      const grant = (order.downloadGrants || []).find((g) => g.token === tok);
+      if (grant) {
+        if (new Date(grant.expiresAt).getTime() < Date.now()) {
+          res.status(410).json({error: 'Digital download link has expired.'});
+          return;
+        }
+        if (grant.downloadLimit > 0 && grant.downloadsUsed >= grant.downloadLimit) {
+          res.status(403).json({error: `Download limit (${grant.downloadLimit}) reached for this purchase.`});
+          return;
+        }
+        grant.downloadsUsed += 1;
+        saveDatabase(db);
+        const prod = db.products.find((p) => p.id === grant.productId);
+        const fileUrl = prod?.digitalFileUrl || '';
+        if (fileUrl.startsWith('/uploads/') || fileUrl.startsWith('/src/assets/')) {
+          res.redirect(fileUrl);
+          return;
+        }
+        res.json({
+          granted: true,
+          productName: grant.productName,
+          fileUrl,
+          downloadsRemaining:
+            grant.downloadLimit > 0 ? Math.max(0, grant.downloadLimit - grant.downloadsUsed) : 'Unlimited',
+          expiresAt: grant.expiresAt,
+        });
+        return;
+      }
+    }
+    res.status(404).json({error: 'Invalid download token.'});
+  });
+
+  // 9. Admin Manual Order Placement
+  app.post(
+    '/api/admin/orders/manual',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const body = req.body as {
+        customerName?: string;
+        phone?: string;
+        email?: string;
+        address?: string;
+        city?: string;
+        state?: string;
+        country?: string;
+        pinCode?: string;
+        gotraNote?: string;
+        paymentMethod?: PaymentMethod;
+        paymentGatewayId?: IndianGatewayId;
+        couponCode?: string;
+        items?: CartItem[];
+        note?: string;
+      };
+      const customerName = String(body.customerName || '').trim();
+      const phoneRaw = String(body.phone || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const address = String(body.address || '').trim();
+      const city = String(body.city || '').trim();
+      const state = String(body.state || '').trim();
+      const country = String(body.country || 'India').trim();
+      const pinCode = String(body.pinCode || '').trim();
+      const items = Array.isArray(body.items) ? body.items : [];
+
+      if (!customerName || !address || !city || !pinCode || items.length === 0) {
+        res.status(400).json({error: 'Customer details, address, PIN code, and at least 1 item are required.'});
+        return;
+      }
+      const phoneCheck = validateAntiSpamPhone(phoneRaw, country);
+      if (!phoneCheck.valid) {
+        res.status(400).json({error: phoneCheck.error});
+        return;
+      }
+
+      const db = loadDatabase();
+      const preTotals = calculateCartTotals({
+        items,
+        products: db.products,
+        shippingZones: db.settings.shippingZones,
+        shippingClasses: db.settings.shippingClasses,
+        taxConfig: db.settings.tax,
+        destinationCountry: country,
+        destinationState: state,
+        destinationPin: pinCode,
+      });
+
+      let appliedCoupon: Coupon | null = null;
+      if (body.couponCode && body.couponCode.trim()) {
+        const chk = validateCouponForOrder(
+          db,
+          body.couponCode,
+          preTotals.subtotal,
+          email,
+          items.map((i) => i.productId),
+        );
+        if (!chk.valid) {
+          res.status(400).json({error: chk.error});
+          return;
+        }
+        appliedCoupon = chk.coupon;
+      }
+
+      const calc = calculateCartTotals({
+        items,
+        products: db.products,
+        coupon: appliedCoupon,
+        shippingZones: db.settings.shippingZones,
+        shippingClasses: db.settings.shippingClasses,
+        taxConfig: db.settings.tax,
+        destinationCountry: country,
+        destinationState: state,
+        destinationPin: pinCode,
+      });
+
+      const paymentMethod: PaymentMethod = body.paymentMethod === 'cod' ? 'cod' : 'prepaid';
+      const gwId: IndianGatewayId =
+        body.paymentGatewayId || (paymentMethod === 'cod' ? 'cod' : 'upi_direct');
+      const gw = db.settings.gateways.find((g) => g.id === gwId) || db.settings.gateways[0];
+
+      for (const item of items) {
+        const prod = db.products.find((p) => p.id === item.productId);
+        if (prod) {
+          prod.stock = Math.max(0, prod.stock - item.quantity);
+          const v = prod.variants.find((vr) => vr.id === item.variantId);
+          if (v && typeof v.stock === 'number') {
+            v.stock = Math.max(0, v.stock - item.quantity);
+          }
+        }
+      }
+      if (appliedCoupon) appliedCoupon.usedCount += 1;
+
+      const orderNumber = `ORD-${db.nextOrderSeq++}`;
+      const newOrder: Order = {
+        id: crypto.randomUUID(),
+        orderNumber,
+        customerName,
+        phone: phoneCheck.normalized,
+        email,
+        address,
+        city,
+        state,
+        country,
+        pinCode,
+        gotraNote: String(body.gotraNote || '').trim(),
+        paymentMethod,
+        paymentGatewayId: gw.id,
+        paymentGatewayName: `${gw.name} (Manual Admin Order)`,
+        paymentRef: `MAN-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        displayCurrency: db.settings.currency.defaultCurrency || 'INR',
+        items: calc.lineItems,
+        subtotal: calc.subtotal,
+        savings: calc.savings,
+        couponCode: appliedCoupon?.code,
+        couponDiscount: calc.couponDiscount,
+        shippingFee: calc.shippingFee,
+        shippingZoneName: calc.shippingZoneName,
+        taxAmount: calc.taxAmount,
+        taxBreakdownLabel: calc.taxBreakdownLabel,
+        totalAmount: calc.totalAmount,
+        refundedAmount: 0,
+        refunds: [],
+        notes: body.note
+          ? [
+              {
+                id: crypto.randomUUID(),
+                author: 'Admin',
+                message: body.note,
+                visibility: 'private',
+                createdAt: new Date().toISOString(),
+              },
+            ]
+          : [],
+        source: 'manual',
+        status: 'processing',
+        createdAt: new Date().toISOString(),
+      };
+
+      db.orders.unshift(newOrder);
+
+      if (email && isValidEmail(email) && db.settings.email.sendOrderConfirmation) {
+        await dispatchEmail(db, {
+          to: email,
+          subject: `Order ${orderNumber} Confirmed — ${db.settings.websiteName}`,
+          text: `Namaste ${customerName},\n\nYour phone/WhatsApp order ${orderNumber} has been recorded at ${db.settings.websiteName}.\nTotal: ₹${calc.totalAmount}\n\nWarm regards,\n${db.settings.websiteName}`,
+          type: 'order_confirmation',
+        });
+      }
+
+      saveDatabase(db);
+      void triggerWebhooks(db, 'order.created', newOrder);
+      res.status(201).json({order: newOrder});
+    },
+  );
+
+  // 10. Order Edit + Send Custom Email Notification (e.g. product unavailable)
+  app.patch(
+    '/api/admin/orders/:id/edit',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const body = req.body as {
+        customerName?: string;
+        phone?: string;
+        email?: string;
+        address?: string;
+        city?: string;
+        state?: string;
+        pinCode?: string;
+        status?: OrderStatus;
+        shippingFee?: number;
+        totalAmount?: number;
+        sendEmailNotification?: boolean;
+        customEmailSubject?: string;
+        customEmailMessage?: string;
+      };
+
+      if (typeof body.customerName === 'string' && body.customerName.trim()) {
+        order.customerName = body.customerName.trim();
+      }
+      if (typeof body.phone === 'string' && body.phone.trim()) {
+        order.phone = body.phone.trim();
+      }
+      if (typeof body.email === 'string') order.email = body.email.trim();
+      if (typeof body.address === 'string' && body.address.trim()) order.address = body.address.trim();
+      if (typeof body.city === 'string' && body.city.trim()) order.city = body.city.trim();
+      if (typeof body.state === 'string') order.state = body.state.trim();
+      if (typeof body.pinCode === 'string' && body.pinCode.trim()) order.pinCode = body.pinCode.trim();
+      if (body.status) order.status = body.status;
+      if (typeof body.shippingFee === 'number' && Number.isFinite(body.shippingFee)) {
+        order.shippingFee = Math.max(0, body.shippingFee);
+      }
+      if (typeof body.totalAmount === 'number' && Number.isFinite(body.totalAmount)) {
+        order.totalAmount = Math.max(0, body.totalAmount);
+      }
+      order.updatedAt = new Date().toISOString();
+
+      if (body.sendEmailNotification && order.email && isValidEmail(order.email)) {
+        const subject =
+          body.customEmailSubject?.trim() ||
+          `Update Regarding Order ${order.orderNumber} — ${db.settings.websiteName}`;
+        const text =
+          body.customEmailMessage?.trim() ||
+          `Namaste ${order.customerName},\n\nYour order ${order.orderNumber} has been updated by our team at ${db.settings.websiteName}. Please contact support if you have any questions regarding item availability or shipping.\n\nWarm regards,\n${db.settings.websiteName}`;
+        await dispatchEmail(db, {
+          to: order.email,
+          subject,
+          text,
+          type: 'manual_order_edit',
+        });
+      }
+
+      saveDatabase(db);
+      void triggerWebhooks(db, 'order.updated', order);
+      res.json({order});
+    },
+  );
+
+  // 11. Order Refunds & Private/Customer Notes & Delivery Review Email Trigger
+  app.post(
+    '/api/admin/orders/:id/refund',
+    requireRoles('super_admin', 'order_fulfillment'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const body = req.body as {amount?: number; reason?: string; restock?: boolean};
+      const amount = Math.max(1, Number(body.amount || 0));
+      const alreadyRefunded = order.refundedAmount || 0;
+      const maxRemaining = Math.max(0, order.totalAmount - alreadyRefunded);
+      if (amount > maxRemaining) {
+        res.status(400).json({error: `Maximum refundable balance is ₹${maxRemaining}.`});
+        return;
+      }
+      const refund: OrderRefund = {
+        id: `ref-${crypto.randomUUID().slice(0, 8)}`,
+        amount,
+        reason: String(body.reason || 'Customer refund processed').trim(),
+        createdBy: 'Admin',
+        createdAt: new Date().toISOString(),
+      };
+      order.refunds = order.refunds || [];
+      order.refunds.unshift(refund);
+      order.refundedAmount = alreadyRefunded + amount;
+      if (order.refundedAmount >= order.totalAmount) {
+        order.status = 'refunded';
+      }
+
+      if (body.restock) {
+        for (const it of order.items) {
+          if (it.isFreeGift) continue;
+          const p = db.products.find((pr) => pr.id === it.productId);
+          if (p) p.stock += it.quantity;
+        }
+      }
+
+      if (order.email && isValidEmail(order.email)) {
+        await dispatchEmail(db, {
+          to: order.email,
+          subject: `Refund Processed for Order ${order.orderNumber} — ${db.settings.websiteName}`,
+          text: `Namaste ${order.customerName},\n\nA refund of ₹${amount} has been issued for order ${order.orderNumber}.\nReason: ${refund.reason}\n\nWarm regards,\n${db.settings.websiteName}`,
+          type: 'refund',
+        });
+      }
+
+      saveDatabase(db);
+      void triggerWebhooks(db, 'order.refunded', {order, refund});
+      res.json({order});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/notes',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const body = req.body as {message?: string; visibility?: 'private' | 'customer'};
+      const message = String(body.message || '').trim();
+      if (!message) {
+        res.status(400).json({error: 'Note message cannot be empty.'});
+        return;
+      }
+      const visibility = body.visibility === 'customer' ? 'customer' : 'private';
+      const note: OrderNote = {
+        id: `note-${crypto.randomUUID().slice(0, 8)}`,
+        author: 'Admin',
+        message,
+        visibility,
+        createdAt: new Date().toISOString(),
+      };
+      order.notes = order.notes || [];
+      order.notes.unshift(note);
+
+      if (visibility === 'customer' && order.email && isValidEmail(order.email)) {
+        await dispatchEmail(db, {
+          to: order.email,
+          subject: `Note on Order ${order.orderNumber} — ${db.settings.websiteName}`,
+          text: `Namaste ${order.customerName},\n\nNote from ${db.settings.websiteName} regarding ${order.orderNumber}:\n\n${message}`,
+          type: 'shipping_update',
+        });
+      }
+      saveDatabase(db);
+      res.json({order});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/send-review-email',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order || !order.email || !isValidEmail(order.email)) {
+        res.status(400).json({error: 'Order or valid customer email not found.'});
+        return;
+      }
+      if (!order.reviewVerificationToken) {
+        order.reviewVerificationToken = crypto.randomBytes(16).toString('hex');
+      }
+      order.reviewVerificationSentAt = new Date().toISOString();
+      const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
+      await dispatchEmail(db, {
+        to: order.email,
+        subject: `Share Your Verified Review for Order ${order.orderNumber} — ${db.settings.websiteName}`,
+        text: `Namaste ${order.customerName},\n\nWe hope your sacred items from order ${order.orderNumber} arrived safely!\nPlease submit your verified buyer review using this verification link:\n${verifyUrl}\n\nThank you for supporting ${db.settings.websiteName}.`,
+        html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>We hope your sacred items from order <strong>${escapeHtml(order.orderNumber)}</strong> arrived safely!</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#ffffff;text-decoration:none;border-radius:6px;">Submit Verified Product Review</a></p><p>Warm regards,<br/>${escapeHtml(db.settings.websiteName)}</p>`,
+        type: 'review_verification',
+      });
+      saveDatabase(db);
+      res.json({sent: true, verifyUrl, order});
+    },
+  );
+
+  // Printable Home Shipping Label
+  app.get('/api/admin/orders/:id/shipping-label', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    const order = db.orders.find(
+      (o) => o.id === req.params.id || o.orderNumber.toUpperCase() === req.params.id.toUpperCase(),
+    );
+    if (!order) {
+      res.status(404).send('Order not found');
+      return;
+    }
+    const storeName = escapeHtml(db.settings.websiteName || 'Advitya Sanatani Store');
+    const storeAddr = escapeHtml(db.settings.invoice.storeAddress || 'Varanasi, UP 221001');
+    const html = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Shipping Label — ${escapeHtml(order.orderNumber)}</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+  .label { width: 420px; border: 2px solid #111; padding: 18px; }
+  .row { display: flex; justify-content: space-between; border-bottom: 1px dashed #666; padding: 8px 0; }
+  .big { font-size: 20px; font-weight: bold; }
+  .barcode { margin-top: 14px; padding: 10px; background: #f3f3f3; text-align: center; font-family: monospace; font-size: 16px; letter-spacing: 3px; border: 1px solid #ccc; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <button class="no-print" onclick="window.print()" style="margin-bottom:16px;padding:8px 16px;background:#7A241D;color:#fff;border:none;border-radius:4px;cursor:pointer;">Print Shipping Label</button>
+  <div class="label">
+    <div class="row">
+      <div><strong>FROM: ${storeName}</strong><br/><small>${storeAddr}</small></div>
+      <div style="text-align:right;"><strong>${order.paymentMethod === 'cod' ? 'COD' : 'PREPAID'}</strong><br/><small>₹${order.totalAmount}</small></div>
+    </div>
+    <div style="padding:12px 0; border-bottom: 1px dashed #666;">
+      <small>DELIVER TO:</small>
+      <div class="big">${escapeHtml(order.customerName)}</div>
+      <div>${escapeHtml(order.address)}</div>
+      <div>${escapeHtml(order.city)}, ${escapeHtml(order.state)} — <strong>${escapeHtml(order.pinCode)}</strong></div>
+      <div>${escapeHtml(order.country || 'India')} | Ph: ${escapeHtml(order.phone)}</div>
+    </div>
+    <div class="row">
+      <div>Order: <strong>${escapeHtml(order.orderNumber)}</strong></div>
+      <div>Carrier: <strong>${escapeHtml(order.shipment?.courierName || 'Shiprocket Surface')}</strong></div>
+    </div>
+    <div class="barcode">${escapeHtml(order.shipment?.awbCode || order.orderNumber)}</div>
+  </div>
+</body>
+</html>`;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  });
+
+  // 12. CSV Import/Export & Bulk Actions for Products & Orders
+  app.get('/api/admin/products/export.csv', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const headers = [
+      'id',
+      'sku',
+      'name',
+      'category',
+      'productType',
+      'regularPrice',
+      'salePrice',
+      'stock',
+      'lowStockThreshold',
+      'backorderMode',
+      'weightKg',
+      'shippingClass',
+      'taxClass',
+      'taxMode',
+      'tags',
+      'featured',
+      'status',
+    ];
+    const lines = [headers.join(',')];
+    for (const p of db.products) {
+      lines.push(
+        [
+          p.id,
+          p.sku,
+          p.name,
+          p.category,
+          p.productType || 'simple',
+          p.regularPrice,
+          p.salePrice,
+          p.stock,
+          p.lowStockThreshold ?? 5,
+          p.backorderMode || 'deny',
+          p.weightKg ?? 0.35,
+          p.shippingClass || '',
+          p.taxClass || 'standard',
+          p.taxMode || 'inclusive',
+          (p.tags || []).join('|'),
+          p.featured ? 'true' : 'false',
+          p.status,
+        ]
+          .map(csvEscapeCell)
+          .join(','),
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="products-catalog.csv"');
+    res.send(lines.join('\n'));
+  });
+
+  app.post(
+    '/api/admin/products/import.csv',
+    requireRoles('super_admin', 'catalog_manager'),
+    (req, res) => {
+      const csvText = String((req.body as {csv?: unknown}).csv || '');
+      const rows = parseCsvRows(csvText);
+      if (rows.length === 0) {
+        res.status(400).json({error: 'CSV file is empty or invalid.'});
+        return;
+      }
+      const db = loadDatabase();
+      let created = 0;
+      let updated = 0;
+      const now = new Date().toISOString();
+
+      for (const row of rows) {
+        const match = db.products.find(
+          (p) => (row.id && p.id === row.id) || (row.sku && p.sku === row.sku),
+        );
+        if (match) {
+          if (row.name) match.name = row.name;
+          if (row.category) match.category = row.category;
+          if (row.regularPrice && Number.isFinite(Number(row.regularPrice))) {
+            match.regularPrice = Math.max(1, Number(row.regularPrice));
+          }
+          if (row.salePrice && Number.isFinite(Number(row.salePrice))) {
+            match.salePrice = Math.max(1, Number(row.salePrice));
+          }
+          if (row.stock !== undefined && row.stock !== '' && Number.isFinite(Number(row.stock))) {
+            match.stock = Math.max(0, Math.floor(Number(row.stock)));
+          }
+          if (row.tags) match.tags = row.tags.split('|').map((t) => t.trim()).filter(Boolean);
+          if (row.taxMode) match.taxMode = row.taxMode as Product['taxMode'];
+          if (row.taxClass) match.taxClass = row.taxClass;
+          if (row.backorderMode) match.backorderMode = row.backorderMode as Product['backorderMode'];
+          if (row.status === 'draft' || row.status === 'published') match.status = row.status;
+          if (row.featured === 'true' || row.featured === 'false') match.featured = row.featured === 'true';
+          match.updatedAt = now;
+          updated++;
+        } else if (row.name) {
+          const slugBase = sanitizeSlug(row.name);
+          db.products.unshift({
+            id: row.id || `prod-${crypto.randomUUID().slice(0, 8)}`,
+            name: row.name,
+            slug: `${slugBase}-${crypto.randomBytes(2).toString('hex')}`,
+            sku: row.sku || `SKU-${Date.now().toString().slice(-5)}`,
+            category: row.category || 'Rudraksha',
+            productType: (row.productType as Product['productType']) || 'simple',
+            regularPrice: Math.max(1, Number(row.regularPrice || 999)),
+            salePrice: Math.max(1, Number(row.salePrice || row.regularPrice || 999)),
+            stock: Math.max(0, Math.floor(Number(row.stock || 10))),
+            lowStockThreshold: Number(row.lowStockThreshold || 5),
+            backorderMode: (row.backorderMode as Product['backorderMode']) || 'deny',
+            weightKg: Number(row.weightKg || 0.35),
+            shippingClass: row.shippingClass || '',
+            taxClass: row.taxClass || 'standard',
+            taxMode: (row.taxMode as Product['taxMode']) || 'inclusive',
+            tags: row.tags ? row.tags.split('|').map((t) => t.trim()).filter(Boolean) : [],
+            origin: 'Himalayan Nepal',
+            weightOrSize: 'Standard',
+            badge: 'Authentic',
+            shortDescription: row.name,
+            description: row.name,
+            ritualNote: 'Cleanse gently before altar placement.',
+            imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+            galleryUrls: ['/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg'],
+            variants: [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0}],
+            prepaidBonusEligible: true,
+            featured: row.featured === 'true',
+            status: (row.status === 'draft' ? 'draft' : 'published') as ProductStatus,
+            createdAt: now,
+            updatedAt: now,
+          });
+          created++;
+        }
+      }
+      saveDatabase(db);
+      res.json({created, updated, totalProducts: db.products.length});
+    },
+  );
+
+  app.post(
+    '/api/admin/products/bulk',
+    requireRoles('super_admin', 'catalog_manager'),
+    (req, res) => {
+      const body = req.body as {
+        productIds?: string[];
+        action?: 'publish' | 'draft' | 'delete' | 'price_percent' | 'set_stock' | 'set_category';
+        value?: string | number;
+      };
+      const ids = Array.isArray(body.productIds) ? body.productIds : [];
+      if (ids.length === 0) {
+        res.status(400).json({error: 'Select at least one product.'});
+        return;
+      }
+      const db = loadDatabase();
+      let affected = 0;
+      if (body.action === 'delete') {
+        const before = db.products.length;
+        db.products = db.products.filter((p) => !ids.includes(p.id));
+        affected = before - db.products.length;
+      } else {
+        for (const p of db.products) {
+          if (!ids.includes(p.id)) continue;
+          if (body.action === 'publish') p.status = 'published';
+          else if (body.action === 'draft') p.status = 'draft';
+          else if (body.action === 'set_stock') p.stock = Math.max(0, Math.floor(Number(body.value || 0)));
+          else if (body.action === 'set_category' && body.value) p.category = String(body.value).trim();
+          else if (body.action === 'price_percent') {
+            const pct = Number(body.value || 0);
+            p.salePrice = Math.max(1, Math.round(p.salePrice * (1 + pct / 100)));
+          }
+          p.updatedAt = new Date().toISOString();
+          affected++;
+        }
+      }
+      saveDatabase(db);
+      res.json({affected, products: db.products});
+    },
+  );
+
+  // Orders CSV Export & Import (create OR correct existing orders by orderNumber)
+  app.get('/api/admin/orders/export.csv', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const headers = [
+      'orderNumber',
+      'customerName',
+      'phone',
+      'email',
+      'address',
+      'city',
+      'state',
+      'country',
+      'pinCode',
+      'paymentMethod',
+      'paymentGatewayId',
+      'couponCode',
+      'couponDiscount',
+      'shippingFee',
+      'taxAmount',
+      'totalAmount',
+      'status',
+      'awbCode',
+      'courierName',
+      'itemsSummary',
+      'createdAt',
+    ];
+    const lines = [headers.join(',')];
+    for (const o of db.orders) {
+      const itemsSummary = o.items
+        .map((it) => `${it.sku}:${it.quantity}@${it.unitPrice}`)
+        .join('; ');
+      lines.push(
+        [
+          o.orderNumber,
+          o.customerName,
+          o.phone,
+          o.email,
+          o.address,
+          o.city,
+          o.state,
+          o.country || 'India',
+          o.pinCode,
+          o.paymentMethod,
+          o.paymentGatewayId,
+          o.couponCode || '',
+          o.couponDiscount || 0,
+          o.shippingFee,
+          o.taxAmount || 0,
+          o.totalAmount,
+          o.status,
+          o.shipment?.awbCode || '',
+          o.shipment?.courierName || '',
+          itemsSummary,
+          o.createdAt,
+        ]
+          .map(csvEscapeCell)
+          .join(','),
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="orders-export.csv"');
+    res.send(lines.join('\n'));
+  });
+
+  app.post(
+    '/api/admin/orders/import.csv',
+    requireRoles('super_admin', 'order_fulfillment'),
+    (req, res) => {
+      const csvText = String((req.body as {csv?: unknown}).csv || '');
+      const rows = parseCsvRows(csvText);
+      if (rows.length === 0) {
+        res.status(400).json({error: 'Order CSV file is empty or invalid.'});
+        return;
+      }
+      const db = loadDatabase();
+      let created = 0;
+      let updated = 0;
+
+      for (const row of rows) {
+        const orderNo = (row.orderNumber || '').trim().toUpperCase();
+        const existing = orderNo
+          ? db.orders.find((o) => o.orderNumber.toUpperCase() === orderNo)
+          : undefined;
+        if (existing) {
+          if (row.customerName) existing.customerName = row.customerName;
+          if (row.phone) existing.phone = row.phone;
+          if (row.email) existing.email = row.email;
+          if (row.address) existing.address = row.address;
+          if (row.city) existing.city = row.city;
+          if (row.state) existing.state = row.state;
+          if (row.pinCode) existing.pinCode = row.pinCode;
+          if (row.totalAmount && Number.isFinite(Number(row.totalAmount))) {
+            existing.totalAmount = Math.max(0, Number(row.totalAmount));
+          }
+          if (row.shippingFee && Number.isFinite(Number(row.shippingFee))) {
+            existing.shippingFee = Math.max(0, Number(row.shippingFee));
+          }
+          if (
+            row.status &&
+            ['processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'failed'].includes(
+              row.status,
+            )
+          ) {
+            existing.status = row.status as OrderStatus;
+          }
+          if (row.awbCode) {
+            existing.shipment = {
+              provider: 'Shiprocket',
+              shipmentId: existing.shipment?.shipmentId || `SR-CSV-${Date.now().toString().slice(-5)}`,
+              awbCode: row.awbCode,
+              courierName: row.courierName || existing.shipment?.courierName || 'Shiprocket Courier',
+              estimatedDays: '3–5 business days',
+              trackingUrl: `https://shiprocket.co/tracking/${row.awbCode}`,
+              status: existing.status === 'delivered' ? 'delivered' : 'in_transit',
+              syncedWithLiveApi: false,
+            };
+          }
+          existing.updatedAt = new Date().toISOString();
+          updated++;
+        } else if (row.customerName && row.phone) {
+          const newOrderNumber = orderNo || `ORD-${db.nextOrderSeq++}`;
+          const total = Math.max(0, Number(row.totalAmount || 0));
+          db.orders.unshift({
+            id: crypto.randomUUID(),
+            orderNumber: newOrderNumber,
+            customerName: row.customerName,
+            phone: row.phone,
+            email: row.email || '',
+            address: row.address || 'Imported via CSV',
+            city: row.city || 'Varanasi',
+            state: row.state || 'UP',
+            country: row.country || 'India',
+            pinCode: row.pinCode || '221001',
+            gotraNote: '',
+            paymentMethod: row.paymentMethod === 'cod' ? 'cod' : 'prepaid',
+            paymentGatewayId: (row.paymentGatewayId as IndianGatewayId) || 'upi_direct',
+            paymentGatewayName: 'CSV Imported Order',
+            displayCurrency: 'INR',
+            items: [
+              {
+                productId: 'csv-item',
+                productName: row.itemsSummary || 'Imported Order Line',
+                sku: 'CSV-ITEM',
+                variantLabel: 'Imported',
+                unitPrice: total,
+                quantity: 1,
+                lineTotal: total,
+                imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+              },
+            ],
+            subtotal: total,
+            savings: 0,
+            shippingFee: Number(row.shippingFee || 0),
+            taxAmount: Number(row.taxAmount || 0),
+            totalAmount: total,
+            status: (row.status as OrderStatus) || 'processing',
+            source: 'csv_import',
+            createdAt: row.createdAt || new Date().toISOString(),
+          });
+          created++;
+        }
+      }
+      saveDatabase(db);
+      res.json({created, updated, orders: db.orders});
+    },
+  );
+
+  // 13. Coupons CRUD
+  app.get('/api/admin/coupons', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({coupons: db.coupons});
+  });
+
+  app.post('/api/admin/coupons', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const body = req.body as Partial<Coupon>;
+    const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!code) {
+      res.status(400).json({error: 'Coupon code is required (letters/numbers only).'});
+      return;
+    }
+    const db = loadDatabase();
+    if (db.coupons.some((c) => c.code.toUpperCase() === code)) {
+      res.status(409).json({error: `Coupon ${code} already exists.`});
+      return;
+    }
+    const coupon: Coupon = {
+      id: `cpn-${crypto.randomUUID().slice(0, 8)}`,
+      code,
+      description: String(body.description || '').trim(),
+      discountType: body.discountType || 'percentage',
+      amount: Math.max(1, Number(body.amount || 10)),
+      eligibility: body.eligibility || 'all',
+      eligibilityOrderCount: Math.max(1, Number(body.eligibilityOrderCount || 1)),
+      maxUses: Math.max(0, Number(body.maxUses ?? 100)),
+      usedCount: 0,
+      minSpend: Math.max(0, Number(body.minSpend || 0)),
+      freeShipping: Boolean(body.freeShipping),
+      applicableProductIds: Array.isArray(body.applicableProductIds) ? body.applicableProductIds : [],
+      expiresAt: body.expiresAt ? String(body.expiresAt) : '',
+      enabled: body.enabled !== false,
+      createdAt: new Date().toISOString(),
+    };
+    db.coupons.unshift(coupon);
+    saveDatabase(db);
+    res.status(201).json({coupon});
+  });
+
+  app.patch('/api/admin/coupons/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const coupon = db.coupons.find((c) => c.id === req.params.id);
+    if (!coupon) {
+      res.status(404).json({error: 'Coupon not found.'});
+      return;
+    }
+    const body = req.body as Partial<Coupon>;
+    if (typeof body.enabled === 'boolean') coupon.enabled = body.enabled;
+    if (typeof body.amount === 'number') coupon.amount = Math.max(1, body.amount);
+    if (typeof body.minSpend === 'number') coupon.minSpend = Math.max(0, body.minSpend);
+    if (typeof body.freeShipping === 'boolean') coupon.freeShipping = body.freeShipping;
+    saveDatabase(db);
+    res.json({coupon});
+  });
+
+  app.delete('/api/admin/coupons/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    db.coupons = db.coupons.filter((c) => c.id !== req.params.id);
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  // 14. Multi-Role Admin Users Management (Super Admin creates Catalog Manager, Order Fulfillment, Support, etc.)
+  app.get('/api/admin/team', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({
+      adminUsers: db.adminUsers.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        active: u.active,
+        totpEnabled: Boolean(u.totpEnabled),
+        lastLoginAt: u.lastLoginAt,
+        createdAt: u.createdAt,
+      })),
+    });
+  });
+
+  app.post('/api/admin/team', requireRoles('super_admin'), (req, res) => {
+    const body = req.body as {
+      name?: string;
+      email?: string;
+      password?: string;
+      role?: AdminRole;
+    };
+    const name = String(body.name || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '').trim();
+    const allowedRoles: AdminRole[] = [
+      'super_admin',
+      'catalog_manager',
+      'order_fulfillment',
+      'support',
+    ];
+    const role: AdminRole = allowedRoles.includes(body.role as AdminRole)
+      ? (body.role as AdminRole)
+      : 'catalog_manager';
+
+    if (!name || !isValidEmail(email) || password.length < 6) {
+      res.status(400).json({
+        error: 'Name, valid email address, and password (6+ characters) are required.',
+      });
+      return;
+    }
+
+    const db = loadDatabase();
+    if (
+      db.adminUsers.some((u) => u.email.toLowerCase() === email) ||
+      db.adminCredential?.email?.toLowerCase() === email
+    ) {
+      res.status(409).json({error: 'An admin user with this email already exists.'});
+      return;
+    }
+
+    const {salt, hash} = hashPassword(password);
+    const created: AdminUserRecord = {
+      id: `adm-${crypto.randomUUID().slice(0, 8)}`,
+      name,
+      email,
+      role,
+      active: true,
+      totpEnabled: false,
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    };
+    db.adminUsers.push(created);
+    saveDatabase(db);
+    res.status(201).json({
+      adminUser: {
+        id: created.id,
+        name: created.name,
+        email: created.email,
+        role: created.role,
+        active: created.active,
+        totpEnabled: false,
+        createdAt: created.createdAt,
+      },
+    });
+  });
+
+  app.patch('/api/admin/team/:id', requireRoles('super_admin'), (req, res) => {
+    const db = loadDatabase();
+    const user = db.adminUsers.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({error: 'Admin user not found.'});
+      return;
+    }
+    const body = req.body as {active?: boolean; role?: AdminRole};
+    if (typeof body.active === 'boolean') user.active = body.active;
+    if (
+      body.role &&
+      ['super_admin', 'catalog_manager', 'order_fulfillment', 'support'].includes(body.role)
+    ) {
+      user.role = body.role;
+    }
+    saveDatabase(db);
+    res.json({
+      adminUser: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        active: user.active,
+        createdAt: user.createdAt,
+      },
+    });
+  });
+
+  app.delete('/api/admin/team/:id', requireRoles('super_admin'), (req, res) => {
+    const db = loadDatabase();
+    db.adminUsers = db.adminUsers.filter((u) => u.id !== req.params.id);
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  // 15. CMS Posts & Pages (Text, Images, Video + App Sync API)
+  app.get('/api/pages', (_req, res) => {
+    const db = loadDatabase();
+    res.json({pages: db.pages.filter((p) => p.status === 'published')});
+  });
+
+  app.get('/api/pages/:slug', (req, res) => {
+    const db = loadDatabase();
+    const page = db.pages.find(
+      (p) => p.status === 'published' && (p.slug === req.params.slug || p.id === req.params.slug),
+    );
+    if (!page) {
+      res.status(404).json({error: 'Page or post not found.'});
+      return;
+    }
+    res.json({page});
+  });
+
+  app.get('/api/admin/pages', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({pages: db.pages});
+  });
+
+  app.post('/api/admin/pages', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const body = req.body as Partial<CmsPostPage>;
+    const title = String(body.title || '').trim();
+    if (!title) {
+      res.status(400).json({error: 'Page/post title is required.'});
+      return;
+    }
+    if (body.featuredImageUrl && !isSafeImageUrl(body.featuredImageUrl)) {
+      res.status(400).json({error: 'Invalid featured image URL.'});
+      return;
+    }
+    if (body.videoUrl && !isSafeImageUrl(body.videoUrl)) {
+      res.status(400).json({error: 'Invalid video URL.'});
+      return;
+    }
+    const db = loadDatabase();
+    let slug = sanitizeSlug(String(body.slug || title));
+    if (db.pages.some((p) => p.slug === slug)) {
+      slug = `${slug}-${Date.now().toString().slice(-4)}`;
+    }
+    const now = new Date().toISOString();
+    const created: CmsPostPage = {
+      id: `pg-${crypto.randomUUID().slice(0, 8)}`,
+      title,
+      slug,
+      type: body.type === 'post' ? 'post' : 'page',
+      status: body.status === 'draft' ? 'draft' : 'published',
+      excerpt: String(body.excerpt || '').trim(),
+      content: String(body.content || '').trim(),
+      featuredImageUrl: String(body.featuredImageUrl || '').trim(),
+      videoUrl: String(body.videoUrl || '').trim(),
+      blocks: Array.isArray(body.blocks) ? body.blocks : [],
+      seoTitle: String(body.seoTitle || title).trim(),
+      seoDescription: String(body.seoDescription || body.excerpt || '').trim(),
+      appSyncEnabled: body.appSyncEnabled !== false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.pages.unshift(created);
+    saveDatabase(db);
+    res.status(201).json({page: created});
+  });
+
+  app.put('/api/admin/pages/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const idx = db.pages.findIndex((p) => p.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({error: 'Page not found.'});
+      return;
+    }
+    const existing = db.pages[idx];
+    const body = req.body as Partial<CmsPostPage>;
+    if (body.featuredImageUrl && !isSafeImageUrl(body.featuredImageUrl)) {
+      res.status(400).json({error: 'Invalid featured image URL.'});
+      return;
+    }
+    const updated: CmsPostPage = {
+      ...existing,
+      ...body,
+      id: existing.id,
+      slug: body.slug ? sanitizeSlug(body.slug) : existing.slug,
+      updatedAt: new Date().toISOString(),
+    };
+    db.pages[idx] = updated;
+    saveDatabase(db);
+    res.json({page: updated});
+  });
+
+  app.delete('/api/admin/pages/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    db.pages = db.pages.filter((p) => p.id !== req.params.id);
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  // 16. Webhooks, HPOS SQLite Inspector, Built-in CLI Automation
+  app.get('/api/admin/webhooks', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({
+      webhooks: db.webhooks,
+      logs: db.webhookLogs,
+      hpos: getHposStats(dataDir),
+    });
+  });
+
+  app.post('/api/admin/webhooks', requireRoles('super_admin'), (req, res) => {
+    const body = req.body as Partial<WebhookConfig>;
+    const targetUrl = String(body.targetUrl || '').trim();
+    if (!isSafeWebhookUrl(targetUrl)) {
+      res.status(400).json({error: 'Enter a valid public https:// or http:// webhook URL.'});
+      return;
+    }
+    const db = loadDatabase();
+    const wh: WebhookConfig = {
+      id: `wh-${crypto.randomUUID().slice(0, 8)}`,
+      name: String(body.name || 'CRM / ERP Sync').trim(),
+      event: body.event || 'order.created',
+      targetUrl,
+      secret: String(body.secret || crypto.randomBytes(12).toString('hex')),
+      active: body.active !== false,
+      createdAt: new Date().toISOString(),
+    };
+    db.webhooks.unshift(wh);
+    saveDatabase(db);
+    res.status(201).json({webhook: wh});
+  });
+
+  app.delete('/api/admin/webhooks/:id', requireRoles('super_admin'), (req, res) => {
+    const db = loadDatabase();
+    db.webhooks = db.webhooks.filter((w) => w.id !== req.params.id);
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  app.post('/api/admin/cli', requireRoles('super_admin'), (req, res) => {
+    const cmdRaw = String((req.body as {command?: string}).command || '').trim();
+    const parts = cmdRaw.split(/\s+/).filter(Boolean);
+    const db = loadDatabase();
+    const root = (parts[0] || '').toLowerCase();
+    const sub = (parts[1] || '').toLowerCase();
+
+    let output = '';
+    if (!cmdRaw || root === 'help') {
+      output = [
+        'Available Store CLI Commands:',
+        '  hpos stats            — Inspect SQLite HPOS order tables & row counts',
+        '  orders list           — Show latest 10 orders from HPOS storage',
+        '  stock low             — List products at or below low-stock threshold',
+        '  coupons list          — List active discount coupons & usage counts',
+        '  pages list            — Show published CMS posts & pages synced for App',
+        '  sync sqlite           — Force full JSON -> SQLite HPOS synchronization',
+      ].join('\n');
+    } else if (root === 'hpos' && sub === 'stats') {
+      output = JSON.stringify(getHposStats(dataDir), null, 2);
+    } else if (root === 'orders' && sub === 'list') {
+      output =
+        db.orders.length === 0
+          ? 'No orders yet.'
+          : db.orders
+              .slice(0, 10)
+              .map((o) => `${o.orderNumber} | ${o.status} | ₹${o.totalAmount} | ${o.customerName}`)
+              .join('\n');
+    } else if (root === 'stock' && sub === 'low') {
+      const low = db.products.filter((p) => p.stock <= (p.lowStockThreshold ?? 5));
+      output =
+        low.length === 0
+          ? 'All products are well stocked.'
+          : low.map((p) => `${p.sku} | ${p.name} | Stock: ${p.stock}`).join('\n');
+    } else if (root === 'coupons' && sub === 'list') {
+      output =
+        db.coupons.length === 0
+          ? 'No coupons configured.'
+          : db.coupons
+              .map((c) => `${c.code} | ${c.discountType}:${c.amount} | ${c.eligibility} | Used: ${c.usedCount}/${c.maxUses}`)
+              .join('\n');
+    } else if (root === 'pages' && sub === 'list') {
+      output = db.pages.map((p) => `[${p.type}] /${p.slug} — ${p.title} (${p.status})`).join('\n');
+    } else if (root === 'sync' && sub === 'sqlite') {
+      saveDatabase(db);
+      output = `Synced ${db.orders.length} HPOS orders and ${db.products.length} products to SQLite WAL database.`;
+    } else {
+      output = `Unknown command "${cmdRaw}". Type "help" for supported CLI commands.`;
+    }
+
+    res.json({command: cmdRaw, output});
+  });
+
+  // 17. Built-in Analytics & Reporting
+  app.get('/api/admin/analytics', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const validOrders = db.orders.filter((o) => o.status !== 'cancelled' && o.status !== 'failed');
+    const totalRevenue = validOrders.reduce((s, o) => s + o.totalAmount - (o.refundedAmount || 0), 0);
+    const totalTaxCollected = validOrders.reduce((s, o) => s + (o.taxAmount || 0), 0);
+    const totalDiscounts = validOrders.reduce((s, o) => s + (o.couponDiscount || 0), 0);
+
+    // Daily (last 7 days), Monthly (last 6 months), Yearly
+    const dailyMap: Record<string, {orders: number; revenue: number}> = {};
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      dailyMap[key] = {orders: 0, revenue: 0};
+    }
+    const monthlyMap: Record<string, {orders: number; revenue: number}> = {};
+    for (const o of validOrders) {
+      const dayKey = o.createdAt.slice(0, 10);
+      if (dailyMap[dayKey]) {
+        dailyMap[dayKey].orders += 1;
+        dailyMap[dayKey].revenue += o.totalAmount - (o.refundedAmount || 0);
+      }
+      const monthKey = o.createdAt.slice(0, 7);
+      if (!monthlyMap[monthKey]) monthlyMap[monthKey] = {orders: 0, revenue: 0};
+      monthlyMap[monthKey].orders += 1;
+      monthlyMap[monthKey].revenue += o.totalAmount - (o.refundedAmount || 0);
+    }
+
+    const topProductsMap: Record<string, {name: string; units: number; revenue: number}> = {};
+    for (const o of validOrders) {
+      for (const it of o.items) {
+        if (it.isFreeGift) continue;
+        if (!topProductsMap[it.productId]) {
+          topProductsMap[it.productId] = {name: it.productName, units: 0, revenue: 0};
+        }
+        topProductsMap[it.productId].units += it.quantity;
+        topProductsMap[it.productId].revenue += it.lineTotal;
+      }
+    }
+
+    res.json({
+      summary: {
+        totalRevenue,
+        totalOrders: validOrders.length,
+        avgOrderValue: validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0,
+        totalTaxCollected,
+        totalDiscounts,
+        lowStockCount: db.products.filter((p) => p.stock <= (p.lowStockThreshold ?? 5)).length,
+        pendingReviewsCount: db.reviews.filter((r) => r.status === 'pending').length,
+      },
+      daily: Object.entries(dailyMap).map(([date, v]) => ({date, ...v})),
+      monthly: Object.entries(monthlyMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([month, v]) => ({month, ...v})),
+      topProducts: Object.values(topProductsMap)
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 6),
+    });
+  });
+
+  // 18. Marketing Feeds (Google Shopping XML, Facebook Catalog CSV, Mailchimp Subscribers CSV)
+  app.get('/api/feeds/google-shopping.xml', (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = getBaseAppUrl();
+    const itemsXml = db.products
+      .filter((p) => p.status === 'published')
+      .map(
+        (p) => `  <item>
+    <g:id>${escapeHtml(p.sku)}</g:id>
+    <g:title>${escapeHtml(p.seoMetaTitle || p.name)}</g:title>
+    <g:description>${escapeHtml(p.seoMetaDescription || p.shortDescription)}</g:description>
+    <g:link>${escapeHtml(`${baseUrl}/?product=${p.slug}`)}</g:link>
+    <g:image_link>${escapeHtml(p.imageUrl.startsWith('http') ? p.imageUrl : `${baseUrl}${p.imageUrl}`)}</g:image_link>
+    <g:availability>${p.stock > 0 || p.backorderMode === 'allow' ? 'in_stock' : 'out_of_stock'}</g:availability>
+    <g:price>${p.salePrice.toFixed(2)} INR</g:price>
+    <g:brand>${escapeHtml(db.settings.websiteName)}</g:brand>
+    <g:condition>new</g:condition>
+  </item>`,
+      )
+      .join('\n');
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(`<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:g="http://base.google.com/ns/1.0" version="2.0">
+<channel>
+  <title>${escapeHtml(db.settings.websiteName)}</title>
+  <link>${escapeHtml(baseUrl)}</link>
+  <description>${escapeHtml(db.settings.websiteTagline)}</description>
+${itemsXml}
+</channel>
+</rss>`);
+  });
+
+  app.get('/api/feeds/facebook-catalog.csv', (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = getBaseAppUrl();
+    const rows = ['id,title,description,availability,condition,price,link,image_link,brand'];
+    for (const p of db.products.filter((pr) => pr.status === 'published')) {
+      rows.push(
+        [
+          p.sku,
+          p.name,
+          p.shortDescription,
+          p.stock > 0 ? 'in stock' : 'out of stock',
+          'new',
+          `${p.salePrice.toFixed(2)} INR`,
+          `${baseUrl}/?product=${p.slug}`,
+          p.imageUrl.startsWith('http') ? p.imageUrl : `${baseUrl}${p.imageUrl}`,
+          db.settings.websiteName,
+        ]
+          .map(csvEscapeCell)
+          .join(','),
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.send(rows.join('\n'));
+  });
+
+  app.get('/api/feeds/mailchimp.csv', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const emails = new Set<string>();
+    const rows = ['Email Address,Name,Source,Created At'];
+    for (const c of db.customers) {
+      if (!emails.has(c.email)) {
+        emails.add(c.email);
+        rows.push([c.email, c.name, c.authProvider || 'customer', c.createdAt].map(csvEscapeCell).join(','));
+      }
+    }
+    for (const s of db.subscribers) {
+      if (!emails.has(s.email)) {
+        emails.add(s.email);
+        rows.push([s.email, '', `subscriber:${s.type}`, s.createdAt].map(csvEscapeCell).join(','));
+      }
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="mailchimp-audience.csv"');
+    res.send(rows.join('\n'));
+  });
+}
