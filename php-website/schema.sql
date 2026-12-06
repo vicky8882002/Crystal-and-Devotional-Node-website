@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS products (
   shipping_class VARCHAR(64) NULL,
   tax_class VARCHAR(64) NOT NULL DEFAULT 'standard',
   tax_mode ENUM('exclusive','inclusive','exclusive_after_coupon','exclusive_after_shipping','inclusive_after_coupon','inclusive_after_shipping') NOT NULL DEFAULT 'inclusive',
+  hsn_code VARCHAR(32) NULL,
+  shiprocket_product_id VARCHAR(64) NULL,
   digital_file_url VARCHAR(255) NULL,
   download_limit INT NULL DEFAULT 3,
   download_expiry_days INT NULL DEFAULT 30,
@@ -55,9 +57,13 @@ CREATE TABLE IF NOT EXISTS orders (
   coupon_code VARCHAR(64) NULL,
   coupon_discount DECIMAL(10,2) NOT NULL DEFAULT 0,
   shipping_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
+  shipping_method_name VARCHAR(150) NULL,
   tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   refunded_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+  courier_id VARCHAR(64) NULL,
+  courier_name VARCHAR(120) NULL,
   shiprocket_awb VARCHAR(100) NULL,
+  tracking_url VARCHAR(500) NULL,
   total_amount DECIMAL(10,2) NOT NULL,
   source ENUM('storefront','manual','csv_import') NOT NULL DEFAULT 'storefront',
   status ENUM('processing','shipped','delivered','cancelled','refunded','failed') NOT NULL DEFAULT 'processing',
@@ -118,6 +124,25 @@ CREATE TABLE IF NOT EXISTS shipping_zones (
   enabled TINYINT(1) NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS shipping_methods (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  method_type ENUM('local_pickup','flat_rate','live_carrier') NOT NULL DEFAULT 'flat_rate',
+  region ENUM('india','global','all') NOT NULL DEFAULT 'all',
+  price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  free_over_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+  estimated_days VARCHAR(64) NULL,
+  pickup_address VARCHAR(255) NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT IGNORE INTO shipping_methods (id, name, method_type, region, price, free_over_amount, estimated_days, pickup_address, enabled) VALUES
+(1, 'India Standard Insured Dispatch (Shiprocket / Delhivery)', 'live_carrier', 'india', 79.00, 999.00, '3-5 business days', '', 1),
+(2, 'India Priority Air Express (Blue Dart / DTDC)', 'live_carrier', 'india', 149.00, 0.00, '1-3 business days', '', 1),
+(3, 'Worldwide International Air Express (DHL / FedEx)', 'live_carrier', 'global', 1450.00, 12000.00, '5-9 business days', '', 1),
+(4, 'Local Pickup — Kashi Sanctum Desk', 'local_pickup', 'india', 0.00, 0.00, 'Same-day pickup', 'Dashashwamedh Sanctum Counter, Varanasi', 1);
+
 CREATE TABLE IF NOT EXISTS cms_posts_pages (
   id INT AUTO_INCREMENT PRIMARY KEY,
   title VARCHAR(255) NOT NULL,
@@ -164,6 +189,9 @@ CREATE TABLE IF NOT EXISTS product_notifications (
 CREATE TABLE IF NOT EXISTS admin_settings (
   id INT PRIMARY KEY DEFAULT 1,
   website_name VARCHAR(150) NOT NULL DEFAULT 'Advitya Sanatani Store',
+  invoice_prefix VARCHAR(32) NOT NULL DEFAULT 'INV-',
+  invoice_suffix VARCHAR(32) NOT NULL DEFAULT '',
+  courier_partners_json LONGTEXT NULL,
   email VARCHAR(150) NULL,
   password_hash VARCHAR(255) NOT NULL,
   totp_secret VARCHAR(64) NULL,

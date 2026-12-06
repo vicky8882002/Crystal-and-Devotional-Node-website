@@ -68,10 +68,280 @@ export interface ShiprocketConfig {
   pickupLocation: string;
   originPinCode: string;
   defaultWeightKg: number;
+  defaultLengthCm?: number;
+  defaultBreadthCm?: number;
+  defaultHeightCm?: number;
   liveRatesEnabled?: boolean;
+  autoSyncProducts?: boolean;
+  autoShippingRateSync?: boolean;
   localPickupEnabled?: boolean;
   localPickupAddress?: string;
 }
+
+export interface ShippingMethodOption {
+  id: string;
+  name: string;
+  type: 'local_pickup' | 'flat_rate' | 'live_carrier';
+  carrierId?: string;
+  region: 'india' | 'global' | 'all';
+  price: number;
+  freeOverAmount?: number;
+  estimatedDays: string;
+  addressOrNote?: string;
+  enabled: boolean;
+}
+
+export type CourierRegion = 'india' | 'global';
+
+export interface CourierPartnerConfig {
+  id: string;
+  name: string;
+  region: CourierRegion;
+  enabled: boolean;
+  autoSyncProducts?: boolean;
+  autoSyncOrders?: boolean;
+  accountKeyOrId: string;
+  apiEndpoint?: string;
+  trackingUrlTemplate: string;
+  mode: 'test' | 'live';
+  secretConfigured?: boolean;
+  notes?: string;
+}
+
+export const DEFAULT_SHIPPING_METHODS: ShippingMethodOption[] = [
+  {
+    id: 'ship-india-standard',
+    name: 'India Standard Surface (Shiprocket / Delhivery)',
+    type: 'live_carrier',
+    carrierId: 'shiprocket',
+    region: 'india',
+    price: 79,
+    freeOverAmount: 999,
+    estimatedDays: '3–5 business days',
+    addressOrNote: 'Tracked surface courier across all Indian PIN codes',
+    enabled: true,
+  },
+  {
+    id: 'ship-india-express',
+    name: 'India Express Air (Blue Dart / Shiprocket Priority)',
+    type: 'live_carrier',
+    carrierId: 'bluedart',
+    region: 'india',
+    price: 149,
+    freeOverAmount: 2499,
+    estimatedDays: '1–3 business days',
+    addressOrNote: 'Priority air dispatch for metros & tier-1 cities',
+    enabled: true,
+  },
+  {
+    id: 'ship-global-dhl',
+    name: 'Worldwide Express Air (DHL / FedEx / UPS)',
+    type: 'live_carrier',
+    carrierId: 'dhl',
+    region: 'global',
+    price: 1450,
+    freeOverAmount: 15000,
+    estimatedDays: '5–9 business days',
+    addressOrNote: 'International door-to-door customs cleared air freight',
+    enabled: true,
+  },
+  {
+    id: 'pickup-kashi-sanctum',
+    name: 'Local Pickup — Varanasi Sanctum Counter',
+    type: 'local_pickup',
+    carrierId: 'local_pickup',
+    region: 'india',
+    price: 0,
+    freeOverAmount: 0,
+    estimatedDays: 'Ready in 2 hours',
+    addressOrNote: 'Dashashwamedh Road Sanctum Desk, Varanasi, UP - 221001',
+    enabled: true,
+  },
+];
+
+export const DEFAULT_COURIER_PARTNERS: CourierPartnerConfig[] = [
+  {
+    id: 'shiprocket',
+    name: 'Shiprocket Aggregator (India + International)',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: true,
+    autoSyncOrders: true,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://apiv2.shiprocket.in/v1/external',
+    trackingUrlTemplate: 'https://shiprocket.co/tracking/{{awb}}',
+    mode: 'live',
+    notes: 'Auto-syncs catalog SKU, weight, HSN, and live PIN serviceability rates.',
+  },
+  {
+    id: 'delhivery',
+    name: 'Delhivery Direct',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://track.delhivery.com/api',
+    trackingUrlTemplate: 'https://www.delhivery.com/track/package/{{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'bluedart',
+    name: 'Blue Dart Express',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://apigateway.bluedart.com/in/transportation',
+    trackingUrlTemplate: 'https://www.bluedart.com/tracking?trackFor=0&trackNo={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'dtdc',
+    name: 'DTDC Courier & Cargo',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://dtdcapi.shipsy.io/api/customer/integration',
+    trackingUrlTemplate: 'https://www.dtdc.in/tracking/shipment-tracking.asp?strCnno={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'xpressbees',
+    name: 'Xpressbees Logistics',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://shipment.xpressbees.com/api',
+    trackingUrlTemplate: 'https://www.xpressbees.com/track?isawb=Yes&trackid={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'ecom_express',
+    name: 'Ecom Express',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://api.ecomexpress.in/apiv2',
+    trackingUrlTemplate: 'https://ecomexpress.in/tracking/?awb_field={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'shadowfax',
+    name: 'Shadowfax Surface & Hyperlocal',
+    region: 'india',
+    enabled: false,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://dale.shadowfax.in/api/v3',
+    trackingUrlTemplate: 'https://tracker.shadowfax.in/#/track/{{awb}}',
+    mode: 'test',
+  },
+  {
+    id: 'india_post',
+    name: 'India Post / Speed Post Business Parcel',
+    region: 'india',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://www.indiapost.gov.in',
+    trackingUrlTemplate: 'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx',
+    mode: 'live',
+  },
+  {
+    id: 'ekart',
+    name: 'Ekart Logistics',
+    region: 'india',
+    enabled: false,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://api.ekartlogistics.com',
+    trackingUrlTemplate: 'https://ekartlogistics.com/shipmenttrack/{{awb}}',
+    mode: 'test',
+  },
+  {
+    id: 'dhl',
+    name: 'DHL Express Worldwide',
+    region: 'global',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://express.api.dhl.com/mydhlapi',
+    trackingUrlTemplate: 'https://www.dhl.com/global-en/home/tracking.html?tracking-id={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'fedex',
+    name: 'FedEx International Priority',
+    region: 'global',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://apis.fedex.com',
+    trackingUrlTemplate: 'https://www.fedex.com/fedextrack/?trknbr={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'ups',
+    name: 'UPS Worldwide Express',
+    region: 'global',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://onlinetools.ups.com/api',
+    trackingUrlTemplate: 'https://www.ups.com/track?tracknum={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'aramex',
+    name: 'Aramex Global Logistics',
+    region: 'global',
+    enabled: true,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://ws.aramex.net/ShippingAPI.V2',
+    trackingUrlTemplate: 'https://www.aramex.com/track/results?ShipmentNumber={{awb}}',
+    mode: 'live',
+  },
+  {
+    id: 'usps',
+    name: 'USPS Global Partner',
+    region: 'global',
+    enabled: false,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://apis.usps.com',
+    trackingUrlTemplate: 'https://tools.usps.com/go/TrackConfirmAction?tLabels={{awb}}',
+    mode: 'test',
+  },
+  {
+    id: 'royal_mail',
+    name: 'Royal Mail International',
+    region: 'global',
+    enabled: false,
+    autoSyncProducts: false,
+    autoSyncOrders: false,
+    accountKeyOrId: '',
+    apiEndpoint: 'https://api.royalmail.net',
+    trackingUrlTemplate: 'https://www.royalmail.com/track-your-item#/tracking-results/{{awb}}',
+    mode: 'test',
+  },
+];
 
 export interface EmailTemplateSet {
   newOrderSubject: string;
@@ -287,6 +557,120 @@ export interface StorefrontCustomizationConfig {
   accentColor: string;
 }
 
+export type ElementorWidgetType =
+  | 'heading'
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'button'
+  | 'product_grid'
+  | 'spacer'
+  | 'divider'
+  | 'feature_list'
+  | 'shortcode';
+
+export interface ElementorWidget {
+  id: string;
+  type: ElementorWidgetType;
+  title?: string;
+  text?: string;
+  tag?: 'h1' | 'h2' | 'h3' | 'p';
+  align?: 'left' | 'center' | 'right';
+  textColor?: string;
+  bgColor?: string;
+  fontSizePx?: number;
+  paddingPx?: number;
+  borderRadiusPx?: number;
+  imageUrl?: string;
+  buttonLabel?: string;
+  buttonHref?: string;
+  buttonCategorySlug?: string;
+  categorySlug?: string;
+  maxProducts?: number;
+  videoUrl?: string;
+  videoAutoplay?: boolean;
+  videoMuted?: boolean;
+  videoLoop?: boolean;
+  videoControls?: boolean;
+  shortcodeText?: string;
+  heightPx?: number;
+}
+
+export interface ElementorSection {
+  id: string;
+  title: string;
+  columns: 1 | 2 | 3;
+  bgColor?: string;
+  textColor?: string;
+  paddingY?: number;
+  fullWidth?: boolean;
+  widgetColumns: ElementorWidget[][];
+}
+
+export type HomepageSectionType =
+  | 'hero_banner'
+  | 'trust_strip'
+  | 'all_catalog'
+  | 'category_shelf'
+  | 'custom_banner'
+  | 'heritage_story'
+  | 'google_reviews'
+  | 'testimonials'
+  | 'elementor_section';
+
+export interface HomepageSectionItem {
+  id: string;
+  type: HomepageSectionType;
+  title: string;
+  enabled: boolean;
+  categoryId?: string;
+  bannerLayout?: 'full' | 'split';
+  banner?: BannerBlock;
+  bannerRight?: BannerBlock;
+  elementorSection?: ElementorSection;
+}
+
+export interface ThemeTypographyAndColorConfig {
+  headerBgColor: string;
+  headerTextColor: string;
+  headerAccentColor: string;
+  headerBorderColor: string;
+  announcementBgColor: string;
+  announcementTextColor: string;
+  footerBgColor: string;
+  footerTextColor: string;
+  footerLinkColor: string;
+  pageBgColor: string;
+  surfaceBgColor: string;
+  primaryAccentColor: string;
+  h1Font: string;
+  h1Color: string;
+  h1SizePx: number;
+  h2Font: string;
+  h2Color: string;
+  h2SizePx: number;
+  bodyFont: string;
+  bodyColor: string;
+  bodySizePx: number;
+}
+
+export type EcommerceMenuPresetId =
+  | 'sanctum_classic'
+  | 'minimal_single_row'
+  | 'amazon_mega_bar'
+  | 'flipkart_utility'
+  | 'shopify_luxury'
+  | 'myntra_fashion'
+  | 'nykaa_beauty'
+  | 'etsy_artisan'
+  | 'zara_editorial'
+  | 'tanishq_jewellery'
+  | 'nike_athletic'
+  | 'ikea_catalog'
+  | 'decathlon_sport'
+  | 'sephora_bold'
+  | 'sticky_split_cta';
+
 export interface HomepageContent {
   brandLogoUrl?: string;
   festivalBackdrop?: FestivalBackdropConfig;
@@ -295,6 +679,7 @@ export interface HomepageContent {
   allSplitLeftBanner: BannerBlock;
   allSplitRightBanner: BannerBlock;
   categories: CategoryHighlight[];
+  sectionOrder?: HomepageSectionItem[];
   storyBanner: StoryBannerConfig;
   testimonials: TestimonialItem[];
   googleReviews?: GoogleReviewsConfig;
@@ -416,7 +801,20 @@ export interface TaxSettingsConfig {
   classes: TaxClassRule[];
 }
 
+export type InvoicePdfFontFamily = 'Helvetica' | 'Times-Roman' | 'Courier';
+
 export interface InvoiceSettingsConfig {
+  invoicePrefix?: string;
+  invoiceSuffix?: string;
+  companyNameFont?: InvoicePdfFontFamily;
+  companyNameMaxFontSize?: number;
+  bodyFont?: InvoicePdfFontFamily;
+  headerBgColor?: string;
+  headerTextColor?: string;
+  accentColor?: string;
+  highlightColor?: string;
+  bodyTextColor?: string;
+  promoBgColor?: string;
   storeLegalName: string;
   storeAddress: string;
   gstNumber: string;
@@ -482,6 +880,7 @@ export interface CmsPostPage {
   featuredImageUrl: string;
   videoUrl: string;
   blocks: CmsContentBlock[];
+  elementorSections?: ElementorSection[];
   seoTitle: string;
   seoDescription: string;
   appSyncEnabled: boolean;
@@ -492,11 +891,15 @@ export interface CmsPostPage {
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
+  headerPreset?: EcommerceMenuPresetId;
+  theme?: ThemeTypographyAndColorConfig;
   geolocationEnabled: boolean;
   hideOutOfStock: boolean;
   currency: CurrencyConfig;
   gateways: GatewaySetting[];
   shiprocket: ShiprocketConfig;
+  shippingMethods?: ShippingMethodOption[];
+  courierPartners?: CourierPartnerConfig[];
   email: EmailConfig;
   auth: AuthSecurityConfig;
   homepage: HomepageContent;
@@ -516,14 +919,28 @@ export interface ProductVariant {
   sku?: string;
   stock?: number;
   weightKg?: number;
+  colorCode?: string;
   imageUrl?: string;
   galleryUrls?: string[];
   attributes?: Record<string, string>;
+  enabled?: boolean;
+}
+
+export interface AttributeOptionTerm {
+  label: string;
+  colorCode?: string;
+  imageUrl?: string;
+  galleryUrls?: string[];
+  priceDelta?: number;
 }
 
 export interface ProductAttribute {
   name: string;
   options: string[];
+  terms?: AttributeOptionTerm[];
+  usedForVariations?: boolean;
+  visibleInSpecs?: boolean;
+  displayStyle?: 'dropdown' | 'swatch_dropdown' | 'buttons';
 }
 
 export interface Product {
@@ -570,6 +987,16 @@ export interface Product {
   countdownEnabled?: boolean;
   countdownLabel?: string;
   countdownEndsAt?: string;
+  shiprocketSync?: {
+    enabled: boolean;
+    shiprocketProductId?: string;
+    hsnCode?: string;
+    lengthCm?: number;
+    breadthCm?: number;
+    heightCm?: number;
+    lastSyncedAt?: string;
+    syncStatus?: 'not_synced' | 'synced' | 'queued';
+  };
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;
@@ -579,6 +1006,8 @@ export interface CartItem {
   productId: string;
   variantId: string;
   quantity: number;
+  selectedOptions?: Record<string, string>;
+  customVariantLabel?: string;
 }
 
 export type PaymentMethod = 'prepaid' | 'cod';
@@ -612,6 +1041,7 @@ export interface DigitalDownloadGrant {
 
 export interface ShipmentInfo {
   provider: string;
+  carrierId?: string;
   shipmentId: string;
   awbCode: string;
   courierName: string;
@@ -619,6 +1049,7 @@ export interface ShipmentInfo {
   trackingUrl: string;
   status: 'scheduled' | 'in_transit' | 'delivered';
   syncedWithLiveApi: boolean;
+  updatedAt?: string;
 }
 
 export interface OrderNote {
@@ -661,6 +1092,8 @@ export interface Order {
   couponDiscount?: number;
   shippingFee: number;
   shippingZoneName?: string;
+  shippingMethodId?: string;
+  shippingMethodName?: string;
   taxAmount?: number;
   taxBreakdownLabel?: string;
   totalAmount: number;

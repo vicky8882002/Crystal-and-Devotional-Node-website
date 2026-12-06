@@ -15,8 +15,13 @@ interface CartDrawerProps {
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
   onClose: () => void;
-  onUpdateQty: (productId: string, variantId: string, delta: number) => void;
-  onRemoveItem: (productId: string, variantId: string) => void;
+  onUpdateQty: (
+    productId: string,
+    variantId: string,
+    delta: number,
+    customVariantLabel?: string,
+  ) => void;
+  onRemoveItem: (productId: string, variantId: string, customVariantLabel?: string) => void;
   onQuickAddProduct?: (product: Product) => void;
   onGoToCartPage: () => void;
 }
@@ -44,20 +49,66 @@ export function CartDrawer({
     .map((item) => {
       const product = products.find((p) => p.id === item.productId);
       if (!product) return null;
-      const variant = product.variants.find((v) => v.id === item.variantId) || product.variants[0];
-      const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
+      const optEntries = Object.entries(item.selectedOptions || {}).filter(([, v]) => Boolean(v));
+      const matchedByAttrs =
+        optEntries.length > 0
+          ? product.variants.find(
+              (v) =>
+                v.enabled !== false &&
+                v.attributes &&
+                optEntries.every(
+                  ([k, val]) =>
+                    String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
+                ),
+            )
+          : undefined;
+      const variant =
+        matchedByAttrs ||
+        product.variants.find((v) => v.id === item.variantId) ||
+        product.variants[0];
+
+      let termPriceDelta = 0;
+      let termImageUrl = '';
+      if (!matchedByAttrs && optEntries.length > 0 && Array.isArray(product.attributes)) {
+        for (const [attrName, optVal] of optEntries) {
+          const attrDef = product.attributes.find(
+            (a) => a.name.toLowerCase() === attrName.toLowerCase(),
+          );
+          const term = attrDef?.terms?.find(
+            (t) => t.label.toLowerCase() === String(optVal).toLowerCase(),
+          );
+          if (term) {
+            if (typeof term.priceDelta === 'number') termPriceDelta += term.priceDelta;
+            if (!termImageUrl && term.imageUrl) termImageUrl = term.imageUrl;
+          }
+        }
+      }
+
+      const unitPrice = Math.max(
+        1,
+        product.salePrice + (variant?.priceDelta || 0) + termPriceDelta,
+      );
+      const displayLabel =
+        item.customVariantLabel ||
+        (optEntries.length > 0
+          ? optEntries.map(([k, v]) => `${k}: ${v}`).join(' · ')
+          : variant?.label || 'Standard');
+      const displayImage = termImageUrl || variant?.imageUrl || product.imageUrl;
+
       subtotal += unitPrice * item.quantity;
       if (product.prepaidBonusEligible) prepaidGiftEligible = true;
       (product.crossSellProductIds || []).forEach((id) => {
         if (!cartProductIds.has(id)) crossSellIds.add(id);
       });
-      return {item, product, variant, unitPrice};
+      return {item, product, variant, unitPrice, displayLabel, displayImage};
     })
     .filter(Boolean) as Array<{
     item: CartItem;
     product: Product;
     variant: Product['variants'][0] | undefined;
     unitPrice: number;
+    displayLabel: string;
+    displayImage: string;
   }>;
 
   if (subtotal >= 999) prepaidGiftEligible = true;
@@ -101,14 +152,14 @@ export function CartDrawer({
             </div>
           ) : (
             <>
-              {resolved.map(({item, product, variant, unitPrice}) => (
+              {resolved.map(({item, product, unitPrice, displayLabel, displayImage}) => (
                 <div
-                  key={`${item.productId}-${item.variantId}`}
+                  key={`${item.productId}-${item.variantId}-${item.customVariantLabel || ''}`}
                   className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex gap-3.5"
                 >
                   <div className="w-20 h-20 rounded bg-[#F3ECE1] overflow-hidden shrink-0">
                     <ResilientImage
-                      src={variant?.imageUrl || product.imageUrl}
+                      src={displayImage}
                       alt={product.name}
                       className="w-full h-full object-cover"
                     />
@@ -120,21 +171,28 @@ export function CartDrawer({
                       </p>
                       <button
                         type="button"
-                        onClick={() => onRemoveItem(item.productId, item.variantId)}
+                        onClick={() =>
+                          onRemoveItem(item.productId, item.variantId, item.customVariantLabel)
+                        }
                         aria-label={`Remove ${product.name}`}
                         className="text-[#8C7E70] hover:text-[#7A241D] p-1 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                    <p className="text-xs text-[#6B5E52] truncate mb-2">
-                      {variant?.label || 'Standard'}
-                    </p>
+                    <p className="text-xs text-[#6B5E52] truncate mb-2">{displayLabel}</p>
                     <div className="flex items-center justify-between">
                       <div className="inline-flex items-center border border-[#E4D9C8] rounded bg-[#FAF7F2]">
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(item.productId, item.variantId, -1)}
+                          onClick={() =>
+                            onUpdateQty(
+                              item.productId,
+                              item.variantId,
+                              -1,
+                              item.customVariantLabel,
+                            )
+                          }
                           className="w-7 h-7 flex items-center justify-center text-[#1F1A16] cursor-pointer"
                           aria-label="Decrease quantity"
                         >
@@ -145,7 +203,14 @@ export function CartDrawer({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(item.productId, item.variantId, 1)}
+                          onClick={() =>
+                            onUpdateQty(
+                              item.productId,
+                              item.variantId,
+                              1,
+                              item.customVariantLabel,
+                            )
+                          }
                           className="w-7 h-7 flex items-center justify-center text-[#1F1A16] cursor-pointer"
                           aria-label="Increase quantity"
                         >

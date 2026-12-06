@@ -58,6 +58,9 @@ $cartCount = array_sum($_SESSION['cart'] ?? []);
     <?php if ($trackedOrder): ?>
       <div class="box">
         <h2 style="font-size: 26px; margin-bottom: 8px;">Order <?= e($trackedOrder['order_number']) ?></h2>
+        <p style="font-size: 13px; color: var(--ink-muted); margin-bottom: 8px;">
+          Invoice Reference: <strong><?= e(format_invoice_number($pdo, (string)$trackedOrder['order_number'])) ?></strong>
+        </p>
         <p style="font-size: 14px; margin-bottom: 10px;">
           Status: <strong style="text-transform: capitalize;"><?= e($trackedOrder['status']) ?></strong> ·
           Payment: <?= e($trackedOrder['payment_gateway']) ?> ·
@@ -65,10 +68,23 @@ $cartCount = array_sum($_SESSION['cart'] ?? []);
         </p>
         <p style="font-size: 13px; color: var(--ink-muted);">
           Delivery: <?= e($trackedOrder['address']) ?>, <?= e($trackedOrder['city']) ?> - <?= e($trackedOrder['pin_code']) ?>
+          <?php if (!empty($trackedOrder['shipping_method_name'])): ?>
+            <br />Shipping Method: <strong><?= e((string)$trackedOrder['shipping_method_name']) ?></strong> (<?= format_price((float)($trackedOrder['shipping_fee'] ?? 0)) ?>)
+          <?php endif; ?>
         </p>
-        <?php if (!empty($trackedOrder['shiprocket_awb'])): ?>
+        <?php if (!empty($trackedOrder['shiprocket_awb']) || !empty($trackedOrder['courier_name'])): ?>
           <div class="prepaid-box" style="margin-top: 14px;">
-            Shiprocket AWB Code: <strong><?= e($trackedOrder['shiprocket_awb']) ?></strong>
+            <?php if (!empty($trackedOrder['courier_name'])): ?>
+              Courier Partner: <strong><?= e((string)$trackedOrder['courier_name']) ?></strong> ·
+            <?php endif; ?>
+            <?php if (!empty($trackedOrder['shiprocket_awb'])): ?>
+              Tracking / AWB Code: <strong><?= e((string)$trackedOrder['shiprocket_awb']) ?></strong>
+            <?php endif; ?>
+            <?php if (!empty($trackedOrder['tracking_url']) && is_safe_external_url((string)$trackedOrder['tracking_url'])): ?>
+              <div style="margin-top: 6px;">
+                <a href="<?= e((string)$trackedOrder['tracking_url']) ?>" target="_blank" rel="noopener noreferrer" style="text-decoration:underline; font-weight:600;">Open Live Courier Tracking &rarr;</a>
+              </div>
+            <?php endif; ?>
           </div>
         <?php endif; ?>
       </div>

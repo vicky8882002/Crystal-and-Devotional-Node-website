@@ -4,8 +4,11 @@ import {
   Edit3,
   FileSpreadsheet,
   FileText,
+  Globe2,
+  KeyRound,
   Mail,
   MessageSquarePlus,
+  PackageCheck,
   Plus,
   Printer,
   RefreshCw,
@@ -17,20 +20,24 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import {useState, type ChangeEvent, type FormEvent} from 'react';
+import {useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
+  DEFAULT_COURIER_PARTNERS,
+  DEFAULT_SHIPPING_METHODS,
   formatINR,
   type AdminRole,
   type CartItem,
   type Coupon,
   type CouponDiscountType,
   type CouponEligibility,
+  type CourierPartnerConfig,
   type Order,
   type OrderStatus,
   type PaymentMethod,
   type Product,
   type ProductReview,
   type ShippingClassRule,
+  type ShippingMethodOption,
   type ShippingZone,
   type StoreSettings,
   type TaxClassRule,
@@ -106,6 +113,7 @@ export function OrdersExtendedManager({
   const [showManualForm, setShowManualForm] = useState(false);
 
   // Manual Order State
+  const [manOrderNumber, setManOrderNumber] = useState('');
   const [manName, setManName] = useState('');
   const [manPhone, setManPhone] = useState('');
   const [manEmail, setManEmail] = useState('');
@@ -117,6 +125,12 @@ export function OrdersExtendedManager({
   const [manGotra, setManGotra] = useState('');
   const [manPayment, setManPayment] = useState<PaymentMethod>('prepaid');
   const [manCoupon, setManCoupon] = useState('');
+  const [manShippingMethodId, setManShippingMethodId] = useState<string>(
+    () => settings?.shippingMethods?.[0]?.id || DEFAULT_SHIPPING_METHODS[0]?.id || '',
+  );
+  const [manCustomShippingFee, setManCustomShippingFee] = useState('');
+  const [manCourierId, setManCourierId] = useState('shiprocket');
+  const [manAwb, setManAwb] = useState('');
   const [manNote, setManNote] = useState('');
   const [manItems, setManItems] = useState<CartItem[]>(() =>
     products[0]
@@ -125,8 +139,9 @@ export function OrdersExtendedManager({
   );
   const [submittingManual, setSubmittingManual] = useState(false);
 
-  // Active Order Drawer States (edit / refund / notes / shipping label preview)
+  // Active Order Drawer States (edit / refund / notes / shipping label preview / courier swap)
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editOrderNumber, setEditOrderNumber] = useState('');
   const [editCustomerName, setEditCustomerName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editEmail, setEditEmail] = useState('');
@@ -141,6 +156,16 @@ export function OrdersExtendedManager({
   const [editEmailSubject, setEditEmailSubject] = useState('');
   const [editEmailBody, setEditEmailBody] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const [courierModalOrder, setCourierModalOrder] = useState<Order | null>(null);
+  const [courierOrderNumber, setCourierOrderNumber] = useState('');
+  const [courierCarrierId, setCourierCarrierId] = useState('shiprocket');
+  const [courierCustomName, setCourierCustomName] = useState('');
+  const [courierAwb, setCourierAwb] = useState('');
+  const [courierTrackingUrl, setCourierTrackingUrl] = useState('');
+  const [courierStatus, setCourierStatus] = useState<OrderStatus>('shipped');
+  const [courierNotifyEmail, setCourierNotifyEmail] = useState(true);
+  const [savingCourier, setSavingCourier] = useState(false);
 
   const [refundOrder, setRefundOrder] = useState<Order | null>(null);
   const [refundAmount, setRefundAmount] = useState('');
@@ -160,8 +185,67 @@ export function OrdersExtendedManager({
   const canModifyOrders = adminRole === 'super_admin' || adminRole === 'order_fulfillment' || adminRole === 'support';
   const canRefund = adminRole === 'super_admin' || adminRole === 'order_fulfillment';
 
+  const courierCatalog: CourierPartnerConfig[] =
+    settings?.courierPartners && settings.courierPartners.length > 0
+      ? settings.courierPartners
+      : DEFAULT_COURIER_PARTNERS;
+  const availableShippingOptions: ShippingMethodOption[] =
+    settings?.shippingMethods && settings.shippingMethods.length > 0
+      ? settings.shippingMethods
+      : DEFAULT_SHIPPING_METHODS;
+
+  function openCourierModal(o: Order) {
+    setCourierModalOrder(o);
+    setCourierOrderNumber(o.orderNumber);
+    setCourierCarrierId(o.shipment?.carrierId || 'shiprocket');
+    setCourierCustomName(o.shipment?.courierName || '');
+    setCourierAwb(o.shipment?.awbCode || '');
+    setCourierTrackingUrl(o.shipment?.trackingUrl || '');
+    setCourierStatus(o.status === 'processing' ? 'shipped' : o.status);
+    setCourierNotifyEmail(Boolean(o.email));
+  }
+
+  async function handleSaveCourierSwap(e: FormEvent) {
+    e.preventDefault();
+    if (!courierModalOrder) return;
+    setSavingCourier(true);
+    onError('');
+    try {
+      const selectedPartner = courierCatalog.find((c) => c.id === courierCarrierId);
+      const res = await fetch(`/api/admin/orders/${courierModalOrder.id}/courier`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          orderNumber: courierOrderNumber.trim(),
+          carrierId: courierCarrierId,
+          courierName: courierCustomName.trim() || selectedPartner?.name || courierCarrierId,
+          awbCode: courierAwb.trim(),
+          trackingUrl: courierTrackingUrl.trim(),
+          status: courierStatus,
+          notifyCustomer: courierNotifyEmail,
+        }),
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        onError(data.error || 'Could not update courier assignment.');
+        return;
+      }
+      setCourierModalOrder(null);
+      await onRefresh();
+      onFeedback(
+        `Courier updated to ${data.order.shipment?.courierName || courierCarrierId} for ${data.order.orderNumber}.`,
+      );
+    } finally {
+      setSavingCourier(false);
+    }
+  }
+
   function openEditModal(o: Order) {
     setEditingOrder(o);
+    setEditOrderNumber(o.orderNumber);
     setEditCustomerName(o.customerName);
     setEditPhone(o.phone);
     setEditEmail(o.email);
@@ -192,6 +276,7 @@ export function OrdersExtendedManager({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          orderNumber: editOrderNumber.trim(),
           customerName: editCustomerName,
           phone: editPhone,
           email: editEmail,
@@ -234,6 +319,7 @@ export function OrdersExtendedManager({
     }
     setSubmittingManual(true);
     try {
+      const courierPartner = courierCatalog.find((c) => c.id === manCourierId);
       const res = await fetch('/api/admin/orders/manual', {
         method: 'POST',
         headers: {
@@ -241,6 +327,7 @@ export function OrdersExtendedManager({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          manualOrderNumber: manOrderNumber.trim() || undefined,
           customerName: manName,
           phone: phoneCheck.normalized,
           email: manEmail,
@@ -252,6 +339,11 @@ export function OrdersExtendedManager({
           gotraNote: manGotra,
           paymentMethod: manPayment,
           couponCode: manCoupon,
+          selectedShippingMethodId: manShippingMethodId || undefined,
+          customShippingFee: manCustomShippingFee.trim() !== '' ? Number(manCustomShippingFee) : undefined,
+          preferredCarrierId: manCourierId || undefined,
+          preferredCourierName: courierPartner?.name || undefined,
+          awbCode: manAwb.trim() || undefined,
           items: manItems,
           note: manNote,
         }),
@@ -261,6 +353,7 @@ export function OrdersExtendedManager({
         onError(data.error || 'Failed to place manual order.');
         return;
       }
+      setManOrderNumber('');
       setManName('');
       setManPhone('');
       setManEmail('');
@@ -270,6 +363,8 @@ export function OrdersExtendedManager({
       setManPin('');
       setManGotra('');
       setManCoupon('');
+      setManCustomShippingFee('');
+      setManAwb('');
       setManNote('');
       setShowManualForm(false);
       await onRefresh();
@@ -499,6 +594,7 @@ export function OrdersExtendedManager({
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <input placeholder="Manual Order ID (optional e.g. WH-105)" value={manOrderNumber} onChange={(e) => setManOrderNumber(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular" />
             <input required placeholder="Devotee Full Name *" value={manName} onChange={(e) => setManName(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input required placeholder="Phone (+91 or country) *" value={manPhone} onChange={(e) => setManPhone(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input type="email" placeholder="Customer Email (optional)" value={manEmail} onChange={(e) => setManEmail(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
@@ -513,6 +609,23 @@ export function OrdersExtendedManager({
               <option value="cod">Cash on Delivery (COD)</option>
             </select>
             <input placeholder="Coupon Code (optional)" value={manCoupon} onChange={(e) => setManCoupon(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
+            <select value={manShippingMethodId} onChange={(e) => setManShippingMethodId(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+              <option value="">Auto-Match Shipping Zone</option>
+              {availableShippingOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({formatINR(m.price)})
+                </option>
+              ))}
+            </select>
+            <input type="number" min={0} placeholder="Custom Shipping Fee ₹ (opt)" value={manCustomShippingFee} onChange={(e) => setManCustomShippingFee(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
+            <select value={manCourierId} onChange={(e) => setManCourierId(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+              {courierCatalog.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Courier: {c.name} ({c.region.toUpperCase()})
+                </option>
+              ))}
+            </select>
+            <input placeholder="Initial AWB / Tracking # (opt)" value={manAwb} onChange={(e) => setManAwb(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular" />
           </div>
 
           <div className="space-y-2 border-t border-[#F3ECE1] pt-3">
@@ -724,7 +837,7 @@ export function OrdersExtendedManager({
                     </button>
                   )}
 
-                  {!order.shipment ? (
+                  {!order.shipment && (
                     <button
                       type="button"
                       disabled={dispatchingOrderId === order.id}
@@ -732,12 +845,23 @@ export function OrdersExtendedManager({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
                     >
                       <Truck className="w-3.5 h-3.5" />
-                      <span>{dispatchingOrderId === order.id ? 'Scheduling...' : 'Shiprocket'}</span>
+                      <span>{dispatchingOrderId === order.id ? 'Scheduling...' : 'Auto Shiprocket'}</span>
                     </button>
-                  ) : (
-                    <span className="text-xs font-mono-tabular font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2.5 py-1 rounded">
-                      {order.shipment.courierName} · AWB: {order.shipment.awbCode}
-                    </span>
+                  )}
+
+                  {canModifyOrders && (
+                    <button
+                      type="button"
+                      onClick={() => openCourierModal(order)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border border-[#9A6F26] text-[#7A241D] bg-[#F8F2E6] hover:bg-[#EFE2CB] rounded cursor-pointer"
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      <span>
+                        {order.shipment
+                          ? `${order.shipment.courierName}${order.shipment.awbCode ? ` (${order.shipment.awbCode})` : ''} · Swap`
+                          : 'Assign / Swap Courier'}
+                      </span>
+                    </button>
                   )}
 
                   <select
@@ -832,16 +956,23 @@ export function OrdersExtendedManager({
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[10px] text-[#6B5E52] mb-0.5">Order ID (Manual Editable)</label>
+                <input value={editOrderNumber} onChange={(e) => setEditOrderNumber(e.target.value)} placeholder="ORD-1001" className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular" />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[#6B5E52] mb-0.5">Status</label>
+                <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as OrderStatus)} className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <option value="processing">Processing</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="refunded">Refunded</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
               <input value={editCustomerName} onChange={(e) => setEditCustomerName(e.target.value)} placeholder="Customer Name" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
               <input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="Phone" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
-              <input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="Email" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
-              <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as OrderStatus)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
-                <option value="processing">Processing</option>
-                <option value="shipped">Shipped</option>
-                <option value="delivered">Delivered</option>
-                <option value="refunded">Refunded</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
+              <input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="Email" className="sm:col-span-2 px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
               <input value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="Address" className="sm:col-span-2 px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
               <input value={editCity} onChange={(e) => setEditCity(e.target.value)} placeholder="City" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
               <input value={editState} onChange={(e) => setEditState(e.target.value)} placeholder="State" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
@@ -877,6 +1008,127 @@ export function OrdersExtendedManager({
               </button>
               <button type="submit" disabled={savingEdit} className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] rounded cursor-pointer">
                 {savingEdit ? 'Saving...' : 'Save Order Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Last-Moment Courier Partner Swap & Manual Order ID Modal */}
+      {courierModalOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveCourierSwap} className="bg-white border border-[#E4D9C8] rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Switch Courier Partner / AWB — {courierModalOrder.orderNumber}
+              </h3>
+              <button type="button" onClick={() => setCourierModalOrder(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#6B5E52]">
+              Swap between Shiprocket, India couriers (Delhivery, Blue Dart, DTDC), or Global couriers (DHL, FedEx, UPS, Aramex) even after initial booking.
+            </p>
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Order ID (Editable)</label>
+                  <input
+                    required
+                    value={courierOrderNumber}
+                    onChange={(e) => setCourierOrderNumber(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Order Status</label>
+                  <select
+                    value={courierStatus}
+                    onChange={(e) => setCourierStatus(e.target.value as OrderStatus)}
+                    className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  >
+                    <option value="processing">Processing</option>
+                    <option value="shipped">Shipped</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="cancelled">Cancelled</option>
+                    <option value="refunded">Refunded</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Select Courier Partner (India / Global)</label>
+                <select
+                  value={courierCarrierId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setCourierCarrierId(nextId);
+                    const p = courierCatalog.find((c) => c.id === nextId);
+                    if (p) {
+                      setCourierCustomName(p.name);
+                      if (p.trackingUrlTemplate && courierAwb.trim()) {
+                        setCourierTrackingUrl(
+                          p.trackingUrlTemplate.replace('{awb}', encodeURIComponent(courierAwb.trim())),
+                        );
+                      }
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  {courierCatalog.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.region.toUpperCase()}) {c.secretConfigured ? '· Key Configured' : ''}
+                    </option>
+                  ))}
+                  <option value="local_pickup">Local Pickup Desk Counter</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Display Courier Label</label>
+                  <input
+                    value={courierCustomName}
+                    onChange={(e) => setCourierCustomName(e.target.value)}
+                    placeholder="e.g. Blue Dart Air Priority"
+                    className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">AWB / Waybill Number</label>
+                  <input
+                    value={courierAwb}
+                    onChange={(e) => setCourierAwb(e.target.value)}
+                    placeholder="Enter AWB or leave blank to auto-generate"
+                    className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Live Tracking URL (Auto-built if blank)</label>
+                <input
+                  value={courierTrackingUrl}
+                  onChange={(e) => setCourierTrackingUrl(e.target.value)}
+                  placeholder="https://shiprocket.co/tracking/..."
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              {courierModalOrder.email && (
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={courierNotifyEmail}
+                    onChange={(e) => setCourierNotifyEmail(e.target.checked)}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Email updated courier &amp; AWB tracking details to {courierModalOrder.email}</span>
+                </label>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCourierModalOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#CDBEAA] rounded cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingCourier} className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] rounded cursor-pointer">
+                {savingCourier ? 'Updating Courier...' : 'Save Courier Swap'}
               </button>
             </div>
           </form>
@@ -1495,18 +1747,150 @@ export function CouponsManagerTab({
 }
 
 interface ShippingAndTaxTabProps {
+  token: string;
   settings: StoreSettings;
   setSettings: (next: StoreSettings) => void;
   savingSettings: boolean;
   onSaveSettings: (next: StoreSettings) => Promise<void>;
+  onFeedback: (msg: string) => void;
+  onError: (msg: string) => void;
 }
 
 export function ShippingAndTaxTab({
+  token,
   settings,
   setSettings,
   savingSettings,
   onSaveSettings,
+  onFeedback,
+  onError,
 }: ShippingAndTaxTabProps) {
+  const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
+  const [secretStatusMap, setSecretStatusMap] = useState<Record<string, boolean>>({});
+  const [savingSecretId, setSavingSecretId] = useState('');
+  const [syncingAllProducts, setSyncingAllProducts] = useState(false);
+
+  const shippingMethods =
+    settings.shippingMethods && settings.shippingMethods.length > 0
+      ? settings.shippingMethods
+      : DEFAULT_SHIPPING_METHODS;
+  const courierPartners =
+    settings.courierPartners && settings.courierPartners.length > 0
+      ? settings.courierPartners
+      : DEFAULT_COURIER_PARTNERS;
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/admin/couriers/secrets-status', {
+      headers: {Authorization: `Bearer ${token}`},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: {secretsConfigured?: Record<string, boolean>} | null) => {
+        if (d?.secretsConfigured) setSecretStatusMap(d.secretsConfigured);
+      })
+      .catch(() => {});
+  }, [token]);
+
+  function addShippingMethod(presetType: ShippingMethodOption['type'] = 'flat_rate') {
+    const m: ShippingMethodOption = {
+      id: `ship-${Date.now().toString().slice(-5)}`,
+      name:
+        presetType === 'local_pickup'
+          ? 'Local Store Pickup Desk'
+          : presetType === 'live_carrier'
+            ? 'Live Express Courier'
+            : 'Regional Standard Shipping',
+      type: presetType,
+      region: 'india',
+      price: presetType === 'local_pickup' ? 0 : 99,
+      freeOverAmount: presetType === 'local_pickup' ? 0 : 1499,
+      estimatedDays: presetType === 'local_pickup' ? 'Same-day pickup' : '2–4 business days',
+      addressOrNote: presetType === 'local_pickup' ? 'Main Sanctum Store Counter' : '',
+      enabled: true,
+    };
+    setSettings({...settings, shippingMethods: [...shippingMethods, m]});
+  }
+
+  function addCourierPartner() {
+    const cp: CourierPartnerConfig = {
+      id: `custom-${Date.now().toString().slice(-5)}`,
+      name: 'Custom Courier Partner',
+      region: 'global',
+      enabled: true,
+      autoSyncOrders: false,
+      mode: 'test',
+      accountKeyOrId: '',
+      trackingUrlTemplate: 'https://track.example.com/{awb}',
+      secretConfigured: false,
+    };
+    setSettings({...settings, courierPartners: [...courierPartners, cp]});
+  }
+
+  async function handleSaveCourierSecret(partnerId: string) {
+    const val = (secretInputs[partnerId] || '').trim();
+    if (!val) {
+      onError('Enter an API secret / token before saving.');
+      return;
+    }
+    setSavingSecretId(partnerId);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/couriers/secrets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({partnerId, secretValue: val}),
+      });
+      const data = (await res.json()) as {
+        secretsConfigured?: Record<string, boolean>;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Could not save courier API secret.');
+        return;
+      }
+      if (data.secretsConfigured) setSecretStatusMap(data.secretsConfigured);
+      setSecretInputs((prev) => ({...prev, [partnerId]: ''}));
+      setSettings({
+        ...settings,
+        courierPartners: courierPartners.map((c) =>
+          c.id === partnerId ? {...c, secretConfigured: true} : c,
+        ),
+      });
+      onFeedback(`Encrypted/server-only API secret saved for ${partnerId}.`);
+    } finally {
+      setSavingSecretId('');
+    }
+  }
+
+  async function handleSyncAllProductsShiprocket() {
+    setSyncingAllProducts(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/products/shiprocket-sync-all', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        syncedCount?: number;
+        totalProducts?: number;
+        mode?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Shiprocket catalog sync failed.');
+        return;
+      }
+      onFeedback(
+        `Synced ${data.syncedCount || 0} catalog products with Shiprocket (${data.mode || 'catalog sync'}).`,
+      );
+    } finally {
+      setSyncingAllProducts(false);
+    }
+  }
+
   function addShippingZone() {
     const z: ShippingZone = {
       id: `zone-${Date.now().toString().slice(-5)}`,
@@ -1706,13 +2090,175 @@ export function ShippingAndTaxTab({
         </div>
       </div>
 
-      {/* Local Pickup & Live Carrier Toggle */}
-      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3 text-xs">
-        <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-          Local Pickup &amp; Live Carrier Integration
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-center gap-2 cursor-pointer">
+      {/* Shipping Methods & Local Pickup Options (Add / Delete / Price Shown at Checkout) */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Shipping Methods &amp; Local Pickup Manager ({shippingMethods.length})
+            </h2>
+            <p className="text-[11px] text-[#6B5E52] mt-0.5">
+              Add or delete shipping carriers and Local Pickup desks with transparent prices displayed to buyers at Checkout.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => addShippingMethod('live_carrier')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-[#1F1A16] rounded cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Shipping Method</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addShippingMethod('local_pickup')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-[#7A241D] bg-[#F8F2E6] border border-[#9A6F26] rounded cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Local Pickup Desk</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {shippingMethods.map((sm, idx) => (
+            <div key={sm.id} className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+                  <input
+                    value={sm.name}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, name: e.target.value};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    placeholder="Shipping / Pickup Title"
+                    className="flex-1 min-w-[200px] font-semibold px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  />
+                  <select
+                    value={sm.type}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, type: e.target.value as ShippingMethodOption['type']};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    className="px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  >
+                    <option value="live_carrier">Live Carrier Rate</option>
+                    <option value="flat_rate">Flat Rate Shipping</option>
+                    <option value="local_pickup">Local Pickup Counter</option>
+                  </select>
+                  <select
+                    value={sm.region}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, region: e.target.value as ShippingMethodOption['region']};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    className="px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  >
+                    <option value="india">India</option>
+                    <option value="global">Global / International</option>
+                    <option value="all">All Regions</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={sm.enabled}
+                      onChange={(e) => {
+                        const next = [...shippingMethods];
+                        next[idx] = {...sm, enabled: e.target.checked};
+                        setSettings({...settings, shippingMethods: next});
+                      }}
+                      className="accent-[#7A241D]"
+                    />
+                    <span>Show at Checkout</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings({
+                        ...settings,
+                        shippingMethods: shippingMethods.filter((_, i) => i !== idx),
+                      })
+                    }
+                    title="Delete shipping method"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[#7A241D] hover:bg-[#7A241D]/10 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Price Shown to Customer (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={sm.price}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, price: Math.max(0, Number(e.target.value || 0))};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Free Over Subtotal (₹, 0 = Never)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={sm.freeOverAmount || 0}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, freeOverAmount: Math.max(0, Number(e.target.value || 0))};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Estimated Transit / SLA</label>
+                  <input
+                    value={sm.estimatedDays || ''}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, estimatedDays: e.target.value};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    placeholder="3-5 business days"
+                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    {sm.type === 'local_pickup' ? 'Pickup Counter Address' : 'Carrier / Region Note'}
+                  </label>
+                  <input
+                    value={sm.addressOrNote || ''}
+                    onChange={(e) => {
+                      const next = [...shippingMethods];
+                      next[idx] = {...sm, addressOrNote: e.target.value};
+                      setSettings({...settings, shippingMethods: next});
+                    }}
+                    placeholder={sm.type === 'local_pickup' ? 'Kashi Desk Address...' : 'Optional note'}
+                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-2 border-t border-[#F3ECE1] grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
               checked={Boolean(settings.shiprocket.localPickupEnabled)}
@@ -1724,7 +2270,7 @@ export function ShippingAndTaxTab({
               }
               className="accent-[#7A241D]"
             />
-            <span className="font-semibold">Enable Free Temple / Store Local Pickup at Checkout</span>
+            <span className="font-semibold">Quick Legacy Toggle: Always Expose Free Store Pickup</span>
           </label>
           <input
             value={settings.shiprocket.localPickupAddress || ''}
@@ -1734,9 +2280,303 @@ export function ShippingAndTaxTab({
                 shiprocket: {...settings.shiprocket, localPickupAddress: e.target.value},
               })
             }
-            placeholder="Local pickup warehouse / ashram address"
+            placeholder="Default local pickup store/ashram address"
             className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           />
+        </div>
+      </div>
+
+      {/* Shiprocket Auto Product Sync & India + Global Courier API Vault */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+              <Globe2 className="w-4 h-4 text-[#7A241D]" />
+              <span>India &amp; Global Courier APIs + Shiprocket Product Sync ({courierPartners.length})</span>
+            </h2>
+            <p className="text-[11px] text-[#6B5E52] mt-0.5">
+              Connect India &amp; Global logistics APIs securely (secrets stored only server-side) and enable automatic Shiprocket SKU &amp; shipping rate sync.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={syncingAllProducts}
+              onClick={() => void handleSyncAllProductsShiprocket()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+            >
+              <PackageCheck className="w-4 h-4" />
+              <span>{syncingAllProducts ? 'Syncing Catalog...' : 'Auto-Sync All Products to Shiprocket'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={addCourierPartner}
+              className="inline-flex items-center gap-1 px-3 py-2 font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Custom Partner</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Shiprocket Package Defaults & Auto Sync Switches */}
+        <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[#1F1A16]">
+              Shiprocket Catalog Sync &amp; Default Parcel Dimensions
+            </span>
+            <div className="flex flex-wrap gap-4">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={settings.shiprocket.autoSyncProducts !== false}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      shiprocket: {...settings.shiprocket, autoSyncProducts: e.target.checked},
+                    })
+                  }
+                  className="accent-[#7A241D]"
+                />
+                <span>Auto-Sync Products on Save</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={settings.shiprocket.autoShippingRateSync !== false}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      shiprocket: {...settings.shiprocket, autoShippingRateSync: e.target.checked},
+                    })
+                  }
+                  className="accent-[#7A241D]"
+                />
+                <span>Auto-Update Live Shipping Rates</span>
+              </label>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Pickup Location Name</label>
+              <input
+                value={settings.shiprocket.pickupLocation}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    shiprocket: {...settings.shiprocket, pickupLocation: e.target.value},
+                  })
+                }
+                className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Pickup PIN Code</label>
+              <input
+                value={settings.shiprocket.originPinCode}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    shiprocket: {...settings.shiprocket, originPinCode: e.target.value},
+                  })
+                }
+                className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Length (cm)</label>
+              <input
+                type="number"
+                value={settings.shiprocket.defaultLengthCm ?? 15}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    shiprocket: {...settings.shiprocket, defaultLengthCm: Number(e.target.value || 15)},
+                  })
+                }
+                className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Breadth (cm)</label>
+              <input
+                type="number"
+                value={settings.shiprocket.defaultBreadthCm ?? 12}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    shiprocket: {...settings.shiprocket, defaultBreadthCm: Number(e.target.value || 12)},
+                  })
+                }
+                className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Height (cm)</label>
+              <input
+                type="number"
+                value={settings.shiprocket.defaultHeightCm ?? 10}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    shiprocket: {...settings.shiprocket, defaultHeightCm: Number(e.target.value || 10)},
+                  })
+                }
+                className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* All India & Global Courier Partners Grid */}
+        <div className="space-y-3">
+          {courierPartners.map((cp, idx) => {
+            const isConfigured = Boolean(secretStatusMap[cp.id] || cp.secretConfigured);
+            return (
+              <div key={cp.id} className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${
+                        cp.region === 'india'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-blue-100 text-blue-900'
+                      }`}
+                    >
+                      {cp.region}
+                    </span>
+                    <input
+                      value={cp.name}
+                      onChange={(e) => {
+                        const next = [...courierPartners];
+                        next[idx] = {...cp, name: e.target.value};
+                        setSettings({...settings, courierPartners: next});
+                      }}
+                      className="font-semibold px-2.5 py-1 border border-[#E4D9C8] rounded bg-white min-w-[210px]"
+                    />
+                    <span
+                      className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                        isConfigured ? 'bg-[#2E6F40]/15 text-[#2E6F40]' : 'bg-white text-[#6B5E52] border border-[#E4D9C8]'
+                      }`}
+                    >
+                      {isConfigured ? 'API Secret Configured' : 'Manual / No Secret Yet'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <select
+                      value={cp.mode}
+                      onChange={(e) => {
+                        const next = [...courierPartners];
+                        next[idx] = {...cp, mode: e.target.value as 'test' | 'live'};
+                        setSettings({...settings, courierPartners: next});
+                      }}
+                      className="px-2 py-1 border border-[#E4D9C8] rounded bg-white"
+                    >
+                      <option value="test">Sandbox / Test</option>
+                      <option value="live">Production / Live</option>
+                    </select>
+                    <label className="inline-flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cp.enabled}
+                        onChange={(e) => {
+                          const next = [...courierPartners];
+                          next[idx] = {...cp, enabled: e.target.checked};
+                          setSettings({...settings, courierPartners: next});
+                        }}
+                        className="accent-[#7A241D]"
+                      />
+                      <span>Enabled</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cp.autoSyncOrders}
+                        onChange={(e) => {
+                          const next = [...courierPartners];
+                          next[idx] = {...cp, autoSyncOrders: e.target.checked};
+                          setSettings({...settings, courierPartners: next});
+                        }}
+                        className="accent-[#7A241D]"
+                      />
+                      <span>Auto-Sync Orders</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          courierPartners: courierPartners.filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="text-[#7A241D] cursor-pointer"
+                      title="Delete courier partner"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold mb-0.5">
+                      {cp.id === 'shiprocket' ? 'Shiprocket Email / Account ID' : 'API Key / Client ID / Merchant Code'}
+                    </label>
+                    <input
+                      value={cp.accountKeyOrId}
+                      onChange={(e) => {
+                        const next = [...courierPartners];
+                        next[idx] = {...cp, accountKeyOrId: e.target.value};
+                        setSettings({...settings, courierPartners: next});
+                      }}
+                      placeholder="Enter public key, client ID, or email"
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold mb-0.5">
+                      Tracking URL Template (use {'{awb}'})
+                    </label>
+                    <input
+                      value={cp.trackingUrlTemplate}
+                      onChange={(e) => {
+                        const next = [...courierPartners];
+                        next[idx] = {...cp, trackingUrlTemplate: e.target.value};
+                        setSettings({...settings, courierPartners: next});
+                      }}
+                      placeholder="https://.../tracking/{awb}"
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold mb-0.5 flex items-center gap-1">
+                      <KeyRound className="w-3 h-3 text-[#7A241D]" />
+                      <span>Server-Only API Secret / Token / Password</span>
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={secretInputs[cp.id] || ''}
+                        onChange={(e) =>
+                          setSecretInputs((prev) => ({...prev, [cp.id]: e.target.value}))
+                        }
+                        placeholder={isConfigured ? '•••••••• (Configured)' : 'Paste secret / password'}
+                        className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingSecretId === cp.id}
+                        onClick={() => void handleSaveCourierSecret(cp.id)}
+                        className="px-2.5 py-1.5 font-semibold text-white bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer shrink-0"
+                      >
+                        {savingSecretId === cp.id ? 'Saving...' : 'Save Secret'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

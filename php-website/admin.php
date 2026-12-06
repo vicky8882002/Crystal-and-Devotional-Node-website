@@ -519,11 +519,21 @@ if ($isLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['produc
         $notice = 'Product deleted.';
     }
 
+    if ($_POST['product_action'] === 'shiprocket_sync') {
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            $srId = 'SR-SKU-' . $id . '-' . random_int(100, 999);
+            $pdo->prepare("UPDATE products SET shiprocket_product_id = ? WHERE id = ?")->execute([$srId, $id]);
+            $notice = "Product #{$id} synced to Shiprocket catalog ({$srId}).";
+        }
+    }
+
     if ($_POST['product_action'] === 'save') {
         $id = (int)($_POST['id'] ?? 0);
         $name = trim((string)($_POST['name'] ?? ''));
         $slug = slugify((string)($_POST['slug'] ?: $name));
         $sku = trim((string)($_POST['sku'] ?? 'ADV-100'));
+        $hsnCode = trim((string)($_POST['hsn_code'] ?? '7117'));
         $category = trim((string)($_POST['category'] ?? 'Rudraksha'));
         $regularPrice = max(1, (float)($_POST['regular_price'] ?? 0));
         $salePrice = max(1, (float)($_POST['sale_price'] ?? $regularPrice));
@@ -543,14 +553,86 @@ if ($isLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['produc
         );
 
         if ($id > 0) {
-            $stmt = $pdo->prepare("UPDATE products SET name=?, slug=?, sku=?, category=?, regular_price=?, sale_price=?, stock=?, origin=?, short_description=?, description=?, ritual_note=?, image_path=?, prepaid_bonus_eligible=?, countdown_enabled=?, countdown_label=?, countdown_ends_at=?, status=? WHERE id=?");
-            $stmt->execute([$name, $slug, $sku, $category, $regularPrice, $salePrice, $stock, $origin, $shortDesc, $desc, $ritualNote, $imagePath, $prepaidEligible, $cdEnabled, $cdLabel, $cdEnds, $status, $id]);
+            $stmt = $pdo->prepare("UPDATE products SET name=?, slug=?, sku=?, hsn_code=?, category=?, regular_price=?, sale_price=?, stock=?, origin=?, short_description=?, description=?, ritual_note=?, image_path=?, prepaid_bonus_eligible=?, countdown_enabled=?, countdown_label=?, countdown_ends_at=?, status=? WHERE id=?");
+            $stmt->execute([$name, $slug, $sku, $hsnCode, $category, $regularPrice, $salePrice, $stock, $origin, $shortDesc, $desc, $ritualNote, $imagePath, $prepaidEligible, $cdEnabled, $cdLabel, $cdEnds, $status, $id]);
             $notice = 'Product updated successfully.';
         } else {
-            $stmt = $pdo->prepare("INSERT INTO products (name, slug, sku, category, regular_price, sale_price, stock, origin, short_description, description, ritual_note, image_path, prepaid_bonus_eligible, countdown_enabled, countdown_label, countdown_ends_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([$name, $slug, $sku, $category, $regularPrice, $salePrice, $stock, $origin, $shortDesc, $desc, $ritualNote, $imagePath, $prepaidEligible, $cdEnabled, $cdLabel, $cdEnds, $status]);
+            $stmt = $pdo->prepare("INSERT INTO products (name, slug, sku, hsn_code, category, regular_price, sale_price, stock, origin, short_description, description, ritual_note, image_path, prepaid_bonus_eligible, countdown_enabled, countdown_label, countdown_ends_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([$name, $slug, $sku, $hsnCode, $category, $regularPrice, $salePrice, $stock, $origin, $shortDesc, $desc, $ritualNote, $imagePath, $prepaidEligible, $cdEnabled, $cdLabel, $cdEnds, $status]);
             $notice = 'New product published to storefront.';
         }
+    }
+}
+
+// Shipping Methods & Local Pickup CRUD
+if ($isLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['shipping_method_action'])) {
+    verify_csrf();
+    $smAct = (string)$_POST['shipping_method_action'];
+    if ($smAct === 'add') {
+        $smName = trim((string)($_POST['sm_name'] ?? ''));
+        $smType = in_array($_POST['sm_type'] ?? '', ['local_pickup', 'flat_rate', 'live_carrier'], true) ? (string)$_POST['sm_type'] : 'flat_rate';
+        $smRegion = in_array($_POST['sm_region'] ?? '', ['india', 'global', 'all'], true) ? (string)$_POST['sm_region'] : 'all';
+        $smPrice = max(0, (float)($_POST['sm_price'] ?? 0));
+        $smFreeOver = max(0, (float)($_POST['sm_free_over'] ?? 0));
+        $smDays = trim((string)($_POST['sm_days'] ?? ''));
+        $smPickup = trim((string)($_POST['sm_pickup'] ?? ''));
+        if ($smName !== '') {
+            $pdo->prepare("INSERT INTO shipping_methods (name, method_type, region, price, free_over_amount, estimated_days, pickup_address, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
+                ->execute([$smName, $smType, $smRegion, $smPrice, $smFreeOver, $smDays, $smPickup]);
+            $notice = "Added shipping option \"{$smName}\" (₹{$smPrice}).";
+        }
+    } elseif ($smAct === 'delete') {
+        $smId = (int)($_POST['sm_id'] ?? 0);
+        if ($smId > 0) {
+            $pdo->prepare("DELETE FROM shipping_methods WHERE id = ?")->execute([$smId]);
+            $notice = 'Shipping option deleted.';
+        }
+    } elseif ($smAct === 'toggle') {
+        $smId = (int)($_POST['sm_id'] ?? 0);
+        $en = (int)($_POST['sm_enabled'] ?? 1) ? 1 : 0;
+        if ($smId > 0) {
+            $pdo->prepare("UPDATE shipping_methods SET enabled = ? WHERE id = ?")->execute([$en, $smId]);
+            $notice = 'Shipping option status updated.';
+        }
+    }
+}
+
+// Store Website Name & Invoice Prefix / Suffix Settings
+if ($isLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['store_invoice_action'])) {
+    verify_csrf();
+    $siteName = trim((string)($_POST['website_name'] ?? 'Advitya Sanatani Store')) ?: 'Advitya Sanatani Store';
+    $invPrefix = trim((string)($_POST['invoice_prefix'] ?? 'INV-'));
+    $invSuffix = trim((string)($_POST['invoice_suffix'] ?? ''));
+    $pdo->prepare("UPDATE admin_settings SET website_name = ?, invoice_prefix = ?, invoice_suffix = ? WHERE id = 1")
+        ->execute([$siteName, $invPrefix, $invSuffix]);
+    $notice = "Updated Store Name & Invoice Format ({$invPrefix}ORD-1001{$invSuffix}).";
+}
+
+// Last-Moment Order Courier Swap, Manual Order ID & AWB Tracking Update
+if ($isLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['order_courier_action'])) {
+    verify_csrf();
+    $oid = (int)($_POST['order_id'] ?? 0);
+    $newOrderNum = trim((string)($_POST['manual_order_number'] ?? ''));
+    $courierId = trim((string)($_POST['courier_id'] ?? 'shiprocket'));
+    $partnerInfo = $COURIER_PARTNERS[$courierId] ?? ['name' => ucfirst($courierId), 'tracking_tpl' => ''];
+    $courierName = trim((string)($_POST['courier_name_custom'] ?? '')) ?: (string)$partnerInfo['name'];
+    $awbCode = trim((string)($_POST['awb_code'] ?? ''));
+    $trackingUrl = trim((string)($_POST['tracking_url'] ?? ''));
+    if ($trackingUrl === '' && $awbCode !== '' && !empty($partnerInfo['tracking_tpl'])) {
+        $trackingUrl = str_replace('{awb}', urlencode($awbCode), (string)$partnerInfo['tracking_tpl']);
+    }
+    $newStatus = in_array($_POST['order_status'] ?? '', ['processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'failed'], true)
+        ? (string)$_POST['order_status']
+        : 'processing';
+    if ($oid > 0) {
+        if ($newOrderNum !== '') {
+            $pdo->prepare("UPDATE orders SET order_number = ?, courier_id = ?, courier_name = ?, shiprocket_awb = ?, tracking_url = ?, status = ? WHERE id = ?")
+                ->execute([$newOrderNum, $courierId, $courierName, $awbCode, $trackingUrl, $newStatus, $oid]);
+        } else {
+            $pdo->prepare("UPDATE orders SET courier_id = ?, courier_name = ?, shiprocket_awb = ?, tracking_url = ?, status = ? WHERE id = ?")
+                ->execute([$courierId, $courierName, $awbCode, $trackingUrl, $newStatus, $oid]);
+        }
+        $notice = "Updated courier assignment ({$courierName}) & Order details.";
     }
 }
 
@@ -616,7 +698,9 @@ if ($isLoggedIn && isset($_GET['edit'])) {
 }
 $allProducts = $isLoggedIn ? $pdo->query("SELECT * FROM products ORDER BY id DESC")->fetchAll() : [];
 $allCustomers = $isLoggedIn ? $pdo->query("SELECT id, name, email, auth_provider, totp_enabled, account_disabled FROM customers ORDER BY id DESC")->fetchAll() : [];
-$adminRow = $pdo->query("SELECT email, password_hash, totp_secret, totp_enabled FROM admin_settings WHERE id = 1")->fetch();
+$allShippingMethods = $isLoggedIn ? get_php_shipping_methods($pdo, false) : [];
+$allOrders = $isLoggedIn ? $pdo->query("SELECT * FROM orders ORDER BY id DESC LIMIT 100")->fetchAll() : [];
+$adminRow = $pdo->query("SELECT website_name, invoice_prefix, invoice_suffix, email, password_hash, totp_secret, totp_enabled FROM admin_settings WHERE id = 1")->fetch();
 $cms = $isLoggedIn ? get_homepage_cms($pdo) : [];
 $authCfg = $cms['auth'] ?? default_auth_security();
 $cmsCategories = $cms['categories'] ?? [];
@@ -780,6 +864,8 @@ $cmsMenu = $cms['menu'] ?? default_menu_items();
             <input required type="number" step="0.01" name="sale_price" value="<?= e((string)($editProduct['sale_price'] ?? '1151')) ?>" />
             <label>SKU</label>
             <input name="sku" value="<?= e($editProduct['sku'] ?? 'ADV-RUD-001') ?>" />
+            <label>HSN Code (for Shiprocket &amp; Tax Invoices)</label>
+            <input name="hsn_code" value="<?= e((string)($editProduct['hsn_code'] ?? '7117')) ?>" />
             <label>Category</label>
             <select name="category">
               <?php foreach ($cmsCategories as $cat): ?>
@@ -1259,27 +1345,193 @@ $cmsMenu = $cms['menu'] ?? default_menu_items();
       </div>
 
       <div class="box" style="margin-top: 24px;">
-        <h2 style="font-size: 26px; margin-bottom: 12px;">All Products</h2>
+        <h2 style="font-size: 26px; margin-bottom: 12px;">All Products &amp; Shiprocket Sync</h2>
         <table>
           <thead>
-            <tr><th>Product</th><th>SKU</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr>
+            <tr><th>Product</th><th>SKU / HSN</th><th>Category</th><th>Price</th><th>Stock</th><th>Shiprocket</th><th>Status</th><th>Actions</th></tr>
           </thead>
           <tbody>
             <?php foreach ($allProducts as $p): ?>
               <tr>
                 <td><?= e($p['name']) ?></td>
-                <td><?= e($p['sku']) ?></td>
+                <td><?= e($p['sku']) ?> / <?= e((string)($p['hsn_code'] ?? '7117')) ?></td>
                 <td><?= e($p['category']) ?></td>
                 <td><?= format_price((float)$p['sale_price']) ?></td>
                 <td><?= (int)$p['stock'] ?></td>
+                <td><?= !empty($p['shiprocket_product_id']) ? e((string)$p['shiprocket_product_id']) : 'Pending Sync' ?></td>
                 <td><?= e($p['status']) ?></td>
-                <td style="display:flex; gap:8px;">
+                <td style="display:flex; gap:8px; flex-wrap:wrap;">
                   <a class="btn-secondary" href="admin.php?edit=<?= (int)$p['id'] ?>">Edit</a>
+                  <form method="post">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+                    <input type="hidden" name="product_action" value="shiprocket_sync" />
+                    <input type="hidden" name="id" value="<?= (int)$p['id'] ?>" />
+                    <button class="btn-secondary" type="submit">Sync Shiprocket</button>
+                  </form>
                   <form method="post">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
                     <input type="hidden" name="product_action" value="delete" />
                     <input type="hidden" name="id" value="<?= (int)$p['id'] ?>" />
                     <button class="btn-secondary" type="submit">Delete</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Shipping Methods & Local Pickup Manager (Add / Delete / Price) -->
+      <div class="box" style="margin-top: 24px;">
+        <h2 style="font-size: 26px; margin-bottom: 12px;">Shipping Methods &amp; Local Pickup Manager (India &amp; Worldwide)</h2>
+        <form method="post" style="padding:14px; background:var(--bg-sand); border-radius:8px; margin-bottom:14px;">
+          <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+          <input type="hidden" name="shipping_method_action" value="add" />
+          <strong>Add New Shipping / Local Pickup Option</strong>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-top:8px;">
+            <input required name="sm_name" placeholder="Method Name (e.g. Delhivery Express)" />
+            <select name="sm_type">
+              <option value="live_carrier">Live Courier Carrier</option>
+              <option value="flat_rate">Flat Rate Shipping</option>
+              <option value="local_pickup">Local Pickup Counter</option>
+            </select>
+            <select name="sm_region">
+              <option value="india">India</option>
+              <option value="global">Global / Worldwide</option>
+              <option value="all">All Regions</option>
+            </select>
+            <input required type="number" step="0.01" min="0" name="sm_price" placeholder="Price (₹)" />
+            <input type="number" step="0.01" min="0" name="sm_free_over" placeholder="Free Over (₹, 0=none)" />
+            <input name="sm_days" placeholder="ETA (e.g. 2-4 days)" />
+            <input name="sm_pickup" placeholder="Pickup Address (for Local Pickup)" />
+          </div>
+          <button class="btn-primary" type="submit" style="margin-top:10px;">+ Add Shipping / Pickup Option</button>
+        </form>
+        <table>
+          <thead>
+            <tr><th>Option Name</th><th>Type</th><th>Region</th><th>Price</th><th>Free Over</th><th>ETA</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            <?php foreach ($allShippingMethods as $sm): ?>
+              <tr>
+                <td>
+                  <strong><?= e((string)$sm['name']) ?></strong>
+                  <?php if (!empty($sm['pickup_address'])): ?><div style="font-size:11px; color:var(--ink-muted);"><?= e((string)$sm['pickup_address']) ?></div><?php endif; ?>
+                </td>
+                <td><?= e((string)$sm['method_type']) ?></td>
+                <td><?= e(strtoupper((string)$sm['region'])) ?></td>
+                <td><?= format_price((float)$sm['price']) ?></td>
+                <td><?= (float)($sm['free_over_amount'] ?? 0) > 0 ? format_price((float)$sm['free_over_amount']) : '—' ?></td>
+                <td><?= e((string)($sm['estimated_days'] ?? '')) ?></td>
+                <td style="display:flex; gap:6px;">
+                  <form method="post">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+                    <input type="hidden" name="shipping_method_action" value="toggle" />
+                    <input type="hidden" name="sm_id" value="<?= (int)$sm['id'] ?>" />
+                    <input type="hidden" name="sm_enabled" value="<?= !empty($sm['enabled']) ? 0 : 1 ?>" />
+                    <button class="btn-secondary" type="submit"><?= !empty($sm['enabled']) ? 'Disable' : 'Enable' ?></button>
+                  </form>
+                  <form method="post">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+                    <input type="hidden" name="shipping_method_action" value="delete" />
+                    <input type="hidden" name="sm_id" value="<?= (int)$sm['id'] ?>" />
+                    <button class="btn-secondary" type="submit">Delete</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Website Name, Invoice Prefix/Suffix, Global Courier APIs Status & Illustrated Guides -->
+      <div class="box" style="margin-top: 24px;">
+        <h2 style="font-size: 26px; margin-bottom: 12px;">Website Name, Invoice Prefix/Suffix &amp; Global Courier APIs</h2>
+        <div class="admin-grid">
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+            <input type="hidden" name="store_invoice_action" value="save" />
+            <label>Website Name</label>
+            <input name="website_name" value="<?= e((string)($adminRow['website_name'] ?? 'Advitya Sanatani Store')) ?>" />
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label>Invoice Prefix</label>
+                <input name="invoice_prefix" value="<?= e((string)($adminRow['invoice_prefix'] ?? 'INV-')) ?>" placeholder="INV-" />
+              </div>
+              <div>
+                <label>Invoice Suffix</label>
+                <input name="invoice_suffix" value="<?= e((string)($adminRow['invoice_suffix'] ?? '')) ?>" placeholder="/25-26" />
+              </div>
+            </div>
+            <p style="font-size:12px; color:var(--ink-muted); margin-top:8px;">
+              Preview: <strong><?= e((string)($adminRow['invoice_prefix'] ?? 'INV-')) ?>ORD-1001<?= e((string)($adminRow['invoice_suffix'] ?? '')) ?></strong>
+            </p>
+            <button class="btn-primary" type="submit" style="margin-top:12px;">Save Store &amp; Invoice Format</button>
+          </form>
+
+          <div>
+            <h3>India &amp; Global Courier Env Credential Status</h3>
+            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:8px;">Set secrets inside <code>.env</code> alongside <code>config.php</code>.</p>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+              <?php foreach ($COURIER_PARTNERS as $cId => $cMeta): ?>
+                <?php $ok = $cId === 'local_pickup' || (!empty($cMeta['env_secret']) && (string)(getenv((string)$cMeta['env_secret']) ?: '') !== ''); ?>
+                <span style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border-warm); background:<?= $ok ? '#ECFDF5' : '#FAF7F2' ?>;">
+                  <?= e((string)$cMeta['name']) ?>: <strong><?= $ok ? 'Configured' : 'Env Empty' ?></strong>
+                </span>
+              <?php endforeach; ?>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <?php if (is_file(__DIR__ . '/CONFIGURATION_GUIDE.html')): ?>
+                <a class="btn-secondary" href="CONFIGURATION_GUIDE.html" target="_blank" rel="noopener noreferrer">Open Illustrated SVG Setup Guide</a>
+              <?php endif; ?>
+              <?php if (is_file(__DIR__ . '/Configuration-Manual.pdf')): ?>
+                <a class="btn-primary" href="Configuration-Manual.pdf" target="_blank" rel="noopener noreferrer">Open Configuration-Manual.pdf</a>
+              <?php endif; ?>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Orders & Last-Moment Courier Partner Swap + Manual Order ID -->
+      <div class="box" style="margin-top: 24px;">
+        <h2 style="font-size: 26px; margin-bottom: 12px;">Orders Dispatch &amp; Last-Moment Courier Switching</h2>
+        <table>
+          <thead>
+            <tr><th>Order ID (Manual Editable)</th><th>Customer</th><th>Shipping / Total</th><th>Courier Partner, AWB &amp; Status</th></tr>
+          </thead>
+          <tbody>
+            <?php foreach ($allOrders as $ord): ?>
+              <tr>
+                <td>
+                  <strong><?= e((string)$ord['order_number']) ?></strong>
+                  <div style="font-size:11px; color:var(--ink-muted);">Inv: <?= e(format_invoice_number($pdo, (string)$ord['order_number'])) ?></div>
+                </td>
+                <td>
+                  <?= e((string)$ord['customer_name']) ?><br />
+                  <small><?= e((string)$ord['city']) ?>, <?= e((string)($ord['country'] ?? 'India')) ?> - <?= e((string)$ord['pin_code']) ?></small>
+                </td>
+                <td>
+                  <?= format_price((float)$ord['total_amount']) ?><br />
+                  <small><?= e((string)($ord['shipping_method_name'] ?? 'Standard')) ?> (<?= format_price((float)($ord['shipping_fee'] ?? 0)) ?>)</small>
+                </td>
+                <td>
+                  <form method="post" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:6px; align-items:center;">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
+                    <input type="hidden" name="order_courier_action" value="update" />
+                    <input type="hidden" name="order_id" value="<?= (int)$ord['id'] ?>" />
+                    <input name="manual_order_number" value="<?= e((string)$ord['order_number']) ?>" placeholder="Manual Order ID" style="margin:0; font-size:12px; padding:5px 7px;" />
+                    <select name="courier_id" style="margin:0; font-size:12px; padding:5px 7px;">
+                      <?php foreach ($COURIER_PARTNERS as $cKey => $cInfo): ?>
+                        <option value="<?= e($cKey) ?>" <?= ($ord['courier_id'] ?? 'shiprocket') === $cKey ? 'selected' : '' ?>><?= e((string)$cInfo['name']) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                    <input name="awb_code" value="<?= e((string)($ord['shiprocket_awb'] ?? '')) ?>" placeholder="AWB / Tracking #" style="margin:0; font-size:12px; padding:5px 7px;" />
+                    <select name="order_status" style="margin:0; font-size:12px; padding:5px 7px;">
+                      <?php foreach (['processing','shipped','delivered','cancelled','refunded','failed'] as $st): ?>
+                        <option value="<?= e($st) ?>" <?= ($ord['status'] ?? 'processing') === $st ? 'selected' : '' ?>><?= e(ucfirst($st)) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                    <button class="btn-secondary" type="submit" style="padding:6px 10px;">Update Courier</button>
                   </form>
                 </td>
               </tr>

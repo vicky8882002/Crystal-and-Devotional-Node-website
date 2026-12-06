@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
-import type {InvoiceSettingsConfig, Order, StoreSettings} from '../src/lib/storeTypes.ts';
+import type {
+  InvoicePdfFontFamily,
+  InvoiceSettingsConfig,
+  Order,
+  StoreSettings,
+} from '../src/lib/storeTypes.ts';
 
 function resolveLocalImagePath(
   url: string | undefined,
@@ -22,6 +27,25 @@ function resolveLocalImagePath(
   return null;
 }
 
+function getPdfFontPair(family: InvoicePdfFontFamily = 'Helvetica'): {
+  regular: string;
+  bold: string;
+  italic: string;
+} {
+  if (family === 'Times-Roman') {
+    return {regular: 'Times-Roman', bold: 'Times-Bold', italic: 'Times-Italic'};
+  }
+  if (family === 'Courier') {
+    return {regular: 'Courier', bold: 'Courier-Bold', italic: 'Courier-Oblique'};
+  }
+  return {regular: 'Helvetica', bold: 'Helvetica-Bold', italic: 'Helvetica-Oblique'};
+}
+
+function safeHexColor(val: string | undefined, fallback: string): string {
+  const clean = (val || '').trim();
+  return /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(clean) ? clean : fallback;
+}
+
 export function generateOrderInvoicePdfBuffer(
   order: Order,
   settings: StoreSettings,
@@ -36,77 +60,112 @@ export function generateOrderInvoicePdfBuffer(
     doc.on('error', (err) => reject(err));
 
     const inv: InvoiceSettingsConfig = settings.invoice;
-    const brandName = inv.storeLegalName || settings.websiteName || 'Advitya Sanatani Store';
-    const displayWebsite = settings.websiteName || 'Advitya Sanatani Store';
+    const prefix = inv.invoicePrefix ?? 'INV-';
+    const suffix = inv.invoiceSuffix ?? '';
+    const formattedInvoiceNumber = `${prefix}${order.orderNumber}${suffix}`;
+    const brandName = (inv.storeLegalName || settings.websiteName || 'Advitya Sanatani Store').trim();
+    const displayWebsite = (settings.websiteName || 'Advitya Sanatani Store').trim();
+
+    const companyFont = getPdfFontPair(inv.companyNameFont || 'Helvetica');
+    const bodyFont = getPdfFontPair(inv.bodyFont || 'Helvetica');
+
+    const headerBg = safeHexColor(inv.headerBgColor, '#1F1A16');
+    const headerText = safeHexColor(inv.headerTextColor, '#FAF7F2');
+    const accentColor = safeHexColor(inv.accentColor, '#7A241D');
+    const highlightColor = safeHexColor(inv.highlightColor, '#E8C67A');
+    const bodyTextColor = safeHexColor(inv.bodyTextColor, '#1F1A16');
+    const promoBgColor = safeHexColor(inv.promoBgColor, '#F8F2E6');
+
+    const logoPath = resolveLocalImagePath(settings.homepage.brandLogoUrl, uploadsDir, assetsDir);
+    const titleOffsetX = logoPath ? 116 : 56;
+    const rightColStart = 358;
+    const availableBrandWidth = rightColStart - titleOffsetX - 12;
+
+    // Auto-fit company name font size so even long company names cleanly fit inside header width & max 2 lines
+    const maxFont = Math.min(24, Math.max(10, Number(inv.companyNameMaxFontSize || 18)));
+    let fittedFontSize = maxFont;
+    doc.font(companyFont.bold);
+    while (fittedFontSize > 9.5) {
+      doc.fontSize(fittedFontSize);
+      const h = doc.heightOfString(brandName, {width: availableBrandWidth});
+      if (h <= 34) break;
+      fittedFontSize -= 0.5;
+    }
+    doc.fontSize(fittedFontSize);
+    const brandTextHeight = doc.heightOfString(brandName, {width: availableBrandWidth});
+    const taglineText = settings.websiteTagline || 'TAX INVOICE / ORDER RECEIPT';
+    const headerHeight = Math.max(78, Math.ceil(brandTextHeight + 46));
 
     // Top Header Banner
-    doc.rect(42, 42, 511, 78).fill('#1F1A16');
-    const logoPath = resolveLocalImagePath(settings.homepage.brandLogoUrl, uploadsDir, assetsDir);
-    let titleOffsetX = 58;
+    doc.rect(42, 42, 511, headerHeight).fill(headerBg);
     if (logoPath) {
       try {
-        doc.image(logoPath, 56, 54, {fit: [52, 52]});
-        titleOffsetX = 118;
+        doc.image(logoPath, 54, 42 + Math.max(12, (headerHeight - 50) / 2), {fit: [50, 50]});
       } catch {
         // Ignore unsupported image format in PDF header
       }
     }
 
     doc
-      .fillColor('#FAF7F2')
-      .font('Helvetica-Bold')
-      .fontSize(18)
-      .text(brandName, titleOffsetX, 55, {width: 280});
+      .fillColor(headerText)
+      .font(companyFont.bold)
+      .fontSize(fittedFontSize)
+      .text(brandName, titleOffsetX, 54, {width: availableBrandWidth});
+
+    const taglineY = Math.max(54 + brandTextHeight + 4, 80);
     doc
-      .fillColor('#E8C67A')
-      .font('Helvetica')
-      .fontSize(9)
-      .text(settings.websiteTagline || 'TAX INVOICE / ORDER RECEIPT', titleOffsetX, 78, {width: 280});
+      .fillColor(highlightColor)
+      .font(bodyFont.regular)
+      .fontSize(8.5)
+      .text(taglineText, titleOffsetX, taglineY, {width: availableBrandWidth});
 
     doc
-      .fillColor('#FAF7F2')
-      .font('Helvetica-Bold')
+      .fillColor(headerText)
+      .font(bodyFont.bold)
       .fontSize(13)
-      .text('TAX INVOICE', 380, 56, {width: 158, align: 'right'});
+      .text('TAX INVOICE', rightColStart, 54, {width: 180, align: 'right'});
     doc
-      .fillColor('#E4D9C8')
-      .font('Helvetica')
-      .fontSize(9)
-      .text(`Invoice #: INV-${order.orderNumber}`, 360, 74, {width: 178, align: 'right'})
-      .text(`Date: ${new Date(order.createdAt).toLocaleDateString('en-IN')}`, 360, 88, {
-        width: 178,
+      .fillColor(headerText)
+      .font(bodyFont.regular)
+      .fontSize(8.5)
+      .text(`Invoice #: ${formattedInvoiceNumber}`, rightColStart - 20, 74, {
+        width: 200,
+        align: 'right',
+      })
+      .text(`Date: ${new Date(order.createdAt).toLocaleDateString('en-IN')}`, rightColStart, 88, {
+        width: 180,
         align: 'right',
       });
 
     // Store Details & Customer Billing Address
-    let y = 136;
-    doc.fillColor('#6B5E52').font('Helvetica-Bold').fontSize(8).text('SOLD BY / STORE DETAILS', 42, y);
+    let y = 42 + headerHeight + 16;
+    doc.fillColor('#6B5E52').font(bodyFont.bold).fontSize(8).text('SOLD BY / STORE DETAILS', 42, y);
     doc.text('BILL TO / SHIPPING ADDRESS', 310, y);
     y += 14;
 
     doc
-      .fillColor('#1F1A16')
-      .font('Helvetica-Bold')
-      .fontSize(10)
+      .fillColor(bodyTextColor)
+      .font(companyFont.bold)
+      .fontSize(10.5)
       .text(displayWebsite, 42, y, {width: 245});
     doc
-      .font('Helvetica')
+      .font(bodyFont.regular)
       .fontSize(8.5)
-      .fillColor('#4A3F35')
-      .text(inv.storeAddress || 'Dashashwamedh Road, Varanasi, UP - 221001, India', 42, y + 14, {
+      .fillColor(bodyTextColor)
+      .text(inv.storeAddress || 'Dashashwamedh Road, Varanasi, UP - 221001, India', 42, doc.y + 3, {
         width: 245,
       });
 
     let sellerMetaY = doc.y + 4;
     if (inv.gstNumber) {
-      doc.font('Helvetica-Bold').text(`GSTIN: ${inv.gstNumber}`, 42, sellerMetaY);
+      doc.font(bodyFont.bold).text(`GSTIN: ${inv.gstNumber}`, 42, sellerMetaY);
       sellerMetaY += 12;
     }
     if (inv.panNumber) {
-      doc.font('Helvetica').text(`PAN: ${inv.panNumber}`, 42, sellerMetaY);
+      doc.font(bodyFont.regular).text(`PAN: ${inv.panNumber}`, 42, sellerMetaY);
       sellerMetaY += 12;
     }
-    doc.text(`Email: ${inv.supportEmail || settings.email.fromEmail}`, 42, sellerMetaY);
+    doc.font(bodyFont.regular).text(`Email: ${inv.supportEmail || settings.email.fromEmail}`, 42, sellerMetaY);
     sellerMetaY += 12;
     if (inv.supportPhone) {
       doc.text(`Phone: ${inv.supportPhone}`, 42, sellerMetaY);
@@ -114,18 +173,18 @@ export function generateOrderInvoicePdfBuffer(
     }
 
     doc
-      .fillColor('#1F1A16')
-      .font('Helvetica-Bold')
+      .fillColor(bodyTextColor)
+      .font(bodyFont.bold)
       .fontSize(10)
       .text(order.customerName, 310, y, {width: 240});
     doc
-      .font('Helvetica')
+      .font(bodyFont.regular)
       .fontSize(8.5)
-      .fillColor('#4A3F35')
+      .fillColor(bodyTextColor)
       .text(
         `${order.address}\n${order.city}${order.state ? `, ${order.state}` : ''} - ${order.pinCode}\n${order.country || 'India'}\nPhone: ${order.phone}${order.email ? `\nEmail: ${order.email}` : ''}`,
         310,
-        y + 14,
+        doc.y + 3,
         {width: 240},
       );
 
@@ -134,21 +193,21 @@ export function generateOrderInvoicePdfBuffer(
     // Order Metadata Strip
     doc.rect(42, y, 511, 28).fill('#F3ECE1');
     doc
-      .fillColor('#1F1A16')
-      .font('Helvetica-Bold')
+      .fillColor(bodyTextColor)
+      .font(bodyFont.bold)
       .fontSize(8.5)
       .text(`Order No: ${order.orderNumber}`, 52, y + 9)
       .text(`Payment: ${order.paymentGatewayName}`, 185, y + 9)
       .text(`Status: ${order.status.toUpperCase()}`, 375, y + 9)
-      .text(`Currency: INR`, 475, y + 9);
+      .text('Currency: INR', 475, y + 9);
 
     y += 40;
 
     // Table Header
-    doc.rect(42, y, 511, 22).fill('#7A241D');
+    doc.rect(42, y, 511, 22).fill(accentColor);
     doc
-      .fillColor('#FAF7F2')
-      .font('Helvetica-Bold')
+      .fillColor(headerText)
+      .font(bodyFont.bold)
       .fontSize(8.5)
       .text('Item & Variant', 50, y + 6, {width: 235})
       .text('SKU', 290, y + 6, {width: 75})
@@ -165,19 +224,19 @@ export function generateOrderInvoicePdfBuffer(
         doc.rect(42, y - 3, 511, 26).fill('#FAF7F2');
       }
       doc
-        .fillColor('#1F1A16')
-        .font('Helvetica-Bold')
+        .fillColor(bodyTextColor)
+        .font(bodyFont.bold)
         .fontSize(8.5)
         .text(item.productName, 50, y, {width: 235});
       doc
         .fillColor('#6B5E52')
-        .font('Helvetica')
+        .font(bodyFont.regular)
         .fontSize(7.5)
         .text(item.variantLabel || 'Standard', 50, y + 11, {width: 235});
 
       doc
-        .fillColor('#4A3F35')
-        .font('Helvetica')
+        .fillColor(bodyTextColor)
+        .font(bodyFont.regular)
         .fontSize(8)
         .text(item.sku || '-', 290, y + 3, {width: 75})
         .text(String(item.quantity), 368, y + 3, {width: 32, align: 'right'})
@@ -185,7 +244,7 @@ export function generateOrderInvoicePdfBuffer(
           width: 68,
           align: 'right',
         })
-        .font('Helvetica-Bold')
+        .font(bodyFont.bold)
         .text(item.isFreeGift ? 'FREE' : `Rs. ${item.lineTotal.toFixed(0)}`, 478, y + 3, {
           width: 68,
           align: 'right',
@@ -203,10 +262,10 @@ export function generateOrderInvoicePdfBuffer(
     doc.moveTo(42, y).lineTo(553, y).stroke('#E4D9C8');
     y += 12;
 
-    const addSummaryRow = (label: string, val: string, bold = false, color = '#4A3F35') => {
+    const addSummaryRow = (label: string, val: string, bold = false, color = bodyTextColor) => {
       doc
         .fillColor(color)
-        .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+        .font(bold ? bodyFont.bold : bodyFont.regular)
         .fontSize(bold ? 10 : 8.5)
         .text(label, 315, y, {width: 145, align: 'right'})
         .text(val, 465, y, {width: 82, align: 'right'});
@@ -233,10 +292,10 @@ export function generateOrderInvoicePdfBuffer(
       );
     }
     if (order.refundedAmount && order.refundedAmount > 0) {
-      addSummaryRow('Refunded Amount:', `- Rs. ${order.refundedAmount.toFixed(0)}`, false, '#7A241D');
+      addSummaryRow('Refunded Amount:', `- Rs. ${order.refundedAmount.toFixed(0)}`, false, accentColor);
     }
     y += 2;
-    addSummaryRow('Grand Total:', `Rs. ${order.totalAmount.toFixed(0)}`, true, '#1F1A16');
+    addSummaryRow('Grand Total:', `Rs. ${order.totalAmount.toFixed(0)}`, true, accentColor);
 
     // Comments & Signature Row
     y += 12;
@@ -247,10 +306,10 @@ export function generateOrderInvoicePdfBuffer(
 
     const leftStartY = y;
     if (inv.invoiceComments) {
-      doc.fillColor('#6B5E52').font('Helvetica-Bold').fontSize(8).text('NOTES & TERMS', 42, leftStartY);
+      doc.fillColor('#6B5E52').font(bodyFont.bold).fontSize(8).text('NOTES & TERMS', 42, leftStartY);
       doc
-        .fillColor('#4A3F35')
-        .font('Helvetica')
+        .fillColor(bodyTextColor)
+        .font(bodyFont.regular)
         .fontSize(8)
         .text(inv.invoiceComments, 42, leftStartY + 12, {width: 270});
     }
@@ -258,31 +317,31 @@ export function generateOrderInvoicePdfBuffer(
     // Authorized Signature on the right
     doc
       .fillColor('#6B5E52')
-      .font('Helvetica-Bold')
+      .font(bodyFont.bold)
       .fontSize(8)
-      .text(`For ${brandName}`, 360, leftStartY, {width: 190, align: 'right'});
+      .text(`For ${brandName}`, 320, leftStartY, {width: 230, align: 'right'});
 
     const sigImg = resolveLocalImagePath(inv.signatureImageUrl, uploadsDir, assetsDir);
-    let sigTextY = leftStartY + 18;
+    let sigTextY = leftStartY + 22;
     if (sigImg) {
       try {
-        doc.image(sigImg, 440, leftStartY + 14, {fit: [105, 40]});
-        sigTextY = leftStartY + 58;
+        doc.image(sigImg, 440, leftStartY + 16, {fit: [105, 40]});
+        sigTextY = leftStartY + 60;
       } catch {
         // Fallback to text signature
       }
     } else if (inv.signatureText) {
       doc
-        .fillColor('#7A241D')
-        .font('Helvetica-Oblique')
+        .fillColor(accentColor)
+        .font(companyFont.italic)
         .fontSize(15)
-        .text(inv.signatureText, 360, leftStartY + 20, {width: 190, align: 'right'});
-      sigTextY = leftStartY + 42;
+        .text(inv.signatureText, 360, leftStartY + 22, {width: 190, align: 'right'});
+      sigTextY = leftStartY + 44;
     }
 
     doc
-      .fillColor('#1F1A16')
-      .font('Helvetica-Bold')
+      .fillColor(bodyTextColor)
+      .font(bodyFont.bold)
       .fontSize(8)
       .text(inv.signatoryName || 'Authorized Signatory', 360, sigTextY, {
         width: 190,
@@ -293,18 +352,18 @@ export function generateOrderInvoicePdfBuffer(
 
     // Promotional Offer Banner Box
     if (inv.promotionalOfferTitle || inv.promotionalOfferDetails) {
-      doc.rect(42, y, 511, 46).fill('#F8F2E6').stroke('#B58938');
+      doc.rect(42, y, 511, 48).fill(promoBgColor).stroke(highlightColor);
       doc
-        .fillColor('#7A241D')
-        .font('Helvetica-Bold')
+        .fillColor(accentColor)
+        .font(bodyFont.bold)
         .fontSize(9)
         .text(inv.promotionalOfferTitle || 'Exclusive Devotee Offer', 54, y + 9, {width: 486});
       doc
-        .fillColor('#4A3F35')
-        .font('Helvetica')
+        .fillColor(bodyTextColor)
+        .font(bodyFont.regular)
         .fontSize(8)
         .text(inv.promotionalOfferDetails || '', 54, y + 23, {width: 486});
-      y += 58;
+      y += 60;
     }
 
     // Footer with Social Media Links & Contact
@@ -317,7 +376,7 @@ export function generateOrderInvoicePdfBuffer(
     doc.moveTo(42, y).lineTo(553, y).stroke('#E4D9C8');
     doc
       .fillColor('#6B5E52')
-      .font('Helvetica')
+      .font(bodyFont.regular)
       .fontSize(7.5)
       .text(
         `${displayWebsite} · ${inv.supportEmail || settings.email.fromEmail}${inv.supportPhone ? ` · ${inv.supportPhone}` : ''}`,

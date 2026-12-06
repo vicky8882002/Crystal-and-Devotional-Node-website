@@ -1,0 +1,535 @@
+import type {
+  CategoryHighlight,
+  EcommerceMenuPresetId,
+  ElementorSection,
+  ElementorWidget,
+  ElementorWidgetType,
+  HomepageContent,
+  HomepageSectionItem,
+  MenuItemConfig,
+  ThemeTypographyAndColorConfig,
+} from './storeTypes.ts';
+
+export const DEFAULT_THEME_CONFIG: ThemeTypographyAndColorConfig = {
+  headerBgColor: '#FAF7F2',
+  headerTextColor: '#1F1A16',
+  headerAccentColor: '#7A241D',
+  headerBorderColor: '#E4D9C8',
+  announcementBgColor: '#1F1A16',
+  announcementTextColor: '#FAF7F2',
+  footerBgColor: '#F3ECE1',
+  footerTextColor: '#1F1A16',
+  footerLinkColor: '#4A3F35',
+  pageBgColor: '#FAF7F2',
+  surfaceBgColor: '#FFFFFF',
+  primaryAccentColor: '#7A241D',
+  h1Font: 'Cormorant Garamond',
+  h1Color: '#1F1A16',
+  h1SizePx: 44,
+  h2Font: 'Cormorant Garamond',
+  h2Color: '#1F1A16',
+  h2SizePx: 30,
+  bodyFont: 'Plus Jakarta Sans',
+  bodyColor: '#1F1A16',
+  bodySizePx: 15,
+};
+
+export interface FontOption {
+  name: string;
+  stack: string;
+  category: 'serif' | 'sans' | 'mono';
+}
+
+export const THEME_FONT_OPTIONS: FontOption[] = [
+  {name: 'Cormorant Garamond', stack: "'Cormorant Garamond', Georgia, serif", category: 'serif'},
+  {name: 'Playfair Display', stack: "'Playfair Display', Georgia, serif", category: 'serif'},
+  {name: 'Cinzel', stack: "'Cinzel', Georgia, serif", category: 'serif'},
+  {name: 'Fraunces', stack: "'Fraunces', Georgia, serif", category: 'serif'},
+  {name: 'Lora', stack: "'Lora', Georgia, serif", category: 'serif'},
+  {name: 'Source Serif 4', stack: "'Source Serif 4', Georgia, serif", category: 'serif'},
+  {name: 'Plus Jakarta Sans', stack: "'Plus Jakarta Sans', system-ui, sans-serif", category: 'sans'},
+  {name: 'DM Sans', stack: "'DM Sans', system-ui, sans-serif", category: 'sans'},
+  {name: 'Manrope', stack: "'Manrope', system-ui, sans-serif", category: 'sans'},
+  {name: 'Outfit', stack: "'Outfit', system-ui, sans-serif", category: 'sans'},
+  {name: 'JetBrains Mono', stack: "'JetBrains Mono', monospace", category: 'mono'},
+];
+
+export function resolveFontStack(fontName?: string, fallback = "'Plus Jakarta Sans', sans-serif"): string {
+  const found = THEME_FONT_OPTIONS.find((f) => f.name.toLowerCase() === (fontName || '').toLowerCase());
+  return found ? found.stack : fallback;
+}
+
+export interface EcommerceMenuPresetSpec {
+  id: EcommerceMenuPresetId;
+  name: string;
+  inspiredBy: string;
+  description: string;
+  displayFeatures: string[];
+  navLayout:
+    | 'two_row_centered'
+    | 'single_row_minimal'
+    | 'search_bar_mega'
+    | 'icon_strip'
+    | 'centered_logo_split'
+    | 'bold_pill_search'
+    | 'pastel_ribbon'
+    | 'craft_search_first'
+    | 'drawer_editorial'
+    | 'luxury_gold_emblem'
+    | 'athletic_center'
+    | 'catalog_drawer'
+    | 'department_cta'
+    | 'dark_high_contrast'
+    | 'split_highlight_cta';
+  showIcons: boolean;
+  showInlineSearch: boolean;
+  uppercaseLinks: boolean;
+  highlightCtaLabel?: string;
+  recommendedColors?: Partial<ThemeTypographyAndColorConfig>;
+  sampleMenuLabels: Array<{label: string; linkType: MenuItemConfig['linkType']; categorySlug?: string}>;
+}
+
+export const ECOMMERCE_MENU_PRESETS: EcommerceMenuPresetSpec[] = [
+  {
+    id: 'sanctum_classic',
+    name: '1. Sanctum Classic Centered',
+    inspiredBy: 'Heritage Boutique Store',
+    description: 'Brand mark & utility left/right row with centered category & icon navigation bar below.',
+    displayFeatures: ['Dual-row header', 'Menu icons', 'Dropdown mega-submenus', 'Expandable search'],
+    navLayout: 'two_row_centered',
+    showIcons: true,
+    showInlineSearch: false,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Home', linkType: 'home'},
+      {label: 'All Offerings', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Track Order', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'minimal_single_row',
+    name: '2. Minimalist 1-Row Clean',
+    inspiredBy: 'Apple / Aesop Clean Retail',
+    description: 'Single ultra-clean horizontal bar with Brand wordmark, 5 single-line links, and primary Bag action.',
+    displayFeatures: ['Strict single row', 'No clutter icons', 'Underline hover', 'Fastest above-fold'],
+    navLayout: 'single_row_minimal',
+    showIcons: false,
+    showInlineSearch: false,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Shop All', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Journal', linkType: 'page'},
+      {label: 'About', linkType: 'about'},
+    ],
+  },
+  {
+    id: 'amazon_mega_bar',
+    name: '3. Marketplace Mega Search',
+    inspiredBy: 'Amazon Retail Bar',
+    description: 'Always-visible wide search bar inside the main header row plus dark-contrast department strip below.',
+    displayFeatures: ['Inline wide search box', 'All-Departments drawer button', 'Track & Account shortcuts'],
+    navLayout: 'search_bar_mega',
+    showIcons: false,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'All Departments', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'Customer Care', linkType: 'contact'},
+    ],
+  },
+  {
+    id: 'flipkart_utility',
+    name: '4. Utility + Visual Icon Strip',
+    inspiredBy: 'Flipkart Marketplace',
+    description: 'Prominent inline search + crisp category bar displaying icons prominently beside each category.',
+    displayFeatures: ['Inline search bar', 'Prominent category icons', 'Seller/Admin pill shortcut'],
+    navLayout: 'icon_strip',
+    showIcons: true,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Top Offers', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Sacred Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'Shivlings', linkType: 'category', categorySlug: 'shivlings-yantras'},
+    ],
+  },
+  {
+    id: 'shopify_luxury',
+    name: '5. Luxury Centered Logo Split',
+    inspiredBy: 'Shopify Prestige / Dawn',
+    description: 'Navigation links aligned left, grand centered serif logo in the middle, Account/Search/Bag right.',
+    displayFeatures: ['Centered Brand Logo', 'Balanced left-right symmetry', 'Editorial serif emphasis'],
+    navLayout: 'centered_logo_split',
+    showIcons: false,
+    showInlineSearch: false,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Home', linkType: 'home'},
+      {label: 'Collections', linkType: 'category', categorySlug: 'all'},
+      {label: 'Our Craft', linkType: 'about'},
+      {label: 'Track Order', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'myntra_fashion',
+    name: '6. Bold Uppercase Retail',
+    inspiredBy: 'Myntra Fashion Studio',
+    description: 'Uppercase tracked navigation links beside brand logo + sleek rounded search pill on the right.',
+    displayFeatures: ['Bold uppercase links', 'Rounded pill search box', 'Single-row compact height'],
+    navLayout: 'bold_pill_search',
+    showIcons: false,
+    showInlineSearch: true,
+    uppercaseLinks: true,
+    sampleMenuLabels: [
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'Yantras', linkType: 'category', categorySlug: 'shivlings-yantras'},
+      {label: 'Track', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'nykaa_beauty',
+    name: '7. Editorial Category Ribbon',
+    inspiredBy: 'Nykaa Beauty & Lifestyle',
+    description: 'Top brand & search bar paired with a scrollable fine-divider ribbon of collections and featured pages.',
+    displayFeatures: ['Inline search', 'Trending collection ribbon', 'Accent active underline'],
+    navLayout: 'pastel_ribbon',
+    showIcons: true,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Categories', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Crystal Shivlings', linkType: 'category', categorySlug: 'shivlings-yantras'},
+      {label: 'Advice & Blog', linkType: 'page'},
+      {label: 'Track Parcel', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'etsy_artisan',
+    name: '8. Artisan Marketplace Search-First',
+    inspiredBy: 'Etsy Craft Market',
+    description: 'Full pill search bar centerpiece between logo and bag, with warm rounded category tabs below.',
+    displayFeatures: ['Full-width rounded search', 'Artisan craft categories', 'Icon + label pills'],
+    navLayout: 'craft_search_first',
+    showIcons: true,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'All Handmade', linkType: 'category', categorySlug: 'all'},
+      {label: 'Nepali Beads', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Chola Brass', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Japa Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'Story', linkType: 'about'},
+    ],
+  },
+  {
+    id: 'zara_editorial',
+    name: '9. High-Fashion Drawer-First',
+    inspiredBy: 'Zara / COS Editorial',
+    description: 'Ultra-minimal gallery header featuring Menu Drawer + bold Brand Wordmark + Search & Bag only.',
+    displayFeatures: ['Zero horizontal clutter', 'Gallery whitespace', 'Full-height slide drawer'],
+    navLayout: 'drawer_editorial',
+    showIcons: false,
+    showInlineSearch: false,
+    uppercaseLinks: true,
+    sampleMenuLabels: [
+      {label: 'New Editions', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Sculptures', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Contact', linkType: 'contact'},
+    ],
+  },
+  {
+    id: 'tanishq_jewellery',
+    name: '10. Heritage Gold Emblem',
+    inspiredBy: 'Tanishq / Jewellery Atelier',
+    description: 'Royal double hairline border framing a centered gold-trimmed emblem and refined uppercase category links.',
+    displayFeatures: ['Gold hairline dividers', 'Centered emblem', 'Trust-forward bar'],
+    navLayout: 'luxury_gold_emblem',
+    showIcons: true,
+    showInlineSearch: false,
+    uppercaseLinks: true,
+    sampleMenuLabels: [
+      {label: 'All Sacred Pieces', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Policies & Lab', linkType: 'policies'},
+      {label: 'Track Order', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'nike_athletic',
+    name: '11. Dynamic Center Links',
+    inspiredBy: 'Nike / Allbirds Storefront',
+    description: 'Logo pinned left, crisp medium-weight nav links centered directly in row 1, rounded search & bag right.',
+    displayFeatures: ['Single-row 3-zone grid', 'Centered links', 'Compact pill search'],
+    navLayout: 'athletic_center',
+    showIcons: false,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Featured', linkType: 'home'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'Support', linkType: 'contact'},
+    ],
+  },
+  {
+    id: 'ikea_catalog',
+    name: '12. Catalog Explorer Bar',
+    inspiredBy: 'IKEA Home & Living',
+    description: 'Blue/accent catalog explorer strip with inline quick-search and prominent track/account utility buttons.',
+    displayFeatures: ['Inline wide search', 'Sub-bar quick links', 'Clear Track Order button'],
+    navLayout: 'catalog_drawer',
+    showIcons: true,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'Products', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Home Altars', linkType: 'category', categorySlug: 'shivlings-yantras'},
+      {label: 'Journal', linkType: 'page'},
+      {label: 'Track Parcel', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'decathlon_sport',
+    name: '13. Department + Quick CTA',
+    inspiredBy: 'Decathlon Gear Store',
+    description: 'All-Products dropdown button beside logo, large central search box, and dedicated Track & Bag actions.',
+    displayFeatures: ['All-Catalog quick button', 'Search bar centerpiece', 'Fast utility labels'],
+    navLayout: 'department_cta',
+    showIcons: true,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    highlightCtaLabel: 'Browse Catalog',
+    sampleMenuLabels: [
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+      {label: 'About', linkType: 'about'},
+      {label: 'Track', linkType: 'track'},
+    ],
+  },
+  {
+    id: 'sephora_bold',
+    name: '14. Obsidian Dark Menu Bar',
+    inspiredBy: 'Sephora / Luxury Noir',
+    description: 'Crisp light top brand bar paired with a sleek full-width dark obsidian navigation & mega-category strip.',
+    displayFeatures: ['High-contrast dark nav strip', 'Clean white link typography', 'Inline search'],
+    navLayout: 'dark_high_contrast',
+    showIcons: false,
+    showInlineSearch: true,
+    uppercaseLinks: false,
+    sampleMenuLabels: [
+      {label: 'New', linkType: 'home'},
+      {label: 'Shop All', linkType: 'category', categorySlug: 'all'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass Idols', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Sacred Malas', linkType: 'category', categorySlug: 'sacred-malas'},
+    ],
+  },
+  {
+    id: 'sticky_split_cta',
+    name: '15. Split Nav + Feature CTA Button',
+    inspiredBy: 'DTC Modern Brand (Glossier / Beardbrand)',
+    description: 'Single clean top bar with 4–5 centered links and a high-intent featured collection CTA button beside the bag.',
+    displayFeatures: ['Single-row 3-zone', 'Highlighted CTA button', 'Zero noise mobile & desktop'],
+    navLayout: 'split_highlight_cta',
+    showIcons: false,
+    showInlineSearch: false,
+    uppercaseLinks: false,
+    highlightCtaLabel: 'Shop Bestsellers',
+    sampleMenuLabels: [
+      {label: 'Home', linkType: 'home'},
+      {label: 'Rudraksha', linkType: 'category', categorySlug: 'rudraksha'},
+      {label: 'Brass', linkType: 'category', categorySlug: 'brass-idols'},
+      {label: 'Track', linkType: 'track'},
+      {label: 'About', linkType: 'about'},
+    ],
+  },
+];
+
+export function getMenuPresetSpec(id?: EcommerceMenuPresetId): EcommerceMenuPresetSpec {
+  return (
+    ECOMMERCE_MENU_PRESETS.find((p) => p.id === id) || ECOMMERCE_MENU_PRESETS[0]
+  );
+}
+
+/**
+ * Normalize/hydrate homepage sectionOrder from existing categories + default built-in blocks
+ * so existing stores seamlessly get drag-and-drop control over every homepage section.
+ */
+export function buildEffectiveHomepageSections(homepage: HomepageContent): HomepageSectionItem[] {
+  const categories = homepage.categories || [];
+  const existing = Array.isArray(homepage.sectionOrder) ? homepage.sectionOrder : [];
+
+  if (existing.length > 0) {
+    // Ensure any newly created categories with showOnHome !== false appear if not already placed
+    const existingCatIds = new Set(
+      existing.filter((s) => s.type === 'category_shelf' && s.categoryId).map((s) => s.categoryId),
+    );
+    const missingCats: HomepageSectionItem[] = categories
+      .filter((c) => !existingCatIds.has(c.id))
+      .map((c) => ({
+        id: `sec-cat-${c.id}`,
+        type: 'category_shelf',
+        title: `Category Shelf: ${c.name}`,
+        enabled: c.showOnHome !== false,
+        categoryId: c.id,
+      }));
+    if (missingCats.length === 0) return existing;
+    const storyIdx = existing.findIndex((s) => s.type === 'heritage_story');
+    const copy = [...existing];
+    if (storyIdx >= 0) {
+      copy.splice(storyIdx, 0, ...missingCats);
+    } else {
+      copy.push(...missingCats);
+    }
+    return copy;
+  }
+
+  return [
+    {id: 'sec-hero', type: 'hero_banner', title: 'Hero Collection Banner', enabled: true},
+    {id: 'sec-trust', type: 'trust_strip', title: 'Store Trust Promises Strip', enabled: true},
+    {id: 'sec-all', type: 'all_catalog', title: 'All Categories Shelf & Split Banners', enabled: true},
+    ...categories.map(
+      (c: CategoryHighlight): HomepageSectionItem => ({
+        id: `sec-cat-${c.id}`,
+        type: 'category_shelf',
+        title: `Category Shelf: ${c.name}`,
+        enabled: c.showOnHome !== false,
+        categoryId: c.id,
+      }),
+    ),
+    {id: 'sec-story', type: 'heritage_story', title: 'Heritage & Craftsmanship Story', enabled: true},
+    {id: 'sec-google', type: 'google_reviews', title: 'Google Business Reviews Carousel', enabled: true},
+    {id: 'sec-testimonials', type: 'testimonials', title: 'Verified Devotee Testimonials', enabled: true},
+  ];
+}
+
+export function createDefaultElementorWidget(type: ElementorWidgetType): ElementorWidget {
+  const id = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  switch (type) {
+    case 'heading':
+      return {
+        id,
+        type,
+        title: 'Crafted With Vedic Precision',
+        tag: 'h2',
+        align: 'left',
+        textColor: '#1F1A16',
+        fontSizePx: 30,
+        paddingPx: 8,
+      };
+    case 'text':
+      return {
+        id,
+        type,
+        text: 'Share your sanctuary story, ritual notes, or product highlight here. You can also embed video shortcodes like [youtube id="..." autoplay="false" controls="true"].',
+        align: 'left',
+        textColor: '#4A3F35',
+        fontSizePx: 15,
+        paddingPx: 8,
+      };
+    case 'image':
+      return {
+        id,
+        type,
+        title: 'Sanctum Visual',
+        imageUrl: '/src/assets/images/banner_heritage_story_1796473100165.jpg',
+        borderRadiusPx: 12,
+        paddingPx: 4,
+      };
+    case 'video':
+      return {
+        id,
+        type,
+        title: 'Sacred Craftsmanship Video',
+        videoUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+        videoAutoplay: false,
+        videoMuted: false,
+        videoLoop: false,
+        videoControls: true,
+        paddingPx: 4,
+      };
+    case 'button':
+      return {
+        id,
+        type,
+        buttonLabel: 'Explore Sacred Collection',
+        buttonCategorySlug: 'all',
+        bgColor: '#7A241D',
+        textColor: '#FAF7F2',
+        align: 'left',
+        borderRadiusPx: 8,
+        paddingPx: 8,
+      };
+    case 'product_grid':
+      return {
+        id,
+        type,
+        title: 'Featured Products',
+        categorySlug: 'all',
+        maxProducts: 3,
+        paddingPx: 8,
+      };
+    case 'feature_list':
+      return {
+        id,
+        type,
+        title: 'Why Devotees Trust Us',
+        text: 'Lab-Certified Botanical Origin\nOptional Gotra Prana-Pratishtha\nInsured Worldwide Dispatch',
+        textColor: '#1F1A16',
+        bgColor: '#FAF7F2',
+        paddingPx: 16,
+        borderRadiusPx: 10,
+      };
+    case 'shortcode':
+      return {
+        id,
+        type,
+        title: 'Video Shortcode Block',
+        shortcodeText: '[video url="https://www.youtube.com/watch?v=aqz-KE-bpKQ" autoplay="false" controls="true" muted="false" loop="false"]',
+        paddingPx: 4,
+      };
+    case 'divider':
+      return {id, type, bgColor: '#E4D9C8', paddingPx: 12};
+    case 'spacer':
+    default:
+      return {id, type: 'spacer', heightPx: 32};
+  }
+}
+
+export function createDefaultElementorSection(columns: 1 | 2 | 3 = 2): ElementorSection {
+  const widgetColumns: ElementorWidget[][] = [];
+  for (let i = 0; i < columns; i++) {
+    widgetColumns.push(
+      i === 0
+        ? [createDefaultElementorWidget('heading'), createDefaultElementorWidget('text'), createDefaultElementorWidget('button')]
+        : [createDefaultElementorWidget('image')],
+    );
+  }
+  return {
+    id: `el-sec-${Date.now().toString(36)}`,
+    title: 'Visual Builder Section',
+    columns,
+    bgColor: '#FFFFFF',
+    textColor: '#1F1A16',
+    paddingY: 36,
+    fullWidth: false,
+    widgetColumns,
+  };
+}

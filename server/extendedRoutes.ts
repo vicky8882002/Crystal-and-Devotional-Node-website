@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type {Express, NextFunction, Request, Response} from 'express';
 import {
+  DEFAULT_COURIER_PARTNERS,
   type AdminRole,
   type AdminUserProfile,
   type CartItem,
@@ -26,6 +29,7 @@ import {
   calculateCartTotals,
   validateAntiSpamPhone,
 } from '../src/lib/validationAndPricing.ts';
+import {generateConfigurationManualPdfBuffer} from './configGuide.ts';
 import {generateOrderInvoicePdfBuffer} from './invoicePdf.ts';
 import {getHposStats} from './sqliteStore.ts';
 
@@ -348,7 +352,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     });
   });
 
-  // 2. Live Checkout Pricing Calculator (Coupons, Shipping Zones/Classes, 6 Tax Modes)
+  // 2. Live Checkout Pricing Calculator (Coupons, Shipping Methods/Zones/Classes, 6 Tax Modes)
   app.post('/api/checkout/calculate', (req, res) => {
     const body = req.body as {
       items?: CartItem[];
@@ -358,6 +362,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       state?: string;
       pinCode?: string;
       selectedCarrier?: string;
+      selectedShippingMethodId?: string;
     };
     const db = loadDatabase();
     const items = Array.isArray(body.items) ? body.items : [];
@@ -368,11 +373,13 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       products: db.products,
       shippingZones: db.settings.shippingZones,
       shippingClasses: db.settings.shippingClasses,
+      shippingMethods: db.settings.shippingMethods || [],
       taxConfig: db.settings.tax,
       destinationCountry: body.country || 'India',
       destinationState: body.state || '',
       destinationPin: body.pinCode || '',
       selectedCarrier: body.selectedCarrier || '',
+      selectedShippingMethodId: body.selectedShippingMethodId || body.selectedCarrier || '',
     });
 
     let appliedCoupon: Coupon | null = null;
@@ -398,11 +405,13 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       coupon: appliedCoupon,
       shippingZones: db.settings.shippingZones,
       shippingClasses: db.settings.shippingClasses,
+      shippingMethods: db.settings.shippingMethods || [],
       taxConfig: db.settings.tax,
       destinationCountry: body.country || 'India',
       destinationState: body.state || '',
       destinationPin: body.pinCode || '',
       selectedCarrier: body.selectedCarrier || '',
+      selectedShippingMethodId: body.selectedShippingMethodId || body.selectedCarrier || '',
     });
 
     res.json({
@@ -794,12 +803,13 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     res.status(404).json({error: 'Invalid download token.'});
   });
 
-  // 9. Admin Manual Order Placement
+  // 9. Admin Manual Order Placement (with Optional Manual Order ID + Courier Partner Selection)
   app.post(
     '/api/admin/orders/manual',
     requireRoles('super_admin', 'order_fulfillment', 'support'),
     async (req, res) => {
       const body = req.body as {
+        manualOrderNumber?: string;
         customerName?: string;
         phone?: string;
         email?: string;
@@ -812,6 +822,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         paymentMethod?: PaymentMethod;
         paymentGatewayId?: IndianGatewayId;
         couponCode?: string;
+        selectedShippingMethodId?: string;
+        customShippingFee?: number;
+        preferredCarrierId?: string;
+        preferredCourierName?: string;
+        awbCode?: string;
+        trackingUrl?: string;
         items?: CartItem[];
         note?: string;
       };
@@ -836,15 +852,31 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       }
 
       const db = loadDatabase();
+      const customOrderNo = String(body.manualOrderNumber || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 40);
+      if (customOrderNo && db.orders.some((o) => o.orderNumber.toUpperCase() === customOrderNo)) {
+        res.status(409).json({error: `Order ID "${customOrderNo}" already exists. Use another manual ID.`});
+        return;
+      }
+
       const preTotals = calculateCartTotals({
         items,
         products: db.products,
         shippingZones: db.settings.shippingZones,
         shippingClasses: db.settings.shippingClasses,
+        shippingMethods: db.settings.shippingMethods || [],
         taxConfig: db.settings.tax,
         destinationCountry: country,
         destinationState: state,
         destinationPin: pinCode,
+        selectedShippingMethodId: body.selectedShippingMethodId || '',
+        customShippingFeeOverride:
+          typeof body.customShippingFee === 'number' && Number.isFinite(body.customShippingFee)
+            ? body.customShippingFee
+            : undefined,
       });
 
       let appliedCoupon: Coupon | null = null;
@@ -869,10 +901,16 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         coupon: appliedCoupon,
         shippingZones: db.settings.shippingZones,
         shippingClasses: db.settings.shippingClasses,
+        shippingMethods: db.settings.shippingMethods || [],
         taxConfig: db.settings.tax,
         destinationCountry: country,
         destinationState: state,
         destinationPin: pinCode,
+        selectedShippingMethodId: body.selectedShippingMethodId || '',
+        customShippingFeeOverride:
+          typeof body.customShippingFee === 'number' && Number.isFinite(body.customShippingFee)
+            ? body.customShippingFee
+            : undefined,
       });
 
       const paymentMethod: PaymentMethod = body.paymentMethod === 'cod' ? 'cod' : 'prepaid';
@@ -892,7 +930,35 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       }
       if (appliedCoupon) appliedCoupon.usedCount += 1;
 
-      const orderNumber = `ORD-${db.nextOrderSeq++}`;
+      const orderNumber = customOrderNo || `ORD-${db.nextOrderSeq++}`;
+      const partners = db.settings.courierPartners || DEFAULT_COURIER_PARTNERS;
+      const carrierId = String(body.preferredCarrierId || '').trim();
+      const matchedPartner = carrierId ? partners.find((p) => p.id === carrierId) : undefined;
+      let initialShipment: Order['shipment'] | undefined;
+      if (carrierId && carrierId !== 'none') {
+        const awb =
+          String(body.awbCode || '').trim() ||
+          `${carrierId.slice(0, 3).toUpperCase()}${crypto.randomInt(10000000, 99999999)}`;
+        const tpl = matchedPartner?.trackingUrlTemplate || 'https://shiprocket.co/tracking/{{awb}}';
+        const trackingUrl =
+          String(body.trackingUrl || '').trim() || tpl.replace('{{awb}}', encodeURIComponent(awb));
+        initialShipment = {
+          provider: matchedPartner?.name || body.preferredCourierName || carrierId,
+          carrierId,
+          shipmentId: `SHP-${Date.now().toString().slice(-6)}`,
+          awbCode: awb,
+          courierName:
+            String(body.preferredCourierName || '').trim() ||
+            matchedPartner?.name ||
+            carrierId.toUpperCase(),
+          estimatedDays: carrierId === 'local_pickup' ? 'Ready for pickup' : '3–5 business days',
+          trackingUrl,
+          status: 'scheduled',
+          syncedWithLiveApi: false,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
       const newOrder: Order = {
         id: crypto.randomUUID(),
         orderNumber,
@@ -917,6 +983,8 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         couponDiscount: calc.couponDiscount,
         shippingFee: calc.shippingFee,
         shippingZoneName: calc.shippingZoneName,
+        shippingMethodId: calc.shippingMethodId,
+        shippingMethodName: calc.shippingMethodName,
         taxAmount: calc.taxAmount,
         taxBreakdownLabel: calc.taxBreakdownLabel,
         totalAmount: calc.totalAmount,
@@ -934,7 +1002,8 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
             ]
           : [],
         source: 'manual',
-        status: 'processing',
+        shipment: initialShipment,
+        status: initialShipment ? 'shipped' : 'processing',
         createdAt: new Date().toISOString(),
       };
 
@@ -955,7 +1024,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     },
   );
 
-  // 10. Order Edit + Send Custom Email Notification (e.g. product unavailable)
+  // 10. Order Edit + Send Custom Email Notification + Manual Order ID Change
   app.patch(
     '/api/admin/orders/:id/edit',
     requireRoles('super_admin', 'order_fulfillment', 'support'),
@@ -967,6 +1036,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         return;
       }
       const body = req.body as {
+        orderNumber?: string;
         customerName?: string;
         phone?: string;
         email?: string;
@@ -977,10 +1047,22 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         status?: OrderStatus;
         shippingFee?: number;
         totalAmount?: number;
+        shippingMethodName?: string;
         sendEmailNotification?: boolean;
         customEmailSubject?: string;
         customEmailMessage?: string;
       };
+
+      if (typeof body.orderNumber === 'string' && body.orderNumber.trim()) {
+        const cleanedNo = body.orderNumber.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+        if (cleanedNo && cleanedNo !== order.orderNumber.toUpperCase()) {
+          if (db.orders.some((o) => o.id !== order.id && o.orderNumber.toUpperCase() === cleanedNo)) {
+            res.status(409).json({error: `Order ID "${cleanedNo}" is already used by another order.`});
+            return;
+          }
+          order.orderNumber = cleanedNo;
+        }
+      }
 
       if (typeof body.customerName === 'string' && body.customerName.trim()) {
         order.customerName = body.customerName.trim();
@@ -993,6 +1075,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       if (typeof body.city === 'string' && body.city.trim()) order.city = body.city.trim();
       if (typeof body.state === 'string') order.state = body.state.trim();
       if (typeof body.pinCode === 'string' && body.pinCode.trim()) order.pinCode = body.pinCode.trim();
+      if (typeof body.shippingMethodName === 'string') order.shippingMethodName = body.shippingMethodName.trim();
       if (body.status) order.status = body.status;
       if (typeof body.shippingFee === 'number' && Number.isFinite(body.shippingFee)) {
         order.shippingFee = Math.max(0, body.shippingFee);
@@ -1022,6 +1105,297 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       res.json({order});
     },
   );
+
+  // 10B. Last-Moment Courier Partner Switch / AWB & Order ID Reassignment (Shiprocket <-> Any Global/India Partner)
+  app.patch(
+    '/api/admin/orders/:id/courier',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const body = req.body as {
+        carrierId?: string;
+        courierName?: string;
+        awbCode?: string;
+        trackingUrl?: string;
+        estimatedDays?: string;
+        shipmentStatus?: 'scheduled' | 'in_transit' | 'delivered';
+        orderNumber?: string;
+        notifyCustomer?: boolean;
+      };
+
+      if (typeof body.orderNumber === 'string' && body.orderNumber.trim()) {
+        const cleanedNo = body.orderNumber.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+        if (cleanedNo && cleanedNo !== order.orderNumber.toUpperCase()) {
+          if (db.orders.some((o) => o.id !== order.id && o.orderNumber.toUpperCase() === cleanedNo)) {
+            res.status(409).json({error: `Order ID "${cleanedNo}" already exists.`});
+            return;
+          }
+          order.orderNumber = cleanedNo;
+        }
+      }
+
+      const partners = db.settings.courierPartners || DEFAULT_COURIER_PARTNERS;
+      const carrierId = String(body.carrierId || order.shipment?.carrierId || 'shiprocket').trim();
+      const matched = partners.find((p) => p.id === carrierId);
+      const awbCode =
+        String(body.awbCode || '').trim() ||
+        order.shipment?.awbCode ||
+        `${carrierId.slice(0, 3).toUpperCase()}${crypto.randomInt(10000000, 99999999)}`;
+      const template =
+        matched?.trackingUrlTemplate || 'https://shiprocket.co/tracking/{{awb}}';
+      const trackingUrl =
+        String(body.trackingUrl || '').trim() ||
+        template.replace('{{awb}}', encodeURIComponent(awbCode));
+      const courierName =
+        String(body.courierName || '').trim() || matched?.name || carrierId.toUpperCase();
+
+      order.shipment = {
+        provider: matched?.name || courierName,
+        carrierId,
+        shipmentId: order.shipment?.shipmentId || `SHP-${Date.now().toString().slice(-6)}`,
+        awbCode,
+        courierName,
+        estimatedDays: String(body.estimatedDays || order.shipment?.estimatedDays || '3–5 business days'),
+        trackingUrl,
+        status: body.shipmentStatus || order.shipment?.status || 'scheduled',
+        syncedWithLiveApi: Boolean(matched?.secretConfigured || order.shipment?.syncedWithLiveApi),
+        updatedAt: new Date().toISOString(),
+      };
+      if (order.status === 'processing') {
+        order.status = 'shipped';
+      }
+      order.notes = order.notes || [];
+      order.notes.unshift({
+        id: crypto.randomUUID(),
+        author: 'Admin Dispatch',
+        message: `Courier updated to ${courierName} (AWB: ${awbCode})`,
+        visibility: 'private',
+        createdAt: new Date().toISOString(),
+      });
+      order.updatedAt = new Date().toISOString();
+
+      if (body.notifyCustomer && order.email && isValidEmail(order.email)) {
+        const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
+        await dispatchEmail(db, {
+          to: order.email,
+          subject: `Courier Tracking Updated for ${order.orderNumber} — ${storeBrand}`,
+          text: `Namaste ${order.customerName},\n\nYour shipment for order ${order.orderNumber} has been assigned/updated to ${courierName}.\nAWB Tracking Code: ${awbCode}\nTrack here: ${trackingUrl}\n\nWarm regards,\n${storeBrand}`,
+          type: 'shipping_update',
+        });
+      }
+
+      saveDatabase(db);
+      void triggerWebhooks(db, 'order.updated', order);
+      res.json({order});
+    },
+  );
+
+  // 10C. Server-Side Courier Partner Secret Vault + Shiprocket Catalog Product Sync + Config Manual PDF
+  const secretsFile = path.resolve(dataDir, 'courier-secrets.json');
+  const readCourierSecrets = (): Record<string, {secret: string; updatedAt: string}> => {
+    try {
+      if (fs.existsSync(secretsFile)) {
+        return JSON.parse(fs.readFileSync(secretsFile, 'utf8')) as Record<
+          string,
+          {secret: string; updatedAt: string}
+        >;
+      }
+    } catch {
+      // Ignore malformed file
+    }
+    return {};
+  };
+
+  app.get('/api/admin/couriers/secrets-status', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const vault = readCourierSecrets();
+    const partners = db.settings.courierPartners || DEFAULT_COURIER_PARTNERS;
+    const statusMap: Record<string, boolean> = {};
+    for (const p of partners) {
+      const envMatch =
+        p.id === 'shiprocket' &&
+        Boolean(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD);
+      statusMap[p.id] = Boolean(vault[p.id]?.secret || envMatch);
+    }
+    res.json({configured: statusMap});
+  });
+
+  app.post(
+    '/api/admin/couriers/secrets',
+    requireRoles('super_admin', 'order_fulfillment'),
+    (req, res) => {
+      const body = req.body as {
+        partnerId?: string;
+        accountKeyOrId?: string;
+        secretCode?: string;
+      };
+      const partnerId = String(body.partnerId || '').trim();
+      if (!partnerId) {
+        res.status(400).json({error: 'Courier partnerId is required.'});
+        return;
+      }
+      const db = loadDatabase();
+      const partners = [...(db.settings.courierPartners || DEFAULT_COURIER_PARTNERS)];
+      const idx = partners.findIndex((p) => p.id === partnerId);
+      if (idx !== -1 && typeof body.accountKeyOrId === 'string') {
+        partners[idx] = {
+          ...partners[idx],
+          accountKeyOrId: body.accountKeyOrId.trim(),
+          secretConfigured: body.secretCode?.trim()
+            ? true
+            : partners[idx].secretConfigured,
+        };
+        db.settings.courierPartners = partners;
+      }
+      if (typeof body.secretCode === 'string' && body.secretCode.trim()) {
+        const vault = readCourierSecrets();
+        vault[partnerId] = {
+          secret: body.secretCode.trim(),
+          updatedAt: new Date().toISOString(),
+        };
+        fs.writeFileSync(secretsFile, JSON.stringify(vault, null, 2), 'utf8');
+        if (idx !== -1) {
+          partners[idx] = {...partners[idx], secretConfigured: true};
+          db.settings.courierPartners = partners;
+        }
+      }
+      saveDatabase(db);
+      res.json({saved: true, partnerId, configured: true});
+    },
+  );
+
+  const syncSingleProductToShiprocket = async (
+    db: ExtendedStoreDatabase,
+    product: Product,
+    vault: Record<string, {secret: string; updatedAt: string}>,
+  ): Promise<{syncedLive: boolean; shiprocketProductId: string}> => {
+    const srPartner = (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS).find(
+      (p) => p.id === 'shiprocket',
+    );
+    const email = (process.env.SHIPROCKET_EMAIL || srPartner?.accountKeyOrId || '').trim();
+    const password = (process.env.SHIPROCKET_PASSWORD || vault.shiprocket?.secret || '').trim();
+
+    let syncedLive = false;
+    let shiprocketProductId =
+      product.shiprocketSync?.shiprocketProductId || `SR-PRD-${product.sku}`;
+
+    if (email && password) {
+      try {
+        const authRes = await fetch('https://apiv2.shiprocket.in/v1/external/auth/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email, password}),
+        });
+        if (authRes.ok) {
+          const authData = (await authRes.json()) as {token?: string};
+          if (authData.token) {
+            const createRes = await fetch('https://apiv2.shiprocket.in/v1/external/products', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${authData.token}`,
+              },
+              body: JSON.stringify({
+                name: product.name,
+                category_code: 'default',
+                type: 'Single',
+                qty: product.stock,
+                sku: product.sku,
+                description: product.shortDescription || product.name,
+                mrp: product.regularPrice,
+                selling_price: product.salePrice,
+                cost_price: product.salePrice,
+                weight: product.weightKg ?? db.settings.shiprocket.defaultWeightKg ?? 0.35,
+                length: product.shiprocketSync?.lengthCm ?? db.settings.shiprocket.defaultLengthCm ?? 15,
+                width: product.shiprocketSync?.breadthCm ?? db.settings.shiprocket.defaultBreadthCm ?? 12,
+                height: product.shiprocketSync?.heightCm ?? db.settings.shiprocket.defaultHeightCm ?? 8,
+                hsn: product.shiprocketSync?.hsnCode || '71179090',
+                status: product.status === 'published' ? 1 : 0,
+              }),
+            });
+            if (createRes.ok) {
+              const pData = (await createRes.json()) as {id?: number | string};
+              if (pData.id) shiprocketProductId = String(pData.id);
+              syncedLive = true;
+            }
+          }
+        }
+      } catch {
+        // Fallback to queued sync record below
+      }
+    }
+
+    product.shiprocketSync = {
+      enabled: true,
+      hsnCode: product.shiprocketSync?.hsnCode || '71179090',
+      lengthCm: product.shiprocketSync?.lengthCm ?? db.settings.shiprocket.defaultLengthCm ?? 15,
+      breadthCm: product.shiprocketSync?.breadthCm ?? db.settings.shiprocket.defaultBreadthCm ?? 12,
+      heightCm: product.shiprocketSync?.heightCm ?? db.settings.shiprocket.defaultHeightCm ?? 8,
+      shiprocketProductId,
+      lastSyncedAt: new Date().toISOString(),
+      syncStatus: syncedLive ? 'synced' : 'queued',
+    };
+
+    return {syncedLive, shiprocketProductId};
+  };
+
+  app.post(
+    '/api/admin/products/:id/shiprocket-sync',
+    requireRoles('super_admin', 'catalog_manager', 'order_fulfillment'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const product = db.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({error: 'Product not found.'});
+        return;
+      }
+      const vault = readCourierSecrets();
+      const result = await syncSingleProductToShiprocket(db, product, vault);
+      saveDatabase(db);
+      res.json({product, ...result});
+    },
+  );
+
+  app.post(
+    '/api/admin/products/shiprocket-sync-all',
+    requireRoles('super_admin', 'catalog_manager', 'order_fulfillment'),
+    async (_req, res) => {
+      const db = loadDatabase();
+      const vault = readCourierSecrets();
+      let liveCount = 0;
+      let queuedCount = 0;
+      for (const product of db.products) {
+        if (product.status === 'published') {
+          const resSync = await syncSingleProductToShiprocket(db, product, vault);
+          if (resSync.syncedLive) liveCount++;
+          else queuedCount++;
+        }
+      }
+      saveDatabase(db);
+      res.json({
+        totalSynced: liveCount + queuedCount,
+        liveCount,
+        queuedCount,
+        syncedAt: new Date().toISOString(),
+      });
+    },
+  );
+
+  app.get('/api/admin/config-manual.pdf', requireAdmin, async (_req, res) => {
+    const db = loadDatabase();
+    const buf = await generateConfigurationManualPdfBuffer(db.settings);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="Store-Shiprocket-Courier-Configuration-Manual.pdf"',
+    );
+    res.send(buf);
+  });
 
   // 11. Order Refunds & Private/Customer Notes & Delivery Review Email Trigger
   app.post(

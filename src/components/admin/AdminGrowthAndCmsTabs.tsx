@@ -539,6 +539,36 @@ export function InvoiceSetupTab({
             </div>
           </div>
 
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+            <p className="font-semibold text-[#1F1A16]">Invoice Number Prefix &amp; Suffix Format</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Invoice Prefix</label>
+                <input
+                  value={inv.invoicePrefix ?? 'INV-'}
+                  onChange={(e) => patchInv('invoicePrefix', e.target.value)}
+                  placeholder="INV-"
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Invoice Suffix</label>
+                <input
+                  value={inv.invoiceSuffix ?? ''}
+                  onChange={(e) => patchInv('invoiceSuffix', e.target.value)}
+                  placeholder="/2026-27"
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-[#6B5E52]">
+              Live Formatted Invoice Number:{' '}
+              <strong className="font-mono-tabular text-[#7A241D]">
+                {`${inv.invoicePrefix ?? 'INV-'}${latestOrder?.orderNumber || 'ORD-1001'}${inv.invoiceSuffix ?? ''}`}
+              </strong>
+            </p>
+          </div>
+
           <div className="pt-2 border-t border-[#F3ECE1] space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>

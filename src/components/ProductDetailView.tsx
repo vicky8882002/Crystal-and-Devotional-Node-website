@@ -21,14 +21,45 @@ import {
   formatCurrency,
   formatINR,
   getDiscountPercent,
+  type AttributeOptionTerm,
   type CourierEstimate,
   type CurrencyCode,
   type Product,
+  type ProductAttribute,
   type ProductReview,
   type ReviewsSettingsConfig,
 } from '../lib/storeTypes.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
+
+function getNormalizedTerms(attr: ProductAttribute): AttributeOptionTerm[] {
+  if (attr.terms && attr.terms.length > 0) return attr.terms;
+  return (attr.options || []).map((label) => ({label}));
+}
+
+function buildInitialOptions(prod: Product): Record<string, string> {
+  const enVars = prod.variants.filter((v) => v.enabled !== false);
+  const attrs = (prod.attributes || []).filter(
+    (a) =>
+      a.usedForVariations !== false &&
+      ((a.terms && a.terms.length > 0) || (a.options && a.options.length > 0)),
+  );
+  const initial: Record<string, string> = {};
+  const firstAttrs = enVars[0]?.attributes || {};
+  for (const a of attrs) {
+    const terms = getNormalizedTerms(a);
+    const matchFirst = firstAttrs[a.name];
+    if (matchFirst && terms.some((t) => t.label.toLowerCase() === matchFirst.toLowerCase())) {
+      initial[a.name] =
+        terms.find((t) => t.label.toLowerCase() === matchFirst.toLowerCase())?.label ||
+        terms[0]?.label ||
+        '';
+    } else if (terms[0]?.label) {
+      initial[a.name] = terms[0].label;
+    }
+  }
+  return initial;
+}
 
 interface ProductDetailViewProps {
   websiteName?: string;
@@ -44,7 +75,14 @@ interface ProductDetailViewProps {
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onSelectProduct: (slug: string) => void;
-  onAddToCart: (product: Product, variantId: string, quantity: number, openCheckout?: boolean) => void;
+  onAddToCart: (
+    product: Product,
+    variantId: string,
+    quantity: number,
+    openCheckout?: boolean,
+    selectedOptions?: Record<string, string>,
+    customVariantLabel?: string,
+  ) => void;
 }
 
 export function ProductDetailView({
@@ -63,11 +101,28 @@ export function ProductDetailView({
   onSelectProduct,
   onAddToCart,
 }: ProductDetailViewProps) {
+  const enabledVariants = useMemo(
+    () => product.variants.filter((v) => v.enabled !== false),
+    [product.variants],
+  );
+  const selectableAttributes = useMemo(
+    () =>
+      (product.attributes || []).filter(
+        (a) =>
+          a.usedForVariations !== false &&
+          ((a.terms && a.terms.length > 0) || (a.options && a.options.length > 0)),
+      ),
+    [product.attributes],
+  );
+
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() =>
+    buildInitialOptions(product),
+  );
   const [selectedVariantId, setSelectedVariantId] = useState(
-    product.variants[0]?.id || 'var-standard',
+    product.variants.find((v) => v.enabled !== false)?.id || product.variants[0]?.id || 'var-standard',
   );
   const [selectedImage, setSelectedImage] = useState(
-    product.variants[0]?.imageUrl || product.imageUrl,
+    product.variants.find((v) => v.enabled !== false)?.imageUrl || product.imageUrl,
   );
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'significance' | 'specs' | 'vidhi'>('significance');
@@ -95,14 +150,78 @@ export function ProductDetailView({
   const [revErr, setRevErr] = useState('');
   const [revSubmitting, setRevSubmitting] = useState(false);
 
+  const matchedVariantByOptions = useMemo(() => {
+    if (selectableAttributes.length === 0) return undefined;
+    return enabledVariants.find(
+      (v) =>
+        v.attributes &&
+        selectableAttributes.every((a) => {
+          const chosen = selectedOptions[a.name];
+          if (!chosen) return true;
+          return String(v.attributes?.[a.name] || '').toLowerCase() === chosen.toLowerCase();
+        }),
+    );
+  }, [selectableAttributes, enabledVariants, selectedOptions]);
+
   const activeVariant =
-    product.variants.find((v) => v.id === selectedVariantId) || product.variants[0];
+    matchedVariantByOptions ||
+    enabledVariants.find((v) => v.id === selectedVariantId) ||
+    enabledVariants[0] ||
+    product.variants[0];
+
+  const selectedTermList = useMemo(() => {
+    const list: Array<{attrName: string; term: AttributeOptionTerm}> = [];
+    for (const a of selectableAttributes) {
+      const val = selectedOptions[a.name];
+      if (!val) continue;
+      const term = getNormalizedTerms(a).find((t) => t.label.toLowerCase() === val.toLowerCase());
+      if (term) list.push({attrName: a.name, term});
+    }
+    return list;
+  }, [selectableAttributes, selectedOptions]);
+
+  const termPriceDelta = useMemo(() => {
+    if (matchedVariantByOptions) return 0;
+    return selectedTermList.reduce((acc, entry) => acc + (entry.term.priceDelta || 0), 0);
+  }, [matchedVariantByOptions, selectedTermList]);
+
+  const effectivePriceDelta = (activeVariant?.priceDelta || 0) + termPriceDelta;
+
+  const customVariantLabel = useMemo(() => {
+    if (selectableAttributes.length > 0) {
+      const parts = selectableAttributes
+        .map((a) => (selectedOptions[a.name] ? `${a.name}: ${selectedOptions[a.name]}` : ''))
+        .filter(Boolean);
+      if (parts.length > 0) return parts.join(' · ');
+    }
+    return activeVariant?.label || '';
+  }, [selectableAttributes, selectedOptions, activeVariant]);
 
   // Auto-reset when product changes
   useEffect(() => {
-    const firstVar = product.variants[0];
+    const enVars = product.variants.filter((v) => v.enabled !== false);
+    const firstVar = enVars[0] || product.variants[0];
+    const initOpts = buildInitialOptions(product);
+    setSelectedOptions(initOpts);
     setSelectedVariantId(firstVar?.id || 'var-standard');
-    setSelectedImage(firstVar?.imageUrl || firstVar?.galleryUrls?.[0] || product.imageUrl);
+
+    let initTermImg = '';
+    for (const a of product.attributes || []) {
+      if (a.usedForVariations === false) continue;
+      const val = initOpts[a.name];
+      if (!val) continue;
+      const term = getNormalizedTerms(a).find((t) => t.label.toLowerCase() === val.toLowerCase());
+      if (term?.imageUrl) {
+        initTermImg = term.imageUrl;
+        break;
+      }
+    }
+    setSelectedImage(
+      firstVar?.imageUrl ||
+        firstVar?.galleryUrls?.[0] ||
+        initTermImg ||
+        product.imageUrl,
+    );
     setQuantity(1);
     setCouriers([]);
     setPinError('');
@@ -111,13 +230,23 @@ export function ProductDetailView({
     setRevErr('');
   }, [product]);
 
-  // Variation Gallery: swaps automatically when selecting a variant
+  // Variation Gallery: swaps automatically when selecting a variant or option term
   const gallery = useMemo(() => {
     const urls: string[] = [];
     if (activeVariant?.imageUrl) urls.push(activeVariant.imageUrl);
     if (Array.isArray(activeVariant?.galleryUrls)) {
       for (const u of activeVariant.galleryUrls) {
         if (u && !urls.includes(u)) urls.push(u);
+      }
+    }
+    for (const entry of selectedTermList) {
+      if (entry.term.imageUrl && !urls.includes(entry.term.imageUrl)) {
+        urls.push(entry.term.imageUrl);
+      }
+      if (Array.isArray(entry.term.galleryUrls)) {
+        for (const u of entry.term.galleryUrls) {
+          if (u && !urls.includes(u)) urls.push(u);
+        }
       }
     }
     if (product.imageUrl && !urls.includes(product.imageUrl)) urls.push(product.imageUrl);
@@ -127,17 +256,68 @@ export function ProductDetailView({
       }
     }
     return urls.length > 0 ? urls : [product.imageUrl];
-  }, [product, activeVariant]);
+  }, [product, activeVariant, selectedTermList]);
 
   function handleSelectVariant(variantId: string) {
     setSelectedVariantId(variantId);
-    const v = product.variants.find((item) => item.id === variantId);
+    const v = enabledVariants.find((item) => item.id === variantId) || product.variants.find((item) => item.id === variantId);
+    if (v?.attributes && selectableAttributes.length > 0) {
+      setSelectedOptions((prev) => ({...prev, ...v.attributes}));
+    }
     if (v?.imageUrl) {
       setSelectedImage(v.imageUrl);
     } else if (v?.galleryUrls && v.galleryUrls.length > 0) {
       setSelectedImage(v.galleryUrls[0]);
     } else {
       setSelectedImage(product.imageUrl);
+    }
+  }
+
+  function handleSelectOptionValue(attrName: string, optionLabel: string) {
+    const nextOpts = {...selectedOptions, [attrName]: optionLabel};
+    setSelectedOptions(nextOpts);
+
+    const matched = enabledVariants.find(
+      (v) =>
+        v.attributes &&
+        selectableAttributes.every((a) => {
+          const chosen = nextOpts[a.name];
+          if (!chosen) return true;
+          return String(v.attributes?.[a.name] || '').toLowerCase() === chosen.toLowerCase();
+        }),
+    );
+    if (matched) {
+      setSelectedVariantId(matched.id);
+    }
+
+    const clickedAttr = selectableAttributes.find((a) => a.name === attrName);
+    const clickedTerm = clickedAttr
+      ? getNormalizedTerms(clickedAttr).find(
+          (t) => t.label.toLowerCase() === optionLabel.toLowerCase(),
+        )
+      : undefined;
+
+    if (clickedTerm?.imageUrl) {
+      setSelectedImage(clickedTerm.imageUrl);
+    } else if (clickedTerm?.galleryUrls && clickedTerm.galleryUrls.length > 0) {
+      setSelectedImage(clickedTerm.galleryUrls[0]);
+    } else if (matched?.imageUrl) {
+      setSelectedImage(matched.imageUrl);
+    } else if (matched?.galleryUrls && matched.galleryUrls.length > 0) {
+      setSelectedImage(matched.galleryUrls[0]);
+    } else {
+      let fallbackTermImg = '';
+      for (const a of selectableAttributes) {
+        const val = nextOpts[a.name];
+        const t = getNormalizedTerms(a).find(
+          (x) => x.label.toLowerCase() === String(val || '').toLowerCase(),
+        );
+        if (t?.imageUrl) {
+          fallbackTermImg = t.imageUrl;
+          break;
+        }
+      }
+      setSelectedImage(fallbackTermImg || product.imageUrl);
     }
   }
 
@@ -171,7 +351,7 @@ export function ProductDetailView({
     const existing = document.getElementById(scriptId);
     if (existing) existing.remove();
 
-    const effectivePrice = Math.max(1, product.salePrice + (activeVariant?.priceDelta || 0));
+    const effectivePrice = Math.max(1, product.salePrice + effectivePriceDelta);
     const effectiveStock =
       typeof activeVariant?.stock === 'number' ? activeVariant.stock : product.stock;
     const isAvailable =
@@ -228,12 +408,12 @@ export function ProductDetailView({
     return () => {
       document.getElementById(scriptId)?.remove();
     };
-  }, [product, activeVariant, gallery, reviews, averageRating, reviewsConfig.enabled, websiteName]);
+  }, [product, activeVariant, effectivePriceDelta, gallery, reviews, averageRating, reviewsConfig.enabled, websiteName]);
 
-  const finalSalePrice = Math.max(1, product.salePrice + (activeVariant?.priceDelta || 0));
+  const finalSalePrice = Math.max(1, product.salePrice + effectivePriceDelta);
   const finalRegularPrice = Math.max(
     finalSalePrice,
-    product.regularPrice + (activeVariant?.priceDelta || 0),
+    product.regularPrice + effectivePriceDelta,
   );
   const discount = getDiscountPercent(finalRegularPrice, finalSalePrice);
 
@@ -528,45 +708,202 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* Variant Selector (swaps gallery images & stock automatically) */}
-          {product.variants.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52] mb-2.5">
-                Select Edition / Variation (Auto-updates gallery &amp; stock)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {product.variants.map((variant) => {
-                  const active = variant.id === selectedVariantId;
-                  return (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      onClick={() => handleSelectVariant(variant.id)}
-                      className={`text-left px-3.5 py-2.5 rounded-md border text-xs transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#F8F2E6] border-[#7A241D] text-[#1F1A16] font-semibold'
-                          : 'bg-white border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate">{variant.label}</span>
-                        <span className="tabular-nums text-[#6B5E52] shrink-0">
-                          {variant.priceDelta === 0
-                            ? 'Base'
-                            : variant.priceDelta > 0
-                              ? `+${formatCurrency(variant.priceDelta, currency, rates)}`
-                              : formatCurrency(variant.priceDelta, currency, rates)}
-                        </span>
+          {/* WordPress-Style Option Groups (Size, Color, Swatches) & Variation Dropdowns */}
+          {(selectableAttributes.length > 0 || enabledVariants.length > 0) && (
+            <div className="bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl p-4 space-y-4">
+              {selectableAttributes.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
+                      Select Options (Auto-updates image &amp; variation price)
+                    </p>
+                    {customVariantLabel && (
+                      <span className="text-[11px] font-semibold text-[#7A241D]">
+                        {customVariantLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  {selectableAttributes.map((attr) => {
+                    const terms = getNormalizedTerms(attr);
+                    const chosenVal = selectedOptions[attr.name] || terms[0]?.label || '';
+                    const chosenTerm = terms.find(
+                      (t) => t.label.toLowerCase() === chosenVal.toLowerCase(),
+                    );
+                    const hasVisualSwatches =
+                      attr.displayStyle === 'buttons' ||
+                      terms.some((t) => Boolean(t.colorCode || t.imageUrl));
+
+                    return (
+                      <div key={attr.name} className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <label className="font-semibold text-[#1F1A16] flex items-center gap-2">
+                            <span>{attr.name}:</span>
+                            {chosenTerm?.colorCode && (
+                              <span
+                                className="inline-block w-3.5 h-3.5 rounded-full border border-[#1F1A16]/25"
+                                style={{backgroundColor: chosenTerm.colorCode}}
+                              />
+                            )}
+                            <span className="text-[#7A241D] font-bold">{chosenVal}</span>
+                          </label>
+                          <span className="text-[11px] text-[#8C7E70]">
+                            {terms.length} option{terms.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        {attr.displayStyle !== 'buttons' && (
+                          <select
+                            aria-label={`Select ${attr.name}`}
+                            value={chosenVal}
+                            onChange={(e) => handleSelectOptionValue(attr.name, e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] focus:outline-none focus:border-[#7A241D] cursor-pointer"
+                          >
+                            {terms.map((term) => (
+                              <option key={term.label} value={term.label}>
+                                {term.label}
+                                {term.priceDelta
+                                  ? ` (${term.priceDelta > 0 ? '+' : ''}${formatCurrency(term.priceDelta, currency, rates)})`
+                                  : ''}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {hasVisualSwatches && (
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            {terms.map((term) => {
+                              const isActive =
+                                term.label.toLowerCase() === chosenVal.toLowerCase();
+                              return (
+                                <button
+                                  key={term.label}
+                                  type="button"
+                                  onClick={() => handleSelectOptionValue(attr.name, term.label)}
+                                  title={term.label}
+                                  className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs transition-all cursor-pointer ${
+                                    isActive
+                                      ? 'bg-[#F8F2E6] border-[#7A241D] ring-1 ring-[#7A241D] font-semibold text-[#1F1A16]'
+                                      : 'bg-white border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
+                                  }`}
+                                >
+                                  {term.imageUrl ? (
+                                    <span className="w-6 h-6 rounded overflow-hidden border border-[#E4D9C8] shrink-0">
+                                      <ResilientImage
+                                        src={term.imageUrl}
+                                        alt={term.label}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </span>
+                                  ) : term.colorCode ? (
+                                    <span
+                                      className="w-4 h-4 rounded-full border border-[#1F1A16]/25 shrink-0"
+                                      style={{backgroundColor: term.colorCode}}
+                                    />
+                                  ) : null}
+                                  <span>{term.label}</span>
+                                  {term.priceDelta ? (
+                                    <span className="text-[10px] text-[#6B5E52] tabular-nums">
+                                      ({term.priceDelta > 0 ? '+' : ''}
+                                      {formatCurrency(term.priceDelta, currency, rates)})
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                      {typeof variant.stock === 'number' && (
-                        <p className="text-[10px] text-[#6B5E52] mt-0.5">
-                          Stock: {variant.stock}
-                        </p>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+
+                  {enabledVariants.length > 0 && !matchedVariantByOptions && (
+                    <div className="pt-2 border-t border-[#E4D9C8] space-y-1.5">
+                      <label className="block text-xs font-semibold text-[#4A3F35]">
+                        Edition / Package
+                      </label>
+                      <select
+                        aria-label="Select Variation"
+                        value={activeVariant?.id || ''}
+                        onChange={(e) => handleSelectVariant(e.target.value)}
+                        className="w-full px-3.5 py-2 text-xs font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] cursor-pointer"
+                      >
+                        {enabledVariants.map((variant) => (
+                          <option key={variant.id} value={variant.id}>
+                            {variant.label}
+                            {variant.priceDelta
+                              ? ` (${variant.priceDelta > 0 ? '+' : ''}${formatCurrency(variant.priceDelta, currency, rates)})`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
+                    Select Option / Variation (Auto-updates gallery &amp; stock)
+                  </p>
+                  <select
+                    aria-label="Select Variation"
+                    value={activeVariant?.id || ''}
+                    onChange={(e) => handleSelectVariant(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] focus:outline-none focus:border-[#7A241D] cursor-pointer"
+                  >
+                    {enabledVariants.map((variant) => (
+                      <option key={variant.id} value={variant.id}>
+                        {variant.label}
+                        {variant.priceDelta
+                          ? ` (${variant.priceDelta > 0 ? '+' : ''}${formatCurrency(variant.priceDelta, currency, rates)})`
+                          : ' (Base)'}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {enabledVariants.map((variant) => {
+                      const active = variant.id === activeVariant?.id;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => handleSelectVariant(variant.id)}
+                          className={`text-left px-3.5 py-2.5 rounded-md border text-xs transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#F8F2E6] border-[#7A241D] text-[#1F1A16] font-semibold'
+                              : 'bg-white border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 min-w-0">
+                              {variant.colorCode && (
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-[#1F1A16]/25 shrink-0"
+                                  style={{backgroundColor: variant.colorCode}}
+                                />
+                              )}
+                              <span className="truncate">{variant.label}</span>
+                            </span>
+                            <span className="tabular-nums text-[#6B5E52] shrink-0">
+                              {variant.priceDelta === 0
+                                ? 'Base'
+                                : variant.priceDelta > 0
+                                  ? `+${formatCurrency(variant.priceDelta, currency, rates)}`
+                                  : formatCurrency(variant.priceDelta, currency, rates)}
+                            </span>
+                          </div>
+                          {typeof variant.stock === 'number' && (
+                            <p className="text-[10px] text-[#6B5E52] mt-0.5">
+                              Stock: {variant.stock}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -652,7 +989,16 @@ export function ProductDetailView({
               <button
                 type="button"
                 disabled={!canPurchase}
-                onClick={() => onAddToCart(product, selectedVariantId, quantity, false)}
+                onClick={() =>
+                  onAddToCart(
+                    product,
+                    activeVariant?.id || selectedVariantId,
+                    quantity,
+                    false,
+                    selectedOptions,
+                    customVariantLabel,
+                  )
+                }
                 className="flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
@@ -662,7 +1008,16 @@ export function ProductDetailView({
               <button
                 type="button"
                 disabled={!canPurchase}
-                onClick={() => onAddToCart(product, selectedVariantId, quantity, true)}
+                onClick={() =>
+                  onAddToCart(
+                    product,
+                    activeVariant?.id || selectedVariantId,
+                    quantity,
+                    true,
+                    selectedOptions,
+                    customVariantLabel,
+                  )
+                }
                 className="flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <span>Buy Now &amp; Checkout</span>
@@ -846,14 +1201,18 @@ export function ProductDetailView({
                       <dt className="text-[#8C7E70]">Category</dt>
                       <dd className="font-semibold text-[#1F1A16] mt-0.5">{product.category}</dd>
                     </div>
-                    {product.attributes?.map((attr) => (
-                      <div key={attr.name}>
-                        <dt className="text-[#8C7E70]">{attr.name}</dt>
-                        <dd className="font-semibold text-[#1F1A16] mt-0.5">
-                          {attr.options.join(', ')}
-                        </dd>
-                      </div>
-                    ))}
+                    {product.attributes
+                      ?.filter((attr) => attr.visibleInSpecs !== false)
+                      .map((attr) => (
+                        <div key={attr.name}>
+                          <dt className="text-[#8C7E70]">{attr.name}</dt>
+                          <dd className="font-semibold text-[#1F1A16] mt-0.5">
+                            {getNormalizedTerms(attr)
+                              .map((t) => t.label)
+                              .join(', ')}
+                          </dd>
+                        </div>
+                      ))}
                   </dl>
                   {product.tags && product.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#F3ECE1]">

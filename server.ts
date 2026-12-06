@@ -8,7 +8,9 @@ import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {createServer as createViteServer} from 'vite';
 import {
+  DEFAULT_COURIER_PARTNERS,
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_SHIPPING_METHODS,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
@@ -19,6 +21,7 @@ import {
   type ContactInquiry,
   type Coupon,
   type CourierEstimate,
+  type CourierPartnerConfig,
   type CurrencyCode,
   type CustomerProfile,
   type DigitalDownloadGrant,
@@ -44,6 +47,7 @@ import {
   type ProductReview,
   type ProductStatus,
   type ProductVariant,
+  type ShippingMethodOption,
   type StoreSettings,
   type WebhookConfig,
   type WebhookDeliveryLog,
@@ -52,6 +56,11 @@ import {
   calculateCartTotals,
   validateAntiSpamPhone,
 } from './src/lib/validationAndPricing.ts';
+import {DEFAULT_THEME_CONFIG} from './src/lib/themeAndBuilder.ts';
+import {
+  generateConfigurationGuideHtml,
+  generateConfigurationManualPdfBuffer,
+} from './server/configGuide.ts';
 import {initSqliteDatabase, syncDatabaseToSqlite} from './server/sqliteStore.ts';
 import {
   registerExtendedRoutes,
@@ -588,6 +597,8 @@ const DEFAULT_AUTH_CONFIG: AuthSecurityConfig = {
 const DEFAULT_SETTINGS: StoreSettings = {
   websiteName: 'Advitya Sanatani Store',
   websiteTagline: 'Sacred Relics & Brass',
+  headerPreset: 'sanctum_classic',
+  theme: DEFAULT_THEME_CONFIG,
   geolocationEnabled: true,
   hideOutOfStock: false,
   currency: DEFAULT_CURRENCY_CONFIG,
@@ -597,10 +608,17 @@ const DEFAULT_SETTINGS: StoreSettings = {
     pickupLocation: 'Primary',
     originPinCode: '221001',
     defaultWeightKg: 0.35,
+    defaultLengthCm: 15,
+    defaultBreadthCm: 12,
+    defaultHeightCm: 8,
     liveRatesEnabled: true,
+    autoSyncProducts: true,
+    autoShippingRateSync: true,
     localPickupEnabled: true,
     localPickupAddress: 'Dashashwamedh Road Sanctum Desk, Varanasi, UP - 221001',
   },
+  shippingMethods: DEFAULT_SHIPPING_METHODS,
+  courierPartners: DEFAULT_COURIER_PARTNERS,
   email: {
     enabled: true,
     fromName: 'Advitya Sanatani Store',
@@ -707,6 +725,17 @@ const DEFAULT_SETTINGS: StoreSettings = {
     ],
   },
   invoice: {
+    invoicePrefix: 'INV-',
+    invoiceSuffix: '',
+    companyNameFont: 'Helvetica',
+    companyNameMaxFontSize: 18,
+    bodyFont: 'Helvetica',
+    headerBgColor: '#1F1A16',
+    headerTextColor: '#FAF7F2',
+    accentColor: '#7A241D',
+    highlightColor: '#E8C67A',
+    bodyTextColor: '#1F1A16',
+    promoBgColor: '#F8F2E6',
     storeLegalName: 'Advitya Sanatani Heritage Pvt. Ltd.',
     storeAddress: 'Plot 42, Dashashwamedh Sanctum Lane, Varanasi, Uttar Pradesh - 221001, India',
     gstNumber: '09AABCA1234F1Z5',
@@ -1041,6 +1070,11 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   return {
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
+    headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
+    theme: {
+      ...DEFAULT_THEME_CONFIG,
+      ...(saved?.theme || {}),
+    },
     geolocationEnabled:
       typeof saved?.geolocationEnabled === 'boolean'
         ? saved.geolocationEnabled
@@ -1070,6 +1104,18 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       ...DEFAULT_SETTINGS.shiprocket,
       ...(saved?.shiprocket || {}),
     },
+    shippingMethods:
+      Array.isArray(saved?.shippingMethods)
+        ? saved.shippingMethods
+        : DEFAULT_SHIPPING_METHODS,
+    courierPartners: DEFAULT_COURIER_PARTNERS.map((def) => {
+      const match = saved?.courierPartners?.find((c) => c.id === def.id);
+      return match ? {...def, ...match} : def;
+    }).concat(
+      (saved?.courierPartners || []).filter(
+        (c) => !DEFAULT_COURIER_PARTNERS.some((def) => def.id === c.id),
+      ),
+    ),
     email: {
       ...DEFAULT_SETTINGS.email,
       ...(saved?.email || {}),
@@ -1115,6 +1161,9 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         ...(savedHomepage?.allSplitRightBanner || {}),
       },
       categories: mergedCategories,
+      sectionOrder: Array.isArray(savedHomepage?.sectionOrder)
+        ? savedHomepage.sectionOrder
+        : undefined,
       storyBanner: {
         ...DEFAULT_HOMEPAGE_CONTENT.storyBanner,
         ...(savedHomepage?.storyBanner || {}),
@@ -1542,9 +1591,88 @@ function sanitizeSlug(input: string): string {
   );
 }
 
+function sanitizeHexColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function parseAttributes(raw: unknown): NonNullable<Product['attributes']> {
+  if (!Array.isArray(raw)) return [];
+  const out: NonNullable<Product['attributes']> = [];
+  for (const entry of raw) {
+    const attr = entry as {
+      name?: unknown;
+      options?: unknown;
+      terms?: unknown;
+      usedForVariations?: unknown;
+      visibleInSpecs?: unknown;
+      displayStyle?: unknown;
+    };
+    const name = String(attr?.name || '').trim().slice(0, 60);
+    if (!name) continue;
+
+    const terms: NonNullable<NonNullable<Product['attributes']>[number]['terms']> = [];
+    if (Array.isArray(attr.terms)) {
+      for (const t of attr.terms) {
+        const termObj = t as {
+          label?: unknown;
+          colorCode?: unknown;
+          imageUrl?: unknown;
+          galleryUrls?: unknown;
+          priceDelta?: unknown;
+        };
+        const label = String(termObj?.label || '').trim().slice(0, 60);
+        if (!label) continue;
+        const galleryUrls = Array.isArray(termObj.galleryUrls)
+          ? termObj.galleryUrls.map((u) => String(u).trim()).filter((u) => isSafeImageUrl(u))
+          : [];
+        const imageUrl =
+          typeof termObj.imageUrl === 'string' && isSafeImageUrl(termObj.imageUrl)
+            ? termObj.imageUrl.trim()
+            : galleryUrls[0] || undefined;
+        terms.push({
+          label,
+          colorCode: sanitizeHexColor(termObj.colorCode),
+          imageUrl,
+          galleryUrls: galleryUrls.length > 0 ? galleryUrls : imageUrl ? [imageUrl] : undefined,
+          priceDelta: Number.isFinite(Number(termObj.priceDelta)) ? Number(termObj.priceDelta) : 0,
+        });
+      }
+    }
+
+    const rawOptions = Array.isArray(attr.options)
+      ? attr.options.map((o) => String(o).trim()).filter(Boolean)
+      : [];
+    const options =
+      terms.length > 0
+        ? Array.from(new Set(terms.map((t) => t.label)))
+        : Array.from(new Set(rawOptions));
+    const syncedTerms =
+      terms.length > 0 ? terms : options.map((label) => ({label}));
+
+    const displayStyle =
+      attr.displayStyle === 'dropdown' ||
+      attr.displayStyle === 'swatch_dropdown' ||
+      attr.displayStyle === 'buttons'
+        ? attr.displayStyle
+        : 'swatch_dropdown';
+
+    out.push({
+      name,
+      options,
+      terms: syncedTerms,
+      usedForVariations: attr.usedForVariations !== false,
+      visibleInSpecs: attr.visibleInSpecs !== false,
+      displayStyle,
+    });
+  }
+  return out;
+}
+
 function parseVariants(raw: unknown): ProductVariant[] {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0}];
+    return [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0, enabled: true}];
   }
   const clean: ProductVariant[] = [];
   for (let i = 0; i < raw.length; i++) {
@@ -1557,6 +1685,14 @@ function parseVariants(raw: unknown): ProductVariant[] {
         typeof item.imageUrl === 'string' && isSafeImageUrl(item.imageUrl)
           ? item.imageUrl.trim()
           : galleryUrls[0] || undefined;
+      const attrs: Record<string, string> = {};
+      if (item.attributes && typeof item.attributes === 'object') {
+        for (const [k, val] of Object.entries(item.attributes)) {
+          const cleanK = String(k || '').trim();
+          const cleanV = String(val || '').trim();
+          if (cleanK && cleanV) attrs[cleanK] = cleanV;
+        }
+      }
       clean.push({
         id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `var-${i + 1}`,
         label: item.label.trim().slice(0, 80),
@@ -1570,14 +1706,17 @@ function parseVariants(raw: unknown): ProductVariant[] {
           item.weightKg !== undefined && Number.isFinite(Number(item.weightKg))
             ? Math.max(0.01, Number(item.weightKg))
             : undefined,
+        colorCode: sanitizeHexColor(item.colorCode),
         imageUrl: primaryImg,
         galleryUrls: galleryUrls.length > 0 ? galleryUrls : primaryImg ? [primaryImg] : undefined,
+        attributes: Object.keys(attrs).length > 0 ? attrs : undefined,
+        enabled: item.enabled !== false,
       });
     }
   }
   return clean.length > 0
     ? clean
-    : [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0}];
+    : [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0, enabled: true}];
 }
 
 function isValidEmail(email: string): boolean {
@@ -1859,9 +1998,20 @@ async function dispatchEmail(
   return previewEntry;
 }
 
-async function getShiprocketToken(): Promise<string | null> {
-  const email = (process.env.SHIPROCKET_EMAIL || '').trim();
-  const password = (process.env.SHIPROCKET_PASSWORD || '').trim();
+async function getShiprocketToken(db?: StoreDatabase): Promise<string | null> {
+  const srPartner = db?.settings?.courierPartners?.find((c) => c.id === 'shiprocket');
+  let vaultSecret = '';
+  try {
+    const sf = path.resolve(DATA_DIR, 'courier-secrets.json');
+    if (fs.existsSync(sf)) {
+      const parsed = JSON.parse(fs.readFileSync(sf, 'utf8')) as Record<string, {secret?: string}>;
+      vaultSecret = parsed.shiprocket?.secret || '';
+    }
+  } catch {
+    // ignore
+  }
+  const email = (process.env.SHIPROCKET_EMAIL || srPartner?.accountKeyOrId || '').trim();
+  const password = (process.env.SHIPROCKET_PASSWORD || vaultSecret || '').trim();
   if (!email || !password) return null;
   try {
     const res = await fetch('https://apiv2.shiprocket.in/v1/external/auth/login', {
@@ -1988,6 +2138,22 @@ function generateSqlDump(db: StoreDatabase): string {
   lines.push(
     `INSERT INTO homepage_cms (id, content_json) VALUES (1, ${sqlEscape(JSON.stringify(cmsSnapshot))}) ON DUPLICATE KEY UPDATE content_json=VALUES(content_json);`,
   );
+
+  lines.push('');
+  lines.push('-- Live Shipping Methods, Local Pickup & Courier Partners (Sanitized)');
+  for (const sm of db.settings.shippingMethods || DEFAULT_SHIPPING_METHODS) {
+    lines.push(
+      `INSERT INTO shipping_methods (method_key, name, type, carrier_id, region, price, free_over_amount, estimated_days, address_or_note, enabled) VALUES (${sqlEscape(sm.id)}, ${sqlEscape(sm.name)}, ${sqlEscape(sm.type)}, ${sqlEscape(sm.carrierId || '')}, ${sqlEscape(sm.region)}, ${Number(sm.price || 0).toFixed(2)}, ${Number(sm.freeOverAmount || 0).toFixed(2)}, ${sqlEscape(sm.estimatedDays || '')}, ${sqlEscape(sm.addressOrNote || '')}, ${sm.enabled ? 1 : 0}) ON DUPLICATE KEY UPDATE name=VALUES(name), price=VALUES(price), enabled=VALUES(enabled);`,
+    );
+  }
+  const safeCouriers = (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS).map((cp) => ({
+    ...cp,
+    accountKeyOrId: cp.accountKeyOrId ? '***CONFIGURED***' : '',
+    secretConfigured: Boolean(cp.secretConfigured),
+  }));
+  lines.push(
+    `UPDATE admin_settings SET website_name=${sqlEscape(db.settings.websiteName || 'Advitya Sanatani Store')}, invoice_prefix=${sqlEscape(db.settings.invoice.invoicePrefix ?? 'INV-')}, invoice_suffix=${sqlEscape(db.settings.invoice.invoiceSuffix ?? '')}, courier_partners_json=${sqlEscape(JSON.stringify(safeCouriers))} WHERE id = 1;`,
+  );
   return lines.join('\n');
 }
 
@@ -2051,6 +2217,8 @@ async function startServer() {
     res.json({
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
+      headerPreset: db.settings.headerPreset || 'sanctum_classic',
+      theme: db.settings.theme || DEFAULT_THEME_CONFIG,
       geolocationEnabled: db.settings.geolocationEnabled,
       hideOutOfStock: db.settings.hideOutOfStock,
       currency: db.settings.currency,
@@ -2066,6 +2234,17 @@ async function startServer() {
         })),
       shiprocketOriginPin: db.settings.shiprocket.originPinCode,
       shiprocket: db.settings.shiprocket,
+      shippingMethods: (db.settings.shippingMethods || DEFAULT_SHIPPING_METHODS).filter(
+        (m) => m.enabled,
+      ),
+      courierPartners: (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS)
+        .filter((c) => c.enabled)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          region: c.region,
+          trackingUrlTemplate: c.trackingUrlTemplate,
+        })),
       homepage: db.settings.homepage,
       categories: db.settings.homepage.categories,
       menu: db.settings.menu,
@@ -3234,7 +3413,7 @@ async function startServer() {
       Number(body.weightKg || db.settings.shiprocket.defaultWeightKg || 0.35),
     );
 
-    const srToken = await getShiprocketToken();
+    const srToken = await getShiprocketToken(db);
     if (srToken) {
       try {
         const url = new URL('https://apiv2.shiprocket.in/v1/external/courier/serviceability/');
@@ -3379,7 +3558,13 @@ async function startServer() {
     const downloadGrants: DigitalDownloadGrant[] = [];
 
     for (const rawItem of rawItems) {
-      const itemObj = rawItem as {productId?: string; variantId?: string; quantity?: number};
+      const itemObj = rawItem as {
+        productId?: string;
+        variantId?: string;
+        quantity?: number;
+        selectedOptions?: Record<string, string>;
+        customVariantLabel?: string;
+      };
       const qty = Math.max(1, Math.min(20, Math.floor(Number(itemObj.quantity || 1))));
       const product = db.products.find(
         (p) => p.id === itemObj.productId && p.status === 'published',
@@ -3388,14 +3573,33 @@ async function startServer() {
         res.status(400).json({error: 'One or more products in your cart are unavailable.'});
         return;
       }
+      const selOpts =
+        itemObj.selectedOptions && typeof itemObj.selectedOptions === 'object'
+          ? itemObj.selectedOptions
+          : undefined;
+      const optEntries = selOpts ? Object.entries(selOpts).filter(([, v]) => Boolean(v)) : [];
+      const matchedByAttrs =
+        optEntries.length > 0
+          ? product.variants.find(
+              (v) =>
+                v.enabled !== false &&
+                v.attributes &&
+                optEntries.every(
+                  ([k, val]) =>
+                    String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
+                ),
+            )
+          : undefined;
       const variant =
-        product.variants.find((v) => v.id === itemObj.variantId) || product.variants[0];
+        matchedByAttrs ||
+        product.variants.find((v) => v.id === itemObj.variantId) ||
+        product.variants[0];
       const effectiveStock =
         typeof variant?.stock === 'number' ? variant.stock : product.stock;
       const allowBackorder = product.backorderMode === 'allow' || product.backorderMode === 'notify';
       if (effectiveStock < qty && !allowBackorder) {
         res.status(400).json({
-          error: `Insufficient stock for ${product.name} (${variant?.label || 'Standard'}).`,
+          error: `Insufficient stock for ${product.name} (${itemObj.customVariantLabel || variant?.label || 'Standard'}).`,
         });
         return;
       }
@@ -3406,6 +3610,10 @@ async function startServer() {
         productId: product.id,
         variantId: variant?.id || 'var-standard',
         quantity: qty,
+        selectedOptions: selOpts,
+        customVariantLabel: itemObj.customVariantLabel
+          ? String(itemObj.customVariantLabel).trim().slice(0, 120)
+          : undefined,
       });
 
       if (product.productType === 'downloadable' && product.digitalFileUrl) {
@@ -3423,16 +3631,19 @@ async function startServer() {
       }
     }
 
+    const selectedShippingMethodId = String(body.selectedShippingMethodId || selectedCarrier || '').trim();
     const preTotals = calculateCartTotals({
       items: cartItems,
       products: db.products,
       shippingZones: db.settings.shippingZones,
       shippingClasses: db.settings.shippingClasses,
+      shippingMethods: db.settings.shippingMethods || [],
       taxConfig: db.settings.tax,
       destinationCountry: country,
       destinationState: state,
       destinationPin: pinCode,
       selectedCarrier,
+      selectedShippingMethodId,
     });
 
     let appliedCoupon: Coupon | null = null;
@@ -3457,11 +3668,13 @@ async function startServer() {
       coupon: appliedCoupon,
       shippingZones: db.settings.shippingZones,
       shippingClasses: db.settings.shippingClasses,
+      shippingMethods: db.settings.shippingMethods || [],
       taxConfig: db.settings.tax,
       destinationCountry: country,
       destinationState: state,
       destinationPin: pinCode,
       selectedCarrier,
+      selectedShippingMethodId,
     });
 
     const lineItems: OrderLineItem[] = [...calc.lineItems];
@@ -3529,6 +3742,8 @@ async function startServer() {
       couponDiscount: calc.couponDiscount,
       shippingFee: calc.shippingFee,
       shippingZoneName: calc.shippingZoneName,
+      shippingMethodId: calc.shippingMethodId,
+      shippingMethodName: calc.shippingMethodName,
       taxAmount: calc.taxAmount,
       taxBreakdownLabel: calc.taxBreakdownLabel,
       totalAmount: calc.totalAmount,
@@ -4047,7 +4262,7 @@ async function startServer() {
       category,
       productType: (body.productType as Product['productType']) || 'simple',
       tags: Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean) : [],
-      attributes: Array.isArray(body.attributes) ? (body.attributes as Product['attributes']) : [],
+      attributes: parseAttributes(body.attributes),
       groupedProductIds: Array.isArray(body.groupedProductIds)
         ? body.groupedProductIds.map(String)
         : [],
@@ -4089,6 +4304,17 @@ async function startServer() {
       countdownEnabled: Boolean(body.countdownEnabled),
       countdownLabel: String(body.countdownLabel || 'Sacred Offer Ends In').trim().slice(0, 80),
       countdownEndsAt: body.countdownEndsAt ? String(body.countdownEndsAt).trim() : '',
+      shiprocketSync:
+        body.shiprocketSync && typeof body.shiprocketSync === 'object'
+          ? (body.shiprocketSync as Product['shiprocketSync'])
+          : {
+              enabled: true,
+              hsnCode: '71179090',
+              lengthCm: db.settings.shiprocket.defaultLengthCm ?? 15,
+              breadthCm: db.settings.shiprocket.defaultBreadthCm ?? 12,
+              heightCm: db.settings.shiprocket.defaultHeightCm ?? 8,
+              syncStatus: 'not_synced',
+            },
       status: (body.status === 'draft' ? 'draft' : 'published') as ProductStatus,
       createdAt: now,
       updatedAt: now,
@@ -4139,7 +4365,7 @@ async function startServer() {
         ? body.tags.map((t) => String(t).trim()).filter(Boolean)
         : existing.tags || [],
       attributes: Array.isArray(body.attributes)
-        ? (body.attributes as Product['attributes'])
+        ? parseAttributes(body.attributes)
         : existing.attributes || [],
       groupedProductIds: Array.isArray(body.groupedProductIds)
         ? body.groupedProductIds.map(String)
@@ -4228,6 +4454,10 @@ async function startServer() {
         typeof body.countdownEndsAt === 'string'
           ? body.countdownEndsAt.trim()
           : existing.countdownEndsAt || '',
+      shiprocketSync:
+        body.shiprocketSync && typeof body.shiprocketSync === 'object'
+          ? (body.shiprocketSync as Product['shiprocketSync'])
+          : existing.shiprocketSync,
       status:
         body.status === 'draft' || body.status === 'published' ? body.status : existing.status,
       updatedAt: new Date().toISOString(),
@@ -4322,7 +4552,7 @@ async function startServer() {
     let awbCode = `AWB${crypto.randomInt(100000000, 999999999)}`;
     let courierName = 'Shiprocket · BlueDart Air';
 
-    const srToken = await getShiprocketToken();
+    const srToken = await getShiprocketToken(db);
     if (srToken) {
       try {
         const srPayload = {
@@ -4915,6 +5145,12 @@ async function startServer() {
       currency: body.currency ?? db.settings.currency,
       gateways: body.gateways ?? db.settings.gateways,
       shiprocket: body.shiprocket ?? db.settings.shiprocket,
+      shippingMethods: Array.isArray(body.shippingMethods)
+        ? (body.shippingMethods as ShippingMethodOption[])
+        : db.settings.shippingMethods,
+      courierPartners: Array.isArray(body.courierPartners)
+        ? (body.courierPartners as CourierPartnerConfig[])
+        : db.settings.courierPartners,
       email: body.email ?? db.settings.email,
       auth: nextAuth,
       homepage: body.homepage ?? db.settings.homepage,
@@ -5034,6 +5270,12 @@ async function startServer() {
       .filter(Boolean);
 
     files.push({
+      filename: 'CONFIGURATION_GUIDE.html',
+      description: 'Illustrated SVG Guide: Products, Variations, Shiprocket, Global Couriers & PHP+MySQL',
+      content: generateConfigurationGuideHtml(db.settings),
+    });
+
+    files.push({
       filename: 'database-dump.sql',
       description: 'Live MySQL dump generated from your current products & orders',
       content: generateSqlDump(db),
@@ -5056,6 +5298,11 @@ async function startServer() {
       }
     }
 
+    rootFolder.file('CONFIGURATION_GUIDE.html', generateConfigurationGuideHtml(db.settings));
+    rootFolder.file(
+      'Configuration-Manual.pdf',
+      await generateConfigurationManualPdfBuffer(db.settings),
+    );
     rootFolder.file('database-dump.sql', generateSqlDump(db));
     rootFolder.file(
       'data-backup.json',

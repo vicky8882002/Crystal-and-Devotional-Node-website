@@ -4,6 +4,7 @@ import type {
   OrderLineItem,
   Product,
   ShippingClassRule,
+  ShippingMethodOption,
   ShippingZone,
   TaxMode,
   TaxSettingsConfig,
@@ -135,11 +136,14 @@ export interface PricingCalculationInput {
   customerPriorOrderCount?: number;
   shippingZones: ShippingZone[];
   shippingClasses: ShippingClassRule[];
+  shippingMethods?: ShippingMethodOption[];
   taxConfig: TaxSettingsConfig;
   destinationCountry?: string;
   destinationState?: string;
   destinationPin?: string;
   selectedCarrier?: string;
+  selectedShippingMethodId?: string;
+  customShippingFeeOverride?: number;
   isManualPriceOverride?: boolean;
 }
 
@@ -151,6 +155,8 @@ export interface PricingCalculationOutput {
   freeShippingByCoupon: boolean;
   shippingFee: number;
   shippingZoneName: string;
+  shippingMethodId?: string;
+  shippingMethodName?: string;
   taxAmount: number;
   taxBreakdownLabel: string;
   totalAmount: number;
@@ -228,11 +234,14 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     coupon,
     shippingZones,
     shippingClasses,
+    shippingMethods = [],
     taxConfig,
     destinationCountry = 'India',
     destinationState = '',
     destinationPin = '',
     selectedCarrier = '',
+    selectedShippingMethodId = '',
+    customShippingFeeOverride,
   } = input;
 
   let subtotal = 0;
@@ -252,10 +261,45 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     const product = products.find((p) => p.id === cartItem.productId);
     if (!product) continue;
     const qty = Math.max(1, Math.floor(cartItem.quantity));
+    const selOpts = cartItem.selectedOptions || {};
+    const optEntries = Object.entries(selOpts).filter(([, v]) => Boolean(v));
+    const matchedByAttrs =
+      optEntries.length > 0
+        ? product.variants.find(
+            (v) =>
+              v.enabled !== false &&
+              v.attributes &&
+              optEntries.every(
+                ([k, val]) =>
+                  String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
+              ),
+          )
+        : undefined;
     const variant =
-      product.variants.find((v) => v.id === cartItem.variantId) || product.variants[0];
-    const baseRegular = Math.max(1, product.regularPrice + (variant?.priceDelta || 0));
-    const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
+      matchedByAttrs ||
+      product.variants.find((v) => v.id === cartItem.variantId) ||
+      product.variants[0];
+
+    let termPriceDelta = 0;
+    let termImageUrl = '';
+    if (!matchedByAttrs && optEntries.length > 0 && Array.isArray(product.attributes)) {
+      for (const [attrName, optVal] of optEntries) {
+        const attrDef = product.attributes.find(
+          (a) => a.name.toLowerCase() === attrName.toLowerCase(),
+        );
+        const term = attrDef?.terms?.find(
+          (t) => t.label.toLowerCase() === String(optVal).toLowerCase(),
+        );
+        if (term) {
+          if (typeof term.priceDelta === 'number') termPriceDelta += term.priceDelta;
+          if (!termImageUrl && term.imageUrl) termImageUrl = term.imageUrl;
+        }
+      }
+    }
+
+    const effectiveDelta = (variant?.priceDelta || 0) + termPriceDelta;
+    const baseRegular = Math.max(1, product.regularPrice + effectiveDelta);
+    const unitPrice = Math.max(1, product.salePrice + effectiveDelta);
     const lineTotal = unitPrice * qty;
 
     subtotal += lineTotal;
@@ -283,6 +327,11 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
       taxConfig.calculateBasedOn === 'shop' ? taxConfig.shopState : destinationState,
     );
     const mode: TaxMode = product.taxMode || taxConfig.defaultTaxMode || 'inclusive';
+    const resolvedVariantLabel =
+      cartItem.customVariantLabel ||
+      (optEntries.length > 0
+        ? optEntries.map(([k, v]) => `${k}: ${v}`).join(' · ')
+        : variant?.label || 'Standard');
 
     resolvedLines.push({
       product,
@@ -292,13 +341,13 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
         productId: product.id,
         productName: product.name,
         sku: variant?.sku || product.sku,
-        variantLabel: variant?.label || 'Standard',
+        variantLabel: resolvedVariantLabel,
         unitPrice,
         quantity: qty,
         lineTotal,
         taxRatePercent: rate,
         taxMode: mode,
-        imageUrl: variant?.imageUrl || product.imageUrl,
+        imageUrl: termImageUrl || variant?.imageUrl || product.imageUrl,
         digitalFileUrl: product.digitalFileUrl,
       },
     });
@@ -326,18 +375,50 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     }
   }
 
-  // Shipping fee calculation
+  // Shipping fee calculation: check configured ShippingMethodOption first, else zone rules
   const zone = matchShippingZone(shippingZones, destinationCountry, destinationState, destinationPin);
   let shippingFee = 0;
   let shippingZoneName = zone?.name || 'Pan-India Shiprocket Standard';
+  let resolvedMethodId: string | undefined;
+  let resolvedMethodName: string | undefined;
 
-  if (selectedCarrier === 'local_pickup') {
+  const lookupMethodKey = (selectedShippingMethodId || selectedCarrier || '').trim();
+  const matchedMethod = lookupMethodKey
+    ? shippingMethods.find((m) => m.enabled !== false && m.id === lookupMethodKey)
+    : undefined;
+
+  const netAfterCoupon = Math.max(0, subtotal - couponDiscount);
+
+  if (typeof customShippingFeeOverride === 'number' && Number.isFinite(customShippingFeeOverride)) {
+    shippingFee = Math.max(0, Math.round(customShippingFeeOverride));
+    resolvedMethodId = matchedMethod?.id;
+    resolvedMethodName = matchedMethod?.name || 'Custom Shipping Rate';
+    shippingZoneName = resolvedMethodName;
+  } else if (matchedMethod) {
+    resolvedMethodId = matchedMethod.id;
+    resolvedMethodName = matchedMethod.name;
+    shippingZoneName = matchedMethod.name;
+    if (matchedMethod.type === 'local_pickup') {
+      shippingFee = Math.max(0, Math.round(matchedMethod.price || 0));
+    } else if (virtualOrDownloadableOnly || freeShippingByCoupon) {
+      shippingFee = 0;
+    } else if (
+      matchedMethod.freeOverAmount &&
+      matchedMethod.freeOverAmount > 0 &&
+      netAfterCoupon >= matchedMethod.freeOverAmount
+    ) {
+      shippingFee = 0;
+    } else {
+      shippingFee = Math.round((matchedMethod.price || 0) + shippingClassSurcharge);
+    }
+  } else if (selectedCarrier === 'local_pickup') {
     shippingFee = 0;
     shippingZoneName = 'Local Temple Sanctum Pickup (Free)';
+    resolvedMethodId = 'local_pickup';
+    resolvedMethodName = shippingZoneName;
   } else if (virtualOrDownloadableOnly || freeShippingByCoupon) {
     shippingFee = 0;
   } else if (zone) {
-    const netAfterCoupon = Math.max(0, subtotal - couponDiscount);
     if (zone.freeShippingThreshold > 0 && netAfterCoupon >= zone.freeShippingThreshold) {
       shippingFee = 0;
     } else {
@@ -401,6 +482,8 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     freeShippingByCoupon,
     shippingFee: Math.round(shippingFee),
     shippingZoneName,
+    shippingMethodId: resolvedMethodId,
+    shippingMethodName: resolvedMethodName,
     taxAmount,
     taxBreakdownLabel:
       modesPresent.size > 0

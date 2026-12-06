@@ -8,6 +8,9 @@ if (!isset($_SESSION['cart'])) {
 $confirmedOrderNumber = '';
 $errorMsg = '';
 
+$shippingMethods = get_php_shipping_methods($pdo, true);
+$selectedShippingId = (int)($_POST['shipping_method_id'] ?? ($shippingMethods[0]['id'] ?? 1));
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action = $_POST['action'] ?? '';
@@ -32,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = trim((string)($_POST['email'] ?? ''));
         $address = trim((string)($_POST['address'] ?? ''));
         $city = trim((string)($_POST['city'] ?? ''));
+        $country = trim((string)($_POST['country'] ?? 'India')) ?: 'India';
         $pinCode = trim((string)($_POST['pin_code'] ?? ''));
         $gotraNote = trim((string)($_POST['gotra_note'] ?? ''));
         $paymentMethod = ($_POST['payment_method'] ?? 'prepaid') === 'cod' ? 'cod' : 'prepaid';
@@ -39,8 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ? 'cod'
             : (string)($_POST['payment_gateway'] ?? 'razorpay');
 
-        if (!$customerName || !$phone || !$address || !$city || !preg_match('/^\d{6}$/', $pinCode)) {
-            $errorMsg = 'Please fill in all required address fields and a valid 6-digit PIN code.';
+        if (!$customerName || !$phone || !$address || !$city || !preg_match('/^[A-Za-z0-9 -]{4,10}$/', $pinCode)) {
+            $errorMsg = 'Please fill in all required address fields and a valid PIN / Postal code.';
         } else {
             $ids = array_keys($_SESSION['cart']);
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -48,13 +52,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute($ids);
             $rows = $stmt->fetchAll();
 
-            $total = 0.0;
+            $subtotalCalc = 0.0;
             $bonusEligible = false;
             $lines = [];
             foreach ($rows as $row) {
                 $qty = max(1, (int)$_SESSION['cart'][$row['id']]);
                 $lineTotal = (float)$row['sale_price'] * $qty;
-                $total += $lineTotal;
+                $subtotalCalc += $lineTotal;
                 if (!empty($row['prepaid_bonus_eligible'])) {
                     $bonusEligible = true;
                 }
@@ -67,7 +71,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
             }
 
-            if ($paymentMethod === 'prepaid' && ($bonusEligible || $total >= 999)) {
+            $chosenMethod = $shippingMethods[0] ?? ['id' => 0, 'name' => 'Standard Dispatch', 'price' => 0.0, 'free_over_amount' => 0.0];
+            foreach ($shippingMethods as $sm) {
+                if ((int)$sm['id'] === $selectedShippingId) {
+                    $chosenMethod = $sm;
+                    break;
+                }
+            }
+            $shippingFee = (float)($chosenMethod['price'] ?? 0);
+            $freeOver = (float)($chosenMethod['free_over_amount'] ?? 0);
+            if ($freeOver > 0 && $subtotalCalc >= $freeOver) {
+                $shippingFee = 0.0;
+            }
+            $shippingMethodName = (string)($chosenMethod['name'] ?? 'Standard Dispatch');
+            $total = $subtotalCalc + $shippingFee;
+
+            if ($paymentMethod === 'prepaid' && ($bonusEligible || $subtotalCalc >= 999)) {
                 $lines[] = [
                     'product_id' => null,
                     'name' => 'FREE 5 Mukhi Nepali Rudraksha (Worth ₹841)',
@@ -78,8 +97,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $orderNumber = 'ORD-' . random_int(1000, 99999);
-            $ins = $pdo->prepare("INSERT INTO orders (order_number, customer_name, phone, email, address, city, pin_code, gotra_note, payment_method, payment_gateway, display_currency, total_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $ins->execute([$orderNumber, $customerName, $phone, $email, $address, $city, $pinCode, $gotraNote, $paymentMethod, $paymentGateway, $ACTIVE_CURRENCY, $total]);
+            $ins = $pdo->prepare("INSERT INTO orders (order_number, customer_name, phone, email, address, city, country, pin_code, gotra_note, payment_method, payment_gateway, display_currency, shipping_fee, shipping_method_name, total_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $ins->execute([$orderNumber, $customerName, $phone, $email, $address, $city, $country, $pinCode, $gotraNote, $paymentMethod, $paymentGateway, $ACTIVE_CURRENCY, $shippingFee, $shippingMethodName, $total]);
             $orderId = (int)$pdo->lastInsertId();
 
             $itemIns = $pdo->prepare("INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, is_free_gift) VALUES (?, ?, ?, ?, ?, ?)");
@@ -88,10 +107,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($email) {
+                $invRef = format_invoice_number($pdo, $orderNumber);
                 send_store_email(
                     $email,
-                    "Order {$orderNumber} Confirmed — Advitya Sanatani Store",
-                    "Namaste {$customerName},\n\nThank you for your order {$orderNumber} via {$paymentGateway}.\nTotal: ₹{$total}\nShiprocket dispatch to {$city} - {$pinCode}."
+                    "Order {$orderNumber} ({$invRef}) Confirmed — Advitya Sanatani Store",
+                    "Namaste {$customerName},\n\nThank you for your order {$orderNumber} (Invoice: {$invRef}) via {$paymentGateway}.\nShipping Method: {$shippingMethodName} (Fee: ₹{$shippingFee})\nTotal: ₹{$total}\nDispatch to {$city}, {$country} - {$pinCode}."
                 );
             }
 
@@ -137,8 +157,9 @@ if (!empty($_SESSION['cart'])) {
     <?php if ($confirmedOrderNumber): ?>
       <div class="box">
         <h2 style="font-size: 28px; color: #2E6F40;">Order <?= e($confirmedOrderNumber) ?> Confirmed</h2>
-        <p style="margin: 10px 0 18px;">Thank you for your sacred order. Confirmation email sent and Shiprocket dispatch queued.</p>
-        <a class="btn-primary" href="index.php">Continue Shopping</a>
+        <p style="margin: 10px 0 18px;">Invoice Reference: <strong><?= e(format_invoice_number($pdo, $confirmedOrderNumber)) ?></strong>. Confirmation email sent and courier dispatch queued.</p>
+        <a class="btn-primary" href="track.php">Track Parcel</a>
+        <a class="btn-secondary" href="index.php" style="margin-left:8px;">Continue Shopping</a>
       </div>
     <?php elseif (empty($cartRows)): ?>
       <div class="box">
@@ -179,13 +200,37 @@ if (!empty($_SESSION['cart'])) {
         </div>
 
         <div class="box">
-          <h2 style="font-size: 24px; margin-bottom: 12px;">Indian Gateways &amp; Dispatch</h2>
+          <h2 style="font-size: 24px; margin-bottom: 12px;">Shipping Methods, Gateways &amp; Dispatch</h2>
           <?php if ($errorMsg): ?>
             <p style="color: var(--accent-crimson); font-size: 13px; margin-bottom: 10px;"><?= e($errorMsg) ?></p>
           <?php endif; ?>
           <form method="post">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>" />
             <input type="hidden" name="action" value="checkout" />
+            <label>Select Shipping / Local Pickup Method *</label>
+            <div style="display:grid; gap:8px; margin-bottom:12px;">
+              <?php foreach ($shippingMethods as $idx => $sm): ?>
+                <?php
+                  $rawPrice = (float)($sm['price'] ?? 0);
+                  $freeOver = (float)($sm['free_over_amount'] ?? 0);
+                  $effPrice = ($freeOver > 0 && $subtotal >= $freeOver) ? 0.0 : $rawPrice;
+                  $isPickup = ($sm['method_type'] ?? '') === 'local_pickup';
+                ?>
+                <label style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:10px; border:1px solid var(--border-warm); border-radius:6px; background:var(--bg-ivory); margin:0; font-weight:500;">
+                  <span style="display:flex; gap:8px; align-items:flex-start;">
+                    <input type="radio" name="shipping_method_id" value="<?= (int)$sm['id'] ?>" data-ship-fee="<?= e((string)$effPrice) ?>" style="width:auto; margin-top:3px;" onchange="updatePhpCheckoutTotal()" <?= ((int)$sm['id'] === $selectedShippingId || ($idx === 0 && !$selectedShippingId)) ? 'checked' : '' ?> />
+                    <span>
+                      <strong><?= e((string)$sm['name']) ?></strong>
+                      <?php if (!empty($sm['estimated_days'])): ?><small style="display:block; color:var(--ink-muted);"><?= e((string)$sm['estimated_days']) ?> · <?= e(strtoupper((string)($sm['region'] ?? 'all'))) ?></small><?php endif; ?>
+                      <?php if ($isPickup && !empty($sm['pickup_address'])): ?><small style="display:block; color:#2E6F40;">Pickup Desk: <?= e((string)$sm['pickup_address']) ?></small><?php endif; ?>
+                    </span>
+                  </span>
+                  <strong style="white-space:nowrap; color:var(--accent-crimson);">
+                    <?= $effPrice <= 0 ? 'FREE' : format_price($effPrice) ?>
+                  </strong>
+                </label>
+              <?php endforeach; ?>
+            </div>
             <label>Payment Mode</label>
             <select name="payment_method">
               <option value="prepaid">Prepaid Online (Includes Free ₹841 Rudraksha)</option>
@@ -201,21 +246,41 @@ if (!empty($_SESSION['cart'])) {
             <input required name="customer_name" />
             <label>Phone *</label>
             <input required name="phone" />
-            <label>Email (Order &amp; Shiprocket Alerts)</label>
+            <label>Email (Order &amp; Courier Alerts)</label>
             <input type="email" name="email" />
             <label>Address *</label>
             <input required name="address" />
-            <label>City *</label>
-            <input required name="city" />
-            <label>PIN Code *</label>
-            <input required name="pin_code" pattern="\d{6}" maxlength="6" />
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div><label>City *</label><input required name="city" /></div>
+              <div><label>Country *</label><input required name="country" value="India" /></div>
+            </div>
+            <label>PIN / Postal Code *</label>
+            <input required name="pin_code" maxlength="10" />
             <label>Gotra / Sankalp Name (Optional)</label>
             <input name="gotra_note" />
-            <p style="margin: 16px 0; font-weight: 700;">Total Payable: <?= format_price($subtotal) ?></p>
+            <p style="margin: 16px 0; font-weight: 700;">
+              Subtotal: <?= format_price($subtotal) ?> · Shipping: <span id="phpShipFeeDisplay">—</span><br />
+              Total Payable: <span id="phpGrandTotalDisplay"><?= format_price($subtotal) ?></span>
+            </p>
             <button class="btn-primary" type="submit" style="width:100%;">Place Order</button>
           </form>
         </div>
       </div>
+      <script>
+        function updatePhpCheckoutTotal() {
+          const checked = document.querySelector('input[name="shipping_method_id"]:checked');
+          const shipInr = checked ? parseFloat(checked.getAttribute('data-ship-fee') || '0') : 0;
+          const subtotalInr = <?= json_encode((float)$subtotal) ?>;
+          const cfg = <?= json_encode($CURRENCY_RATES[$ACTIVE_CURRENCY] ?? $CURRENCY_RATES['INR']) ?>;
+          const shipFmt = shipInr <= 0 ? 'FREE' : (cfg.symbol + (shipInr * cfg.rate).toFixed(cfg.decimals));
+          const grandFmt = cfg.symbol + ((subtotalInr + shipInr) * cfg.rate).toFixed(cfg.decimals);
+          const sEl = document.getElementById('phpShipFeeDisplay');
+          const gEl = document.getElementById('phpGrandTotalDisplay');
+          if (sEl) sEl.textContent = shipFmt;
+          if (gEl) gEl.textContent = grandFmt;
+        }
+        updatePhpCheckoutTotal();
+      </script>
     <?php endif; ?>
   </main>
 </body>

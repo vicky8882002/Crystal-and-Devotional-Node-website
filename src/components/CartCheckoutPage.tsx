@@ -18,6 +18,7 @@ import {
 import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import {
   CURRENCY_META,
+  DEFAULT_SHIPPING_METHODS,
   formatCurrency,
   formatINR,
   type CartItem,
@@ -29,6 +30,7 @@ import {
   type Order,
   type PaymentMethod,
   type Product,
+  type ShippingMethodOption,
 } from '../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
@@ -49,6 +51,8 @@ interface CheckoutTotalsResponse {
   freeShippingByCoupon: boolean;
   shippingFee: number;
   shippingZoneName: string;
+  shippingMethodId?: string;
+  shippingMethodName?: string;
   taxAmount: number;
   taxBreakdownLabel: string;
   totalAmount: number;
@@ -77,10 +81,16 @@ interface CartCheckoutPageProps {
   geoInfo?: {country: string; state: string; detectedFrom?: string} | null;
   localPickupEnabled?: boolean;
   localPickupAddress?: string;
+  shippingMethods?: ShippingMethodOption[];
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
-  onUpdateQty: (productId: string, variantId: string, delta: number) => void;
-  onRemoveItem: (productId: string, variantId: string) => void;
+  onUpdateQty: (
+    productId: string,
+    variantId: string,
+    delta: number,
+    customVariantLabel?: string,
+  ) => void;
+  onRemoveItem: (productId: string, variantId: string, customVariantLabel?: string) => void;
   onQuickAddProduct?: (product: Product) => void;
   onOrderSuccess: (order: Order) => void;
 }
@@ -99,6 +109,7 @@ export function CartCheckoutPage({
   geoInfo = null,
   localPickupEnabled = false,
   localPickupAddress = '',
+  shippingMethods = DEFAULT_SHIPPING_METHODS,
   onChangeCurrency,
   onBackHome,
   onUpdateQty,
@@ -108,6 +119,26 @@ export function CartCheckoutPage({
 }: CartCheckoutPageProps) {
   const prepaidGateways = gateways.filter((g) => !g.isCod);
   const codEnabled = gateways.some((g) => g.isCod);
+
+  const availableShippingMethods = useMemo(() => {
+    const enabled = (shippingMethods || []).filter((m) => m.enabled);
+    if (
+      localPickupEnabled &&
+      !enabled.some((m) => m.type === 'local_pickup')
+    ) {
+      enabled.push({
+        id: 'ship-local-pickup-fallback',
+        name: 'Local Store Pickup',
+        type: 'local_pickup',
+        region: 'india',
+        price: 0,
+        estimatedDays: 'Same-day pickup',
+        addressOrNote: localPickupAddress || 'Sanctum Store Pickup Desk',
+        enabled: true,
+      });
+    }
+    return enabled;
+  }, [shippingMethods, localPickupEnabled, localPickupAddress]);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('prepaid');
   const [selectedGatewayId, setSelectedGatewayId] = useState<IndianGatewayId>(
@@ -123,6 +154,9 @@ export function CartCheckoutPage({
   const [pinCode, setPinCode] = useState('');
   const [gotraNote, setGotraNote] = useState('');
   const [selectedCarrier, setSelectedCarrier] = useState('standard');
+  const [selectedShippingMethodId, setSelectedShippingMethodId] = useState<string>(
+    availableShippingMethods[0]?.id || '',
+  );
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
   const [calcTotals, setCalcTotals] = useState<CheckoutTotalsResponse | null>(null);
@@ -187,6 +221,17 @@ export function CartCheckoutPage({
     };
   }, [pinCode]);
 
+  useEffect(() => {
+    if (
+      availableShippingMethods.length > 0 &&
+      !availableShippingMethods.some((m) => m.id === selectedShippingMethodId)
+    ) {
+      const first = availableShippingMethods[0];
+      setSelectedShippingMethodId(first.id);
+      setSelectedCarrier(first.type === 'local_pickup' ? 'local_pickup' : first.id);
+    }
+  }, [availableShippingMethods, selectedShippingMethodId]);
+
   // Live calculate taxes, shipping zones, and coupons via backend engine
   useEffect(() => {
     if (items.length === 0) {
@@ -205,6 +250,7 @@ export function CartCheckoutPage({
         state: stateName,
         pinCode,
         selectedCarrier,
+        selectedShippingMethodId,
       }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -215,7 +261,7 @@ export function CartCheckoutPage({
     return () => {
       cancelled = true;
     };
-  }, [items, appliedCouponCode, email, country, stateName, pinCode, selectedCarrier]);
+  }, [items, appliedCouponCode, email, country, stateName, pinCode, selectedCarrier, selectedShippingMethodId]);
 
   const {resolvedItems, fallbackSubtotal, fallbackSavings, prepaidGiftEligible, crossSellProducts} =
     useMemo(() => {
@@ -229,17 +275,66 @@ export function CartCheckoutPage({
         .map((item) => {
           const product = products.find((p) => p.id === item.productId);
           if (!product) return null;
+          const optEntries = Object.entries(item.selectedOptions || {}).filter(([, v]) => Boolean(v));
+          const matchedByAttrs =
+            optEntries.length > 0
+              ? product.variants.find(
+                  (v) =>
+                    v.enabled !== false &&
+                    v.attributes &&
+                    optEntries.every(
+                      ([k, val]) =>
+                        String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
+                    ),
+                )
+              : undefined;
           const variant =
-            product.variants.find((v) => v.id === item.variantId) || product.variants[0];
-          const regularUnit = Math.max(1, product.regularPrice + (variant?.priceDelta || 0));
-          const unitPrice = Math.max(1, product.salePrice + (variant?.priceDelta || 0));
+            matchedByAttrs ||
+            product.variants.find((v) => v.id === item.variantId) ||
+            product.variants[0];
+
+          let termPriceDelta = 0;
+          let termImageUrl = '';
+          if (!matchedByAttrs && optEntries.length > 0 && Array.isArray(product.attributes)) {
+            for (const [attrName, optVal] of optEntries) {
+              const attrDef = product.attributes.find(
+                (a) => a.name.toLowerCase() === attrName.toLowerCase(),
+              );
+              const term = attrDef?.terms?.find(
+                (t) => t.label.toLowerCase() === String(optVal).toLowerCase(),
+              );
+              if (term) {
+                if (typeof term.priceDelta === 'number') termPriceDelta += term.priceDelta;
+                if (!termImageUrl && term.imageUrl) termImageUrl = term.imageUrl;
+              }
+            }
+          }
+
+          const effectiveDelta = (variant?.priceDelta || 0) + termPriceDelta;
+          const regularUnit = Math.max(1, product.regularPrice + effectiveDelta);
+          const unitPrice = Math.max(1, product.salePrice + effectiveDelta);
+          const displayLabel =
+            item.customVariantLabel ||
+            (optEntries.length > 0
+              ? optEntries.map(([k, v]) => `${k}: ${v}`).join(' · ')
+              : variant?.label || 'Standard');
+          const displayImage = termImageUrl || variant?.imageUrl || product.imageUrl;
+
           sub += unitPrice * item.quantity;
           if (regularUnit > unitPrice) sav += (regularUnit - unitPrice) * item.quantity;
           if (product.prepaidBonusEligible) giftEligible = true;
           (product.crossSellProductIds || []).forEach((id) => {
             if (!cartIds.has(id)) crossIds.add(id);
           });
-          return {item, product, variant, unitPrice, regularUnit};
+          return {
+            item,
+            product,
+            variant,
+            unitPrice,
+            regularUnit,
+            displayLabel,
+            displayImage,
+          };
         })
         .filter(Boolean) as Array<{
         item: CartItem;
@@ -247,6 +342,8 @@ export function CartCheckoutPage({
         variant: Product['variants'][0] | undefined;
         unitPrice: number;
         regularUnit: number;
+        displayLabel: string;
+        displayImage: string;
       }>;
 
       if (sub >= 999) giftEligible = true;
@@ -349,6 +446,7 @@ export function CartCheckoutPage({
           displayCurrency: currency,
           couponCode: calcTotals?.appliedCoupon?.code || appliedCouponCode,
           selectedCarrier,
+          selectedShippingMethodId,
           items,
         }),
       });
@@ -551,78 +649,96 @@ export function CartCheckoutPage({
               </div>
 
               <div className="divide-y divide-[#F3ECE1]">
-                {resolvedItems.map(({item, product, variant, unitPrice, regularUnit}) => (
-                  <div
-                    key={`${item.productId}-${item.variantId}`}
-                    className="p-5 flex flex-col sm:flex-row gap-4"
-                  >
-                    <div className="w-24 h-24 rounded-md bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
-                      <ResilientImage
-                        src={variant?.imageUrl || product.imageUrl}
-                        alt={product.name}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs text-[#6B5E52] mb-0.5">
-                            {product.category} · {product.origin}
-                          </p>
-                          <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
-                            {product.name}
-                          </h3>
-                          <p className="text-xs text-[#6B5E52] mt-0.5">
-                            Option: {variant?.label || 'Standard'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveItem(item.productId, item.variantId)}
-                          aria-label={`Remove ${product.name}`}
-                          className="text-[#8C7E70] hover:text-[#7A241D] p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                {resolvedItems.map(
+                  ({item, product, unitPrice, regularUnit, displayLabel, displayImage}) => (
+                    <div
+                      key={`${item.productId}-${item.variantId}-${item.customVariantLabel || ''}`}
+                      className="p-5 flex flex-col sm:flex-row gap-4"
+                    >
+                      <div className="w-24 h-24 rounded-md bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
+                        <ResilientImage
+                          src={displayImage}
+                          alt={product.name}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
-
-                      <div className="mt-4 flex items-center justify-between gap-4">
-                        <div className="inline-flex items-center border border-[#CDBEAA] rounded-md bg-[#FAF7F2]">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-xs text-[#6B5E52] mb-0.5">
+                              {product.category} · {product.origin}
+                            </p>
+                            <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                              {product.name}
+                            </h3>
+                            <p className="text-xs text-[#6B5E52] mt-0.5">
+                              Option: {displayLabel}
+                            </p>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => onUpdateQty(item.productId, item.variantId, -1)}
-                            className="w-8 h-8 flex items-center justify-center text-[#1F1A16] cursor-pointer"
-                            aria-label="Decrease quantity"
+                            onClick={() =>
+                              onRemoveItem(item.productId, item.variantId, item.customVariantLabel)
+                            }
+                            aria-label={`Remove ${product.name}`}
+                            className="text-[#8C7E70] hover:text-[#7A241D] p-1 cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="w-9 text-center text-sm font-semibold tabular-nums">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateQty(item.productId, item.variantId, 1)}
-                            className="w-8 h-8 flex items-center justify-center text-[#1F1A16] cursor-pointer"
-                            aria-label="Increase quantity"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
 
-                        <div className="text-right tabular-nums">
-                          <span className="text-base font-bold text-[#1F1A16]">
-                            {formatCurrency(unitPrice * item.quantity, currency, rates)}
-                          </span>
-                          {regularUnit > unitPrice && (
-                            <span className="block text-xs text-[#8C7E70] line-through">
-                              {formatCurrency(regularUnit * item.quantity, currency, rates)}
+                        <div className="mt-4 flex items-center justify-between gap-4">
+                          <div className="inline-flex items-center border border-[#CDBEAA] rounded-md bg-[#FAF7F2]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateQty(
+                                  item.productId,
+                                  item.variantId,
+                                  -1,
+                                  item.customVariantLabel,
+                                )
+                              }
+                              className="w-8 h-8 flex items-center justify-center text-[#1F1A16] cursor-pointer"
+                              aria-label="Decrease quantity"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="w-9 text-center text-sm font-semibold tabular-nums">
+                              {item.quantity}
                             </span>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateQty(
+                                  item.productId,
+                                  item.variantId,
+                                  1,
+                                  item.customVariantLabel,
+                                )
+                              }
+                              className="w-8 h-8 flex items-center justify-center text-[#1F1A16] cursor-pointer"
+                              aria-label="Increase quantity"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="text-right tabular-nums">
+                            <span className="text-base font-bold text-[#1F1A16]">
+                              {formatCurrency(unitPrice * item.quantity, currency, rates)}
+                            </span>
+                            {regularUnit > unitPrice && (
+                              <span className="block text-xs text-[#8C7E70] line-through">
+                                {formatCurrency(regularUnit * item.quantity, currency, rates)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ),
+                )}
 
                 {prepaidGiftEligible && (
                   <div
@@ -989,26 +1105,78 @@ export function CartCheckoutPage({
                 </div>
               </div>
 
-              {/* Shipping Method / Carrier */}
+              {/* Shipping Methods & Local Pickup (Shows Admin Configured Price) */}
               <div>
-                <label className="block text-xs font-medium text-[#4A3F35] mb-1">
-                  Shipping Method
+                <label className="block text-xs font-medium text-[#4A3F35] mb-1.5">
+                  Shipping / Local Pickup Method
                 </label>
-                <select
-                  value={selectedCarrier}
-                  onChange={(e) => setSelectedCarrier(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
-                >
-                  <option value="standard">
-                    Zone Courier ({calcTotals?.shippingZoneName || 'Shiprocket Standard'})
-                  </option>
-                  <option value="express">Express Air Courier (Shiprocket / FedEx / UPS)</option>
-                  {localPickupEnabled && (
-                    <option value="local_pickup">
-                      Local Store Pickup (Free{localPickupAddress ? ` — ${localPickupAddress}` : ''})
+                {availableShippingMethods.length > 0 ? (
+                  <div className="space-y-2">
+                    {availableShippingMethods.map((m) => {
+                      const isSelected = selectedShippingMethodId === m.id;
+                      const freeByOrder =
+                        Boolean(m.freeOverAmount && m.freeOverAmount > 0 && subtotal >= m.freeOverAmount);
+                      const effPrice = freeByOrder ? 0 : m.price;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedShippingMethodId(m.id);
+                            setSelectedCarrier(m.type === 'local_pickup' ? 'local_pickup' : m.id);
+                          }}
+                          className={`w-full p-2.5 rounded-md border text-left transition-colors flex items-start justify-between gap-3 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#F8F2E6] border-[#7A241D] text-[#1F1A16]'
+                              : 'bg-[#FAF7F2] border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-semibold">{m.name}</span>
+                              <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-white border border-[#E4D9C8] text-[#6B5E52]">
+                                {m.region}
+                              </span>
+                            </div>
+                            {m.estimatedDays && (
+                              <p className="text-[11px] text-[#6B5E52] mt-0.5">{m.estimatedDays}</p>
+                            )}
+                            {m.type === 'local_pickup' && m.addressOrNote && (
+                              <p className="text-[11px] text-[#2E6F40] mt-0.5">
+                                Pickup Counter: {m.addressOrNote}
+                              </p>
+                            )}
+                            {m.freeOverAmount && m.freeOverAmount > 0 && !freeByOrder ? (
+                              <p className="text-[10px] text-[#9A6F26] mt-0.5">
+                                Free shipping over {formatCurrency(m.freeOverAmount, currency, rates)}
+                              </p>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`text-xs font-bold tabular-nums shrink-0 ${
+                              effPrice === 0 ? 'text-[#2E6F40]' : 'text-[#7A241D]'
+                            }`}
+                          >
+                            {effPrice === 0
+                              ? 'FREE'
+                              : formatCurrency(effPrice, currency, rates)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <select
+                    value={selectedCarrier}
+                    onChange={(e) => setSelectedCarrier(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                  >
+                    <option value="standard">
+                      Zone Courier ({calcTotals?.shippingZoneName || 'Shiprocket Standard'})
                     </option>
-                  )}
-                </select>
+                    <option value="express">Express Air Courier (Shiprocket / FedEx / UPS)</option>
+                  </select>
+                )}
               </div>
 
               {couriers.length > 0 && (
@@ -1055,7 +1223,9 @@ export function CartCheckoutPage({
                 </div>
               )}
               <div className="flex justify-between text-[#6B5E52]">
-                <span>Shipping ({calcTotals?.shippingZoneName || 'Standard'})</span>
+                <span>
+                  Shipping ({calcTotals?.shippingMethodName || calcTotals?.shippingZoneName || 'Standard'})
+                </span>
                 <span className={shippingFee === 0 ? 'text-[#2E6F40] font-medium' : ''}>
                   {shippingFee === 0 ? 'Free' : formatCurrency(shippingFee, currency, rates)}
                 </span>

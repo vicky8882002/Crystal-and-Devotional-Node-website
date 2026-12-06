@@ -70,6 +70,58 @@ $INDIAN_GATEWAYS = [
     'upi_direct' => 'Direct UPI (GPay / BHIM / QR)',
 ];
 
+$COURIER_PARTNERS = [
+    'shiprocket' => ['name' => 'Shiprocket Aggregator (India + Global)', 'region' => 'india', 'env_key' => 'SHIPROCKET_EMAIL', 'env_secret' => 'SHIPROCKET_PASSWORD', 'tracking_tpl' => 'https://shiprocket.co/tracking/{awb}'],
+    'delhivery' => ['name' => 'Delhivery Express & Surface', 'region' => 'india', 'env_key' => 'DELHIVERY_API_TOKEN', 'env_secret' => 'DELHIVERY_API_TOKEN', 'tracking_tpl' => 'https://www.delhivery.com/track-v2/package/{awb}'],
+    'bluedart' => ['name' => 'Blue Dart Air Express', 'region' => 'india', 'env_key' => 'BLUEDART_LICENSE_KEY', 'env_secret' => 'BLUEDART_LICENSE_KEY', 'tracking_tpl' => 'https://www.bluedart.com/tracking?trackNo={awb}'],
+    'dtdc' => ['name' => 'DTDC Domestic & International', 'region' => 'india', 'env_key' => 'DTDC_API_KEY', 'env_secret' => 'DTDC_API_KEY', 'tracking_tpl' => 'https://www.dtdc.in/tracking.asp?strCnno={awb}'],
+    'xpressbees' => ['name' => 'Xpressbees E-Commerce Logistics', 'region' => 'india', 'env_key' => 'XPRESSBEES_API_TOKEN', 'env_secret' => 'XPRESSBEES_API_TOKEN', 'tracking_tpl' => 'https://www.xpressbees.com/shipment/tracking?awbNo={awb}'],
+    'ecom_express' => ['name' => 'Ecom Express Pan-India', 'region' => 'india', 'env_key' => 'ECOM_EXPRESS_SECRET', 'env_secret' => 'ECOM_EXPRESS_SECRET', 'tracking_tpl' => 'https://ecomexpress.in/tracking/?awb_field={awb}'],
+    'shadowfax' => ['name' => 'Shadowfax Hyperlocal & Express', 'region' => 'india', 'env_key' => 'SHADOWFAX_API_TOKEN', 'env_secret' => 'SHADOWFAX_API_TOKEN', 'tracking_tpl' => 'https://tracker.shadowfax.in/#/track?awb={awb}'],
+    'india_post' => ['name' => 'India Post Speed Post', 'region' => 'india', 'env_key' => 'INDIAPOST_API_KEY', 'env_secret' => 'INDIAPOST_API_KEY', 'tracking_tpl' => 'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx'],
+    'ekart' => ['name' => 'Ekart Logistics', 'region' => 'india', 'env_key' => 'EKART_API_TOKEN', 'env_secret' => 'EKART_API_TOKEN', 'tracking_tpl' => 'https://ekartlogistics.com/shipmenttrack/{awb}'],
+    'dhl' => ['name' => 'DHL Express Worldwide', 'region' => 'global', 'env_key' => 'DHL_API_KEY', 'env_secret' => 'DHL_API_KEY', 'tracking_tpl' => 'https://www.dhl.com/en/express/tracking.html?AWB={awb}'],
+    'fedex' => ['name' => 'FedEx International Priority', 'region' => 'global', 'env_key' => 'FEDEX_API_KEY', 'env_secret' => 'FEDEX_API_KEY', 'tracking_tpl' => 'https://www.fedex.com/fedextrack/?trknbr={awb}'],
+    'ups' => ['name' => 'UPS Worldwide Express', 'region' => 'global', 'env_key' => 'UPS_ACCESS_TOKEN', 'env_secret' => 'UPS_ACCESS_TOKEN', 'tracking_tpl' => 'https://www.ups.com/track?tracknum={awb}'],
+    'aramex' => ['name' => 'Aramex Middle East & Global', 'region' => 'global', 'env_key' => 'ARAMEX_PASSWORD', 'env_secret' => 'ARAMEX_PASSWORD', 'tracking_tpl' => 'https://www.aramex.com/us/en/track/results?ShipmentNumber={awb}'],
+    'usps' => ['name' => 'USPS International & Domestic', 'region' => 'global', 'env_key' => 'USPS_API_KEY', 'env_secret' => 'USPS_API_KEY', 'tracking_tpl' => 'https://tools.usps.com/go/TrackConfirmAction?tLabels={awb}'],
+    'royal_mail' => ['name' => 'Royal Mail UK & International', 'region' => 'global', 'env_key' => 'ROYALMAIL_API_KEY', 'env_secret' => 'ROYALMAIL_API_KEY', 'tracking_tpl' => 'https://www.royalmail.com/track-your-item#/tracking-results/{awb}'],
+    'local_pickup' => ['name' => 'Local Pickup Counter Dispatch', 'region' => 'india', 'env_key' => '', 'env_secret' => '', 'tracking_tpl' => ''],
+];
+
+function get_php_shipping_methods(PDO $pdo, bool $onlyEnabled = true): array {
+    $fallback = [
+        ['id' => 1, 'name' => 'India Standard Insured Dispatch (Shiprocket / Delhivery)', 'method_type' => 'live_carrier', 'region' => 'india', 'price' => 79.0, 'free_over_amount' => 999.0, 'estimated_days' => '3-5 business days', 'pickup_address' => '', 'enabled' => 1],
+        ['id' => 2, 'name' => 'India Priority Air Express (Blue Dart / DTDC)', 'method_type' => 'live_carrier', 'region' => 'india', 'price' => 149.0, 'free_over_amount' => 0.0, 'estimated_days' => '1-3 business days', 'pickup_address' => '', 'enabled' => 1],
+        ['id' => 3, 'name' => 'Worldwide International Air Express (DHL / FedEx)', 'method_type' => 'live_carrier', 'region' => 'global', 'price' => 1450.0, 'free_over_amount' => 12000.0, 'estimated_days' => '5-9 business days', 'pickup_address' => '', 'enabled' => 1],
+        ['id' => 4, 'name' => 'Local Pickup — Kashi Sanctum Desk', 'method_type' => 'local_pickup', 'region' => 'india', 'price' => 0.0, 'free_over_amount' => 0.0, 'estimated_days' => 'Same-day pickup', 'pickup_address' => 'Dashashwamedh Sanctum Counter, Varanasi', 'enabled' => 1],
+    ];
+    try {
+        $sql = $onlyEnabled
+            ? "SELECT * FROM shipping_methods WHERE enabled = 1 ORDER BY id ASC"
+            : "SELECT * FROM shipping_methods ORDER BY id ASC";
+        $rows = $pdo->query($sql)->fetchAll();
+        return !empty($rows) ? $rows : $fallback;
+    } catch (Throwable $e) {
+        return $fallback;
+    }
+}
+
+function format_invoice_number(PDO $pdo, string $orderNumber): string {
+    $prefix = 'INV-';
+    $suffix = '';
+    try {
+        $row = $pdo->query("SELECT invoice_prefix, invoice_suffix FROM admin_settings WHERE id = 1")->fetch();
+        if ($row) {
+            $prefix = (string)($row['invoice_prefix'] ?? 'INV-');
+            $suffix = (string)($row['invoice_suffix'] ?? '');
+        }
+    } catch (Throwable $e) {
+        // Fallback default prefix/suffix
+    }
+    return $prefix . $orderNumber . $suffix;
+}
+
 function e(string $value): string {
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 }

@@ -17,6 +17,7 @@ import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {TrackOrderPage} from './components/TrackOrderPage.tsx';
 import {
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_SHIPPING_METHODS,
   type CartItem,
   type CurrencyCode,
   type CustomerProfile,
@@ -25,6 +26,7 @@ import {
   type MenuItemConfig,
   type Product,
   type ReviewsSettingsConfig,
+  type ShippingMethodOption,
   type ShiprocketConfig,
 } from './lib/storeTypes.ts';
 
@@ -287,6 +289,9 @@ export default function App() {
   const [supportEmail, setSupportEmail] = useState<string>('orders@advityasanatani.in');
   const [supportPhone, setSupportPhone] = useState<string>('');
   const [shiprocketCfg, setShiprocketCfg] = useState<ShiprocketConfig | null>(null);
+  const [shippingMethods, setShippingMethods] = useState<ShippingMethodOption[]>(
+    DEFAULT_SHIPPING_METHODS,
+  );
   const [reviewsConfig, setReviewsConfig] = useState<ReviewsSettingsConfig>({
     enabled: true,
     verifiedBuyersOnly: false,
@@ -369,6 +374,7 @@ export default function App() {
           };
           gateways?: PublicGatewayOption[];
           shiprocket?: ShiprocketConfig;
+          shippingMethods?: ShippingMethodOption[];
           homepage?: HomepageContent;
           menu?: MenuItemConfig[];
           reviews?: ReviewsSettingsConfig;
@@ -397,6 +403,9 @@ export default function App() {
         }
         if (cfg.gateways) setGateways(cfg.gateways);
         if (cfg.shiprocket) setShiprocketCfg(cfg.shiprocket);
+        if (cfg.shippingMethods && cfg.shippingMethods.length > 0) {
+          setShippingMethods(cfg.shippingMethods);
+        }
         if (cfg.homepage) setHomepage(cfg.homepage);
         if (cfg.menu && cfg.menu.length > 0) setMenuItems(cfg.menu);
         if (cfg.reviews) setReviewsConfig(cfg.reviews);
@@ -489,11 +498,19 @@ export default function App() {
     variantId?: string,
     quantity = 1,
     openCheckout = false,
+    selectedOptions?: Record<string, string>,
+    customVariantLabel?: string,
   ) {
-    const resolvedVariantId = variantId || product.variants[0]?.id || 'var-standard';
+    const enabledVariants = product.variants.filter((v) => v.enabled !== false);
+    const resolvedVariantId =
+      variantId || enabledVariants[0]?.id || product.variants[0]?.id || 'var-standard';
+    const normalizedLabel = (customVariantLabel || '').trim();
     setCartItems((prev) => {
       const idx = prev.findIndex(
-        (item) => item.productId === product.id && item.variantId === resolvedVariantId,
+        (item) =>
+          item.productId === product.id &&
+          item.variantId === resolvedVariantId &&
+          (item.customVariantLabel || '') === normalizedLabel,
       );
       if (idx >= 0) {
         const updated = [...prev];
@@ -503,7 +520,16 @@ export default function App() {
         };
         return updated;
       }
-      return [...prev, {productId: product.id, variantId: resolvedVariantId, quantity}];
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          variantId: resolvedVariantId,
+          quantity,
+          ...(selectedOptions && Object.keys(selectedOptions).length > 0 ? {selectedOptions} : {}),
+          ...(normalizedLabel ? {customVariantLabel: normalizedLabel} : {}),
+        },
+      ];
     });
 
     if (openCheckout) {
@@ -517,11 +543,19 @@ export default function App() {
     }
   }
 
-  function handleUpdateQty(productId: string, variantId: string, delta: number) {
+  function handleUpdateQty(
+    productId: string,
+    variantId: string,
+    delta: number,
+    customVariantLabel?: string,
+  ) {
+    const targetLabel = (customVariantLabel || '').trim();
     setCartItems((prev) =>
       prev
         .map((item) =>
-          item.productId === productId && item.variantId === variantId
+          item.productId === productId &&
+          item.variantId === variantId &&
+          (item.customVariantLabel || '') === targetLabel
             ? {...item, quantity: item.quantity + delta}
             : item,
         )
@@ -529,9 +563,17 @@ export default function App() {
     );
   }
 
-  function handleRemoveItem(productId: string, variantId: string) {
+  function handleRemoveItem(productId: string, variantId: string, customVariantLabel?: string) {
+    const targetLabel = (customVariantLabel || '').trim();
     setCartItems((prev) =>
-      prev.filter((item) => !(item.productId === productId && item.variantId === variantId)),
+      prev.filter(
+        (item) =>
+          !(
+            item.productId === productId &&
+            item.variantId === variantId &&
+            (item.customVariantLabel || '') === targetLabel
+          ),
+      ),
     );
   }
 
@@ -670,6 +712,7 @@ export default function App() {
             geoInfo={geoInfo}
             localPickupEnabled={Boolean(shiprocketCfg?.localPickupEnabled)}
             localPickupAddress={shiprocketCfg?.localPickupAddress || ''}
+            shippingMethods={shippingMethods}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onUpdateQty={handleUpdateQty}

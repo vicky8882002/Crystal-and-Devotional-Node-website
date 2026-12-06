@@ -52,6 +52,7 @@ import {
   type AdminAuthStatus,
   type AdminRole,
   type AdminUserProfile,
+  type AttributeOptionTerm,
   type BackorderMode,
   type BannerBlock,
   type BannerMediaType,
@@ -231,6 +232,40 @@ function toDatetimeLocalValue(iso?: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const INBUILT_COLOR_PALETTE: Array<{name: string; hex: string}> = [
+  {name: 'Crimson Red', hex: '#DC2626'},
+  {name: 'Maroon Sacred', hex: '#7A241D'},
+  {name: 'Royal Blue', hex: '#2563EB'},
+  {name: 'Turmeric Yellow', hex: '#EAB308'},
+  {name: 'Saffron Gold', hex: '#D4AF37'},
+  {name: 'Orange Bhagwa', hex: '#EA580C'},
+  {name: 'Emerald Green', hex: '#16A34A'},
+  {name: 'Obsidian Black', hex: '#1F1A16'},
+  {name: 'Pure White', hex: '#FFFFFF'},
+  {name: 'Silver Pearl', hex: '#CBD5E1'},
+  {name: 'Rudraksha Brown', hex: '#78350F'},
+  {name: 'Violet Chakra', hex: '#7C3AED'},
+];
+
+function getAttrTermsList(attr: ProductAttribute): AttributeOptionTerm[] {
+  if (attr.terms && attr.terms.length > 0) return attr.terms;
+  return (attr.options || []).map((label) => ({label}));
+}
+
+function normalizeProductAttributesForEditor(attrs?: ProductAttribute[]): ProductAttribute[] {
+  return (attrs || []).map((attr) => {
+    const terms = getAttrTermsList(attr);
+    return {
+      ...attr,
+      options: terms.map((t) => t.label).filter(Boolean),
+      terms,
+      usedForVariations: attr.usedForVariations !== false,
+      visibleInSpecs: attr.visibleInSpecs !== false,
+      displayStyle: attr.displayStyle || 'swatch_dropdown',
+    };
+  });
+}
+
 const EMPTY_FORM = {
   id: '',
   name: '',
@@ -274,6 +309,16 @@ const EMPTY_FORM = {
   countdownEnabled: false,
   countdownLabel: 'Sacred Offer Ends In',
   countdownEndsAt: '',
+  shiprocketSync: {
+    enabled: true,
+    hsnCode: '71179090',
+    lengthCm: 15,
+    breadthCm: 12,
+    heightCm: 8,
+    shiprocketProductId: '',
+    lastSyncedAt: '',
+    syncStatus: 'not_synced' as 'not_synced' | 'synced' | 'queued',
+  },
   status: 'published' as ProductStatus,
   variants: [
     {id: 'var-1', label: 'Natural Bead (Silk Thread)', priceDelta: 0, stock: 20, galleryUrls: []},
@@ -358,6 +403,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string>('');
   const [savingProduct, setSavingProduct] = useState(false);
+  const [syncingShiprocketProd, setSyncingShiprocketProd] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingCategory, setSavingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState('');
@@ -948,7 +994,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       category: product.category,
       productType: product.productType || 'simple',
       tagsText: (product.tags || []).join(', '),
-      attributes: product.attributes || [],
+      attributes: normalizeProductAttributesForEditor(product.attributes),
       groupedProductIds: product.groupedProductIds || [],
       externalUrl: product.externalUrl || '',
       externalButtonText: product.externalButtonText || 'Buy on Partner Store',
@@ -983,11 +1029,21 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       countdownEnabled: Boolean(product.countdownEnabled),
       countdownLabel: product.countdownLabel || 'Sacred Offer Ends In',
       countdownEndsAt: product.countdownEndsAt || '',
+      shiprocketSync: {
+        enabled: product.shiprocketSync?.enabled !== false,
+        hsnCode: product.shiprocketSync?.hsnCode || '71179090',
+        lengthCm: product.shiprocketSync?.lengthCm ?? settings?.shiprocket?.defaultLengthCm ?? 15,
+        breadthCm: product.shiprocketSync?.breadthCm ?? settings?.shiprocket?.defaultBreadthCm ?? 12,
+        heightCm: product.shiprocketSync?.heightCm ?? settings?.shiprocket?.defaultHeightCm ?? 8,
+        shiprocketProductId: product.shiprocketSync?.shiprocketProductId || '',
+        lastSyncedAt: product.shiprocketSync?.lastSyncedAt || '',
+        syncStatus: product.shiprocketSync?.syncStatus || 'not_synced',
+      },
       status: product.status,
       variants:
         product.variants.length > 0
-          ? product.variants
-          : [{id: 'var-1', label: 'Standard Edition', priceDelta: 0, galleryUrls: []}],
+          ? product.variants.map((v) => ({...v, enabled: v.enabled !== false}))
+          : [{id: 'var-1', label: 'Standard Edition', priceDelta: 0, galleryUrls: [], enabled: true}],
     });
     setFeedbackMsg('');
     setErrorMsg('');
@@ -1000,6 +1056,21 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
     setFeedbackMsg('');
     setSavingProduct(true);
     try {
+      const cleanedAttributes = form.attributes
+        .filter((a) => a.name.trim())
+        .map((a) => {
+          const cleanTerms = getAttrTermsList(a)
+            .map((t) => ({...t, label: t.label.trim()}))
+            .filter((t) => t.label);
+          return {
+            name: a.name.trim(),
+            options: cleanTerms.map((t) => t.label),
+            terms: cleanTerms,
+            usedForVariations: a.usedForVariations !== false,
+            visibleInSpecs: a.visibleInSpecs !== false,
+            displayStyle: a.displayStyle || 'swatch_dropdown',
+          };
+        });
       const payload = {
         name: form.name,
         slug: form.slug || slugify(form.name),
@@ -1010,7 +1081,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
           .split(',')
           .map((t) => t.trim())
           .filter(Boolean),
-        attributes: form.attributes.filter((a) => a.name.trim()),
+        attributes: cleanedAttributes,
         groupedProductIds: form.groupedProductIds,
         externalUrl: form.externalUrl,
         externalButtonText: form.externalButtonText,
@@ -1045,6 +1116,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         countdownEnabled: form.countdownEnabled,
         countdownLabel: form.countdownLabel,
         countdownEndsAt: form.countdownEndsAt,
+        shiprocketSync: form.shiprocketSync,
         status: form.status,
         variants: form.variants,
       };
@@ -1077,6 +1149,56 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       setErrorMsg('Network error while saving product.');
     } finally {
       setSavingProduct(false);
+    }
+  }
+
+  async function handleSyncSingleProductShiprocket() {
+    if (!form.id) return;
+    setErrorMsg('');
+    setFeedbackMsg('');
+    setSyncingShiprocketProd(true);
+    try {
+      const res = await fetch(`/api/admin/products/${form.id}/shiprocket-sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = (await res.json()) as {
+        product?: Product;
+        syncedLive?: boolean;
+        shiprocketProductId?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.product) {
+        setErrorMsg(data.error || 'Shiprocket product sync failed.');
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        shiprocketSync: {
+          enabled: data.product!.shiprocketSync?.enabled !== false,
+          hsnCode: data.product!.shiprocketSync?.hsnCode || prev.shiprocketSync.hsnCode,
+          lengthCm: data.product!.shiprocketSync?.lengthCm ?? prev.shiprocketSync.lengthCm,
+          breadthCm: data.product!.shiprocketSync?.breadthCm ?? prev.shiprocketSync.breadthCm,
+          heightCm: data.product!.shiprocketSync?.heightCm ?? prev.shiprocketSync.heightCm,
+          shiprocketProductId: data.product!.shiprocketSync?.shiprocketProductId || '',
+          lastSyncedAt: data.product!.shiprocketSync?.lastSyncedAt || '',
+          syncStatus: data.product!.shiprocketSync?.syncStatus || 'queued',
+        },
+      }));
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(
+        data.syncedLive
+          ? `Synced "${data.product.name}" live to Shiprocket (${data.shiprocketProductId}).`
+          : `Queued "${data.product.name}" for Shiprocket sync (${data.shiprocketProductId}).`,
+      );
+    } catch {
+      setErrorMsg('Network error during Shiprocket product sync.');
+    } finally {
+      setSyncingShiprocketProd(false);
     }
   }
 
@@ -3000,199 +3122,913 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                     </div>
                   </div>
 
-                  {/* Variation Galleries & Variant Stock */}
-                  <div className="pt-2 border-t border-[#F3ECE1]">
-                    <div className="flex items-center justify-between mb-2.5">
-                      <span className="text-xs font-semibold text-[#4A3F35]">
-                        Product Variations &amp; Variation Galleries (Auto-Swaps on Color/Option Select)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            variants: [
-                              ...prev.variants,
-                              {
-                                id: `var-${Date.now().toString().slice(-4)}`,
-                                label: 'New Option',
-                                priceDelta: 0,
-                                stock: 10,
-                                galleryUrls: [],
-                              },
-                            ],
-                          }))
-                        }
-                        className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
-                      >
-                        + Add Variation
-                      </button>
+                  {/* Shiprocket Catalog Compatibility & Parcel Dimensions */}
+                  <div className="p-4 border border-[#E4D9C8] rounded-lg bg-[#FAF7F2] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-[#7A241D]">
+                          Shiprocket Product Sync &amp; Parcel Dimensions
+                        </h3>
+                        <p className="text-[11px] text-[#6B5E52]">
+                          Used for automatic Shiprocket SKU push, GST HSN mapping, and live India/Global shipping calculation.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {form.shiprocketSync.syncStatus && (
+                          <span className="px-2 py-0.5 text-[11px] font-mono-tabular rounded border border-[#E4D9C8] bg-white text-[#4A3F35]">
+                            Status: {form.shiprocketSync.syncStatus}
+                            {form.shiprocketSync.shiprocketProductId
+                              ? ` (${form.shiprocketSync.shiprocketProductId})`
+                              : ''}
+                          </span>
+                        )}
+                        {form.id && (
+                          <button
+                            type="button"
+                            disabled={syncingShiprocketProd}
+                            onClick={() => void handleSyncSingleProductShiprocket()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer disabled:opacity-50"
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>
+                              {syncingShiprocketProd ? 'Syncing...' : 'Sync Product to Shiprocket'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="space-y-3">
-                      {form.variants.map((v, idx) => (
-                        <div
-                          key={v.id}
-                          className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2 text-xs"
-                        >
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <input
-                              type="text"
-                              value={v.label}
-                              placeholder="Variant label (e.g. Golden Beads)"
-                              onChange={(e) => {
-                                const next = [...form.variants];
-                                next[idx] = {...v, label: e.target.value};
-                                setForm((prev) => ({...prev, variants: next}));
-                              }}
-                              className="sm:col-span-4 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-semibold"
-                            />
-                            <input
-                              type="number"
-                              value={v.priceDelta}
-                              placeholder="Price +/- ₹"
-                              onChange={(e) => {
-                                const next = [...form.variants];
-                                next[idx] = {...v, priceDelta: Number(e.target.value || 0)};
-                                setForm((prev) => ({...prev, variants: next}));
-                              }}
-                              className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <input
-                              type="number"
-                              min={0}
-                              value={v.stock ?? ''}
-                              placeholder="Var Stock"
-                              onChange={(e) => {
-                                const next = [...form.variants];
-                                next[idx] = {
-                                  ...v,
-                                  stock: e.target.value === '' ? undefined : Number(e.target.value),
-                                };
-                                setForm((prev) => ({...prev, variants: next}));
-                              }}
-                              className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <input
-                              type="text"
-                              value={v.sku || ''}
-                              placeholder="Var SKU"
-                              onChange={(e) => {
-                                const next = [...form.variants];
-                                next[idx] = {...v, sku: e.target.value};
-                                setForm((prev) => ({...prev, variants: next}));
-                              }}
-                              className="sm:col-span-3 px-2.5 py-1.5 font-mono-tabular border border-[#E4D9C8] rounded bg-white"
-                            />
-                            {form.variants.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setForm((prev) => ({
-                                    ...prev,
-                                    variants: prev.variants.filter((_, i) => i !== idx),
-                                  }))
-                                }
-                                className="sm:col-span-1 p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
-                                aria-label="Remove option"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                          HSN Code
+                        </label>
+                        <input
+                          type="text"
+                          value={form.shiprocketSync.hsnCode}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shiprocketSync: {...prev.shiprocketSync, hsnCode: e.target.value},
+                            }))
+                          }
+                          placeholder="71179090"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                          Length (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={form.shiprocketSync.lengthCm}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shiprocketSync: {
+                                ...prev.shiprocketSync,
+                                lengthCm: Number(e.target.value) || 15,
+                              },
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                          Breadth (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={form.shiprocketSync.breadthCm}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shiprocketSync: {
+                                ...prev.shiprocketSync,
+                                breadthCm: Number(e.target.value) || 12,
+                              },
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                          Height (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={form.shiprocketSync.heightCm}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shiprocketSync: {
+                                ...prev.shiprocketSync,
+                                heightCm: Number(e.target.value) || 8,
+                              },
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-[#1F1A16] pb-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.shiprocketSync.enabled}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shiprocketSync: {...prev.shiprocketSync, enabled: e.target.checked},
+                            }))
+                          }
+                        />
+                        <span>Auto-Sync SKU</span>
+                      </label>
+                    </div>
+                  </div>
 
+                  {/* WordPress-Style Option Groups (Attributes) + Variation Matrix & Galleries */}
+                  <div className="pt-4 border-t border-[#E4D9C8] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#1F1A16]">
+                          Product Option Groups (WordPress Style — Size, Color &amp; Swatches)
+                        </h3>
+                        <p className="text-[11px] text-[#6B5E52]">
+                          Create separate options like Size (Small, Medium, Large) and Color (Red,
+                          Blue, Yellow) with inbuilt color codes, uploaded images, and visibility
+                          toggles.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              productType: 'variable',
+                              attributes: [
+                                ...prev.attributes,
+                                {
+                                  name: 'Size',
+                                  options: ['Small', 'Medium', 'Large'],
+                                  terms: [{label: 'Small'}, {label: 'Medium'}, {label: 'Large'}],
+                                  usedForVariations: true,
+                                  visibleInSpecs: true,
+                                  displayStyle: 'dropdown',
+                                },
+                              ],
+                            }))
+                          }
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] border border-[#CDBEAA] rounded cursor-pointer"
+                        >
+                          + Preset Size
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              productType: 'variable',
+                              attributes: [
+                                ...prev.attributes,
+                                {
+                                  name: 'Color',
+                                  options: ['Red', 'Blue', 'Yellow'],
+                                  terms: [
+                                    {label: 'Red', colorCode: '#DC2626'},
+                                    {label: 'Blue', colorCode: '#2563EB'},
+                                    {label: 'Yellow', colorCode: '#EAB308'},
+                                  ],
+                                  usedForVariations: true,
+                                  visibleInSpecs: true,
+                                  displayStyle: 'swatch_dropdown',
+                                },
+                              ],
+                            }))
+                          }
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] border border-[#CDBEAA] rounded cursor-pointer"
+                        >
+                          + Preset Color
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              attributes: [
+                                ...prev.attributes,
+                                {
+                                  name: '',
+                                  options: ['Option 1'],
+                                  terms: [{label: 'Option 1'}],
+                                  usedForVariations: true,
+                                  visibleInSpecs: true,
+                                  displayStyle: 'swatch_dropdown',
+                                },
+                              ],
+                            }))
+                          }
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-[#7A241D] text-white rounded cursor-pointer"
+                        >
+                          + Add Option Group
+                        </button>
+                      </div>
+                    </div>
+
+                    {form.attributes.map((attr, aIdx) => {
+                      const terms = getAttrTermsList(attr);
+                      const updateTerms = (nextTerms: AttributeOptionTerm[]) => {
+                        const next = [...form.attributes];
+                        next[aIdx] = {
+                          ...attr,
+                          terms: nextTerms,
+                          options: nextTerms.map((t) => t.label).filter(Boolean),
+                        };
+                        setForm((prev) => ({...prev, attributes: next}));
+                      };
+
+                      return (
+                        <div
+                          key={aIdx}
+                          className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#DFC48C] space-y-3 text-xs"
+                        >
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
-                              value={v.imageUrl || ''}
-                              placeholder="Variant primary image URL"
+                              value={attr.name}
+                              placeholder="Option Group Name (e.g. Size, Color)"
                               onChange={(e) => {
-                                const next = [...form.variants];
-                                next[idx] = {...v, imageUrl: e.target.value};
-                                setForm((prev) => ({...prev, variants: next}));
+                                const next = [...form.attributes];
+                                next[aIdx] = {...attr, name: e.target.value};
+                                setForm((prev) => ({...prev, attributes: next}));
                               }}
-                              className="flex-1 min-w-[200px] px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                              className="flex-1 min-w-[160px] px-2.5 py-1.5 border border-[#CDBEAA] rounded bg-white font-semibold"
                             />
-                            <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
-                              Upload Main Variant Img
+                            <select
+                              value={attr.displayStyle || 'swatch_dropdown'}
+                              onChange={(e) => {
+                                const next = [...form.attributes];
+                                next[aIdx] = {
+                                  ...attr,
+                                  displayStyle: e.target.value as ProductAttribute['displayStyle'],
+                                };
+                                setForm((prev) => ({...prev, attributes: next}));
+                              }}
+                              className="px-2.5 py-1.5 border border-[#CDBEAA] rounded bg-white font-medium"
+                            >
+                              <option value="swatch_dropdown">Dropdown + Color/Image Swatches</option>
+                              <option value="dropdown">Dropdown Only</option>
+                              <option value="buttons">Button / Swatch Pills</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  attributes: prev.attributes.filter((_, i) => i !== aIdx),
+                                }))
+                              }
+                              className="p-1.5 text-[#7A241D] hover:bg-white rounded cursor-pointer"
+                              aria-label="Remove option group"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-4 text-[11px] bg-white px-3 py-2 rounded border border-[#E4D9C8]">
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-[#1F1A16] cursor-pointer">
                               <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                onChange={(e) =>
-                                  void handleCmsImageUpload(`var-img-${v.id}`, e, (url) => {
-                                    setForm((prev) => {
-                                      const next = [...prev.variants];
-                                      next[idx] = {
-                                        ...next[idx],
-                                        imageUrl: url,
-                                        galleryUrls: [
-                                          url,
-                                          ...(next[idx].galleryUrls || []).filter((u) => u !== url),
-                                        ],
-                                      };
-                                      return {...prev, variants: next};
-                                    });
-                                  })
-                                }
-                                className="sr-only"
+                                type="checkbox"
+                                checked={attr.usedForVariations !== false}
+                                onChange={(e) => {
+                                  const next = [...form.attributes];
+                                  next[aIdx] = {...attr, usedForVariations: e.target.checked};
+                                  setForm((prev) => ({...prev, attributes: next}));
+                                }}
+                                className="accent-[#7A241D]"
                               />
+                              <span>Show on Product to Select (Variation Dropdown)</span>
                             </label>
-                            <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
-                              + Add to Variant Gallery ({v.galleryUrls?.length || 0})
+                            <label className="inline-flex items-center gap-1.5 text-[#4A3F35] cursor-pointer">
                               <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                onChange={(e) =>
-                                  void handleCmsImageUpload(`var-gal-${v.id}`, e, (url) => {
-                                    setForm((prev) => {
-                                      const next = [...prev.variants];
-                                      const currGal = next[idx].galleryUrls || [];
-                                      next[idx] = {
-                                        ...next[idx],
-                                        imageUrl: next[idx].imageUrl || url,
-                                        galleryUrls: [...currGal, url],
-                                      };
-                                      return {...prev, variants: next};
-                                    });
-                                  })
-                                }
-                                className="sr-only"
+                                type="checkbox"
+                                checked={attr.visibleInSpecs !== false}
+                                onChange={(e) => {
+                                  const next = [...form.attributes];
+                                  next[aIdx] = {...attr, visibleInSpecs: e.target.checked};
+                                  setForm((prev) => ({...prev, attributes: next}));
+                                }}
+                                className="accent-[#7A241D]"
                               />
+                              <span>Visible in Specifications Tab</span>
                             </label>
                           </div>
 
-                          {(v.galleryUrls || []).length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1">
-                              {(v.galleryUrls || []).map((gUrl, gIdx) => (
-                                <div key={`${gUrl}-${gIdx}`} className="relative w-11 h-11 rounded border border-[#E4D9C8] overflow-hidden bg-white">
-                                  <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = [...form.variants];
-                                      next[idx] = {
-                                        ...v,
-                                        galleryUrls: (v.galleryUrls || []).filter((_, i) => i !== gIdx),
+                          <div className="space-y-2">
+                            {terms.map((term, tIdx) => (
+                              <div
+                                key={tIdx}
+                                className="p-2.5 rounded-lg bg-white border border-[#E4D9C8] space-y-2"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                                  <input
+                                    type="text"
+                                    value={term.label}
+                                    placeholder="Option Value (e.g. Small, Red)"
+                                    onChange={(e) => {
+                                      const nextT = [...terms];
+                                      nextT[tIdx] = {...term, label: e.target.value};
+                                      updateTerms(nextT);
+                                    }}
+                                    className="sm:col-span-4 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-semibold"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={term.priceDelta ?? ''}
+                                    placeholder="Extra Price +/- ₹"
+                                    onChange={(e) => {
+                                      const nextT = [...terms];
+                                      nextT[tIdx] = {
+                                        ...term,
+                                        priceDelta:
+                                          e.target.value === '' ? undefined : Number(e.target.value),
                                       };
+                                      updateTerms(nextT);
+                                    }}
+                                    className="sm:col-span-2 px-2 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] tabular-nums"
+                                  />
+                                  <div className="sm:col-span-5 flex flex-wrap items-center gap-1.5">
+                                    <label className="inline-flex items-center gap-1 px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2] cursor-pointer">
+                                      <input
+                                        type="color"
+                                        value={term.colorCode || '#DC2626'}
+                                        onChange={(e) => {
+                                          const nextT = [...terms];
+                                          nextT[tIdx] = {...term, colorCode: e.target.value};
+                                          updateTerms(nextT);
+                                        }}
+                                        className="w-5 h-5 border-0 p-0 bg-transparent cursor-pointer"
+                                      />
+                                      <span className="font-mono-tabular text-[10px] text-[#4A3F35]">
+                                        {term.colorCode || 'Color'}
+                                      </span>
+                                    </label>
+                                    <select
+                                      aria-label="Inbuilt color preset"
+                                      value={term.colorCode || ''}
+                                      onChange={(e) => {
+                                        const nextT = [...terms];
+                                        nextT[tIdx] = {
+                                          ...term,
+                                          colorCode: e.target.value || undefined,
+                                        };
+                                        updateTerms(nextT);
+                                      }}
+                                      className="px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-[10px]"
+                                    >
+                                      <option value="">Inbuilt Colors...</option>
+                                      {INBUILT_COLOR_PALETTE.map((c) => (
+                                        <option key={c.hex} value={c.hex}>
+                                          {c.name} ({c.hex})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {term.colorCode && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const nextT = [...terms];
+                                          nextT[tIdx] = {...term, colorCode: undefined};
+                                          updateTerms(nextT);
+                                        }}
+                                        className="text-[10px] text-[#7A241D] hover:underline cursor-pointer"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="sm:col-span-1 flex justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateTerms(terms.filter((_, i) => i !== tIdx))
+                                      }
+                                      className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                                      aria-label="Remove option value"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {term.imageUrl && (
+                                    <div className="w-8 h-8 rounded overflow-hidden border border-[#E4D9C8] shrink-0">
+                                      <ResilientImage
+                                        src={term.imageUrl}
+                                        alt={term.label}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </div>
+                                  )}
+                                  <input
+                                    type="text"
+                                    value={term.imageUrl || ''}
+                                    placeholder="Option image URL (auto-swaps gallery when selected)"
+                                    onChange={(e) => {
+                                      const nextT = [...terms];
+                                      nextT[tIdx] = {...term, imageUrl: e.target.value};
+                                      updateTerms(nextT);
+                                    }}
+                                    className="flex-1 min-w-[180px] px-2.5 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-[11px]"
+                                  />
+                                  <label className="px-2 py-1 bg-[#FAF7F2] border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                                    Upload Option Img
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      onChange={(e) =>
+                                        void handleCmsImageUpload(
+                                          `opt-img-${aIdx}-${tIdx}`,
+                                          e,
+                                          (url) => {
+                                            const nextT = [...terms];
+                                            nextT[tIdx] = {
+                                              ...nextT[tIdx],
+                                              imageUrl: url,
+                                              galleryUrls: [
+                                                url,
+                                                ...(nextT[tIdx].galleryUrls || []).filter(
+                                                  (u) => u !== url,
+                                                ),
+                                              ],
+                                            };
+                                            updateTerms(nextT);
+                                          },
+                                        )
+                                      }
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                  <label className="px-2 py-1 bg-[#FAF7F2] border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                                    + Option Gallery ({term.galleryUrls?.length || 0})
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      onChange={(e) =>
+                                        void handleCmsImageUpload(
+                                          `opt-gal-${aIdx}-${tIdx}`,
+                                          e,
+                                          (url) => {
+                                            const nextT = [...terms];
+                                            const currGal = nextT[tIdx].galleryUrls || [];
+                                            nextT[tIdx] = {
+                                              ...nextT[tIdx],
+                                              imageUrl: nextT[tIdx].imageUrl || url,
+                                              galleryUrls: [...currGal, url],
+                                            };
+                                            updateTerms(nextT);
+                                          },
+                                        )
+                                      }
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                </div>
+                                {(term.galleryUrls || []).length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {(term.galleryUrls || []).map((gUrl, gIdx) => (
+                                      <div
+                                        key={`${gUrl}-${gIdx}`}
+                                        className="relative w-10 h-10 rounded border border-[#E4D9C8] overflow-hidden bg-[#FAF7F2]"
+                                      >
+                                        <ResilientImage
+                                          src={gUrl}
+                                          alt={term.label}
+                                          className="w-full h-full object-cover"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextT = [...terms];
+                                            nextT[tIdx] = {
+                                              ...term,
+                                              galleryUrls: (term.galleryUrls || []).filter(
+                                                (_, i) => i !== gIdx,
+                                              ),
+                                            };
+                                            updateTerms(nextT);
+                                          }}
+                                          className="absolute top-0 right-0 bg-black/70 text-white text-[9px] px-1 cursor-pointer"
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+
+                            <button
+                              type="button"
+                              onClick={() => updateTerms([...terms, {label: 'New Value'}])}
+                              className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                            >
+                              + Add Value to {attr.name || 'Option Group'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Variations Matrix Generator & Individual Variations */}
+                    <div className="pt-3 border-t border-[#E4D9C8]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <span className="text-xs font-semibold text-[#4A3F35]">
+                          Product Variations &amp; Variation Galleries (Auto-Swaps on Color/Option Select)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {form.attributes.some(
+                            (a) =>
+                              a.name.trim() &&
+                              a.usedForVariations !== false &&
+                              getAttrTermsList(a).some((t) => t.label.trim()),
+                          ) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const activeAttrs = form.attributes.filter(
+                                  (a) =>
+                                    a.name.trim() &&
+                                    a.usedForVariations !== false &&
+                                    getAttrTermsList(a).some((t) => t.label.trim()),
+                                );
+                                if (activeAttrs.length === 0) return;
+
+                                type ComboEntry = {
+                                  attrs: Record<string, string>;
+                                  terms: Array<{attrName: string; term: AttributeOptionTerm}>;
+                                };
+                                let combos: ComboEntry[] = [{attrs: {}, terms: []}];
+                                for (const attr of activeAttrs) {
+                                  const cleanTerms = getAttrTermsList(attr).filter((t) =>
+                                    t.label.trim(),
+                                  );
+                                  const nextCombos: ComboEntry[] = [];
+                                  for (const c of combos) {
+                                    for (const term of cleanTerms) {
+                                      nextCombos.push({
+                                        attrs: {...c.attrs, [attr.name.trim()]: term.label.trim()},
+                                        terms: [...c.terms, {attrName: attr.name.trim(), term}],
+                                      });
+                                    }
+                                  }
+                                  combos = nextCombos;
+                                }
+
+                                const generated: ProductVariant[] = combos
+                                  .slice(0, 48)
+                                  .map((combo, cIdx) => {
+                                    const label = Object.entries(combo.attrs)
+                                      .map(([, val]) => val)
+                                      .join(' / ');
+                                    const existing = form.variants.find(
+                                      (ev) =>
+                                        ev.attributes &&
+                                        Object.entries(combo.attrs).every(
+                                          ([k, v]) =>
+                                            String(ev.attributes?.[k] || '').toLowerCase() ===
+                                            v.toLowerCase(),
+                                        ),
+                                    );
+                                    const termWithColor = combo.terms.find((t) => t.term.colorCode);
+                                    const termWithImg = combo.terms.find((t) => t.term.imageUrl);
+                                    const combinedGallery: string[] = [];
+                                    for (const entry of combo.terms) {
+                                      if (entry.term.imageUrl && !combinedGallery.includes(entry.term.imageUrl)) {
+                                        combinedGallery.push(entry.term.imageUrl);
+                                      }
+                                      for (const g of entry.term.galleryUrls || []) {
+                                        if (g && !combinedGallery.includes(g)) combinedGallery.push(g);
+                                      }
+                                    }
+                                    const sumDelta = combo.terms.reduce(
+                                      (acc, e) => acc + (e.term.priceDelta || 0),
+                                      0,
+                                    );
+                                    return {
+                                      id: existing?.id || `var-${Date.now().toString().slice(-4)}-${cIdx + 1}`,
+                                      label: existing?.label || label,
+                                      priceDelta: existing?.priceDelta ?? sumDelta,
+                                      stock: existing?.stock ?? Number(form.stock || 10),
+                                      sku:
+                                        existing?.sku ||
+                                        `${form.sku || 'ADV'}-${Object.values(combo.attrs)
+                                          .map((v) => v.slice(0, 3).toUpperCase())
+                                          .join('-')}`,
+                                      colorCode: existing?.colorCode || termWithColor?.term.colorCode,
+                                      imageUrl: existing?.imageUrl || termWithImg?.term.imageUrl,
+                                      galleryUrls:
+                                        existing?.galleryUrls && existing.galleryUrls.length > 0
+                                          ? existing.galleryUrls
+                                          : combinedGallery,
+                                      attributes: combo.attrs,
+                                      enabled: existing ? existing.enabled !== false : true,
+                                    };
+                                  });
+                                setForm((prev) => ({
+                                  ...prev,
+                                  productType: 'variable',
+                                  variants: generated,
+                                }));
+                                setFeedbackMsg(
+                                  `Generated ${generated.length} variation combinations from Option Groups.`,
+                                );
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-[#1F1A16] hover:bg-[#342B24] text-white rounded cursor-pointer"
+                            >
+                              ⚡ Generate Combinations from Options
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                variants: [
+                                  ...prev.variants,
+                                  {
+                                    id: `var-${Date.now().toString().slice(-4)}`,
+                                    label: 'New Option',
+                                    priceDelta: 0,
+                                    stock: 10,
+                                    galleryUrls: [],
+                                    enabled: true,
+                                  },
+                                ],
+                              }))
+                            }
+                            className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                          >
+                            + Add Variation
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-3">
+                        {form.variants.map((v, idx) => (
+                          <div
+                            key={v.id}
+                            className={`p-3 rounded-lg border space-y-2 text-xs ${
+                              v.enabled === false
+                                ? 'bg-[#F3ECE1]/60 border-[#CDBEAA] opacity-75'
+                                : 'bg-[#FAF7F2] border-[#E4D9C8]'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#E4D9C8]">
+                              <label className="inline-flex items-center gap-1.5 font-semibold text-[#1F1A16] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={v.enabled !== false}
+                                  onChange={(e) => {
+                                    const next = [...form.variants];
+                                    next[idx] = {...v, enabled: e.target.checked};
+                                    setForm((prev) => ({...prev, variants: next}));
+                                  }}
+                                  className="accent-[#7A241D]"
+                                />
+                                <span>
+                                  {v.enabled !== false
+                                    ? 'Visible & Selectable on Product'
+                                    : 'Hidden on Product (Disabled)'}
+                                </span>
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <label className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-[#E4D9C8] rounded cursor-pointer">
+                                  <input
+                                    type="color"
+                                    value={v.colorCode || '#7A241D'}
+                                    onChange={(e) => {
+                                      const next = [...form.variants];
+                                      next[idx] = {...v, colorCode: e.target.value};
                                       setForm((prev) => ({...prev, variants: next}));
                                     }}
-                                    className="absolute top-0 right-0 bg-black/70 text-white text-[9px] px-1 cursor-pointer"
+                                    className="w-4 h-4 border-0 p-0 bg-transparent cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular">
+                                    {v.colorCode || 'Color'}
+                                  </span>
+                                </label>
+                                {form.variants.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        variants: prev.variants.filter((_, i) => i !== idx),
+                                      }))
+                                    }
+                                    className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                                    aria-label="Remove option"
                                   >
-                                    ×
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
-                                </div>
-                              ))}
+                                )}
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      ))}
+
+                            {form.attributes.some(
+                              (a) => a.name.trim() && getAttrTermsList(a).some((t) => t.label.trim()),
+                            ) && (
+                              <div className="flex flex-wrap gap-2">
+                                {form.attributes
+                                  .filter(
+                                    (a) =>
+                                      a.name.trim() &&
+                                      getAttrTermsList(a).some((t) => t.label.trim()),
+                                  )
+                                  .map((attr) => (
+                                    <label key={attr.name} className="inline-flex items-center gap-1.5 text-[11px]">
+                                      <span className="font-semibold text-[#6B5E52]">{attr.name}:</span>
+                                      <select
+                                        value={v.attributes?.[attr.name] || ''}
+                                        onChange={(e) => {
+                                          const next = [...form.variants];
+                                          next[idx] = {
+                                            ...v,
+                                            attributes: {
+                                              ...(v.attributes || {}),
+                                              [attr.name]: e.target.value,
+                                            },
+                                          };
+                                          setForm((prev) => ({...prev, variants: next}));
+                                        }}
+                                        className="px-2 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                                      >
+                                        <option value="">Any {attr.name}</option>
+                                        {getAttrTermsList(attr)
+                                          .filter((t) => t.label.trim())
+                                          .map((t) => (
+                                            <option key={t.label} value={t.label}>
+                                              {t.label}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    </label>
+                                  ))}
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                              <input
+                                type="text"
+                                value={v.label}
+                                placeholder="Variant label (e.g. Medium / Red)"
+                                onChange={(e) => {
+                                  const next = [...form.variants];
+                                  next[idx] = {...v, label: e.target.value};
+                                  setForm((prev) => ({...prev, variants: next}));
+                                }}
+                                className="sm:col-span-5 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-semibold"
+                              />
+                              <input
+                                type="number"
+                                value={v.priceDelta}
+                                placeholder="Price +/- ₹"
+                                onChange={(e) => {
+                                  const next = [...form.variants];
+                                  next[idx] = {...v, priceDelta: Number(e.target.value || 0)};
+                                  setForm((prev) => ({...prev, variants: next}));
+                                }}
+                                className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                value={v.stock ?? ''}
+                                placeholder="Var Stock"
+                                onChange={(e) => {
+                                  const next = [...form.variants];
+                                  next[idx] = {
+                                    ...v,
+                                    stock: e.target.value === '' ? undefined : Number(e.target.value),
+                                  };
+                                  setForm((prev) => ({...prev, variants: next}));
+                                }}
+                                className="sm:col-span-2 px-2.5 py-1.5 tabular-nums border border-[#E4D9C8] rounded bg-white"
+                              />
+                              <input
+                                type="text"
+                                value={v.sku || ''}
+                                placeholder="Var SKU"
+                                onChange={(e) => {
+                                  const next = [...form.variants];
+                                  next[idx] = {...v, sku: e.target.value};
+                                  setForm((prev) => ({...prev, variants: next}));
+                                }}
+                                className="sm:col-span-3 px-2.5 py-1.5 font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={v.imageUrl || ''}
+                                placeholder="Variant primary image URL"
+                                onChange={(e) => {
+                                  const next = [...form.variants];
+                                  next[idx] = {...v, imageUrl: e.target.value};
+                                  setForm((prev) => ({...prev, variants: next}));
+                                }}
+                                className="flex-1 min-w-[200px] px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                              />
+                              <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                                Upload Main Variant Img
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) =>
+                                    void handleCmsImageUpload(`var-img-${v.id}`, e, (url) => {
+                                      setForm((prev) => {
+                                        const next = [...prev.variants];
+                                        next[idx] = {
+                                          ...next[idx],
+                                          imageUrl: url,
+                                          galleryUrls: [
+                                            url,
+                                            ...(next[idx].galleryUrls || []).filter((u) => u !== url),
+                                          ],
+                                        };
+                                        return {...prev, variants: next};
+                                      });
+                                    })
+                                  }
+                                  className="sr-only"
+                                />
+                              </label>
+                              <label className="px-2.5 py-1 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                                + Add to Variant Gallery ({v.galleryUrls?.length || 0})
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  onChange={(e) =>
+                                    void handleCmsImageUpload(`var-gal-${v.id}`, e, (url) => {
+                                      setForm((prev) => {
+                                        const next = [...prev.variants];
+                                        const currGal = next[idx].galleryUrls || [];
+                                        next[idx] = {
+                                          ...next[idx],
+                                          imageUrl: next[idx].imageUrl || url,
+                                          galleryUrls: [...currGal, url],
+                                        };
+                                        return {...prev, variants: next};
+                                      });
+                                    })
+                                  }
+                                  className="sr-only"
+                                />
+                              </label>
+                            </div>
+
+                            {(v.galleryUrls || []).length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {(v.galleryUrls || []).map((gUrl, gIdx) => (
+                                  <div key={`${gUrl}-${gIdx}`} className="relative w-11 h-11 rounded border border-[#E4D9C8] overflow-hidden bg-white">
+                                    <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = [...form.variants];
+                                        next[idx] = {
+                                          ...v,
+                                          galleryUrls: (v.galleryUrls || []).filter((_, i) => i !== gIdx),
+                                        };
+                                        setForm((prev) => ({...prev, variants: next}));
+                                      }}
+                                      className="absolute top-0 right-0 bg-black/70 text-white text-[9px] px-1 cursor-pointer"
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Product Organization: Tags, Custom Attributes, Upsells, Cross-Sells & SEO */}
+                {/* Product Organization: Tags, Upsells, Cross-Sells & SEO */}
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
-                    Tags, Custom Attributes, Upsells, Cross-Sells &amp; SEO
+                    Tags, Upsells, Cross-Sells &amp; SEO
                   </h2>
                   <div>
                     <label className="block font-semibold mb-1">Tags (comma-separated)</label>
@@ -3202,63 +4038,6 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                       placeholder="nepal, shiva, meditation, lab-certified"
                       className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                     />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold">Custom Attributes</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            attributes: [...prev.attributes, {name: '', options: []}],
-                          }))
-                        }
-                        className="text-[#7A241D] font-semibold cursor-pointer"
-                      >
-                        + Add Attribute
-                      </button>
-                    </div>
-                    {form.attributes.map((attr, aIdx) => (
-                      <div key={aIdx} className="flex gap-2 items-center">
-                        <input
-                          value={attr.name}
-                          placeholder="Name (e.g. Finish)"
-                          onChange={(e) => {
-                            const next = [...form.attributes];
-                            next[aIdx] = {...attr, name: e.target.value};
-                            setForm((prev) => ({...prev, attributes: next}));
-                          }}
-                          className="w-1/3 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                        />
-                        <input
-                          value={attr.options.join(', ')}
-                          placeholder="Options CSV (Matte, Polished)"
-                          onChange={(e) => {
-                            const next = [...form.attributes];
-                            next[aIdx] = {
-                              ...attr,
-                              options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                            };
-                            setForm((prev) => ({...prev, attributes: next}));
-                          }}
-                          className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              attributes: prev.attributes.filter((_, i) => i !== aIdx),
-                            }))
-                          }
-                          className="text-[#7A241D] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -7867,10 +8646,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         {/* TAB 6E: Shipping Zones, Classes & Tax Automation */}
         {activeTab === 'shipping_tax' && settings && (
           <ShippingAndTaxTab
+            token={token}
             settings={settings}
             setSettings={setSettings}
             savingSettings={savingSettings}
             onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
           />
         )}
 
@@ -7936,50 +8718,143 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   Download PHP Website + MySQL Database
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Download a single ZIP containing all PHP files, live SQL database dump, and
-                  product pictures.
+                  Download the full PHP + MySQL bundle (shipping methods, India &amp; Global courier
+                  APIs, Shiprocket sync, invoice prefix/suffix, illustrated HTML &amp; PDF manuals).
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={downloadingZip}
-                onClick={handleDownloadZipBundle}
-                className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {downloadingZip
-                    ? 'Generating ZIP...'
-                    : 'Download Complete ZIP (PHP + SQL + Images)'}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadAuthenticatedBlob(
+                      '/api/admin/config-manual.pdf',
+                      token,
+                      'Configuration-Manual.pdf',
+                      setErrorMsg,
+                    )
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold text-[#1F1A16] bg-white border border-[#CDBEAA] hover:bg-[#FAF7F2] rounded-md cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 text-[#7A241D]" />
+                  <span>Download Illustrated Manual PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingZip}
+                  onClick={handleDownloadZipBundle}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {downloadingZip
+                      ? 'Generating ZIP...'
+                      : 'Download Complete ZIP (PHP + SQL + Images)'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#7A241D]">
+                  1. Product Creation &amp; Swatches
+                </p>
+                <svg viewBox="0 0 280 96" className="w-full h-24 rounded border border-[#EFE6D8] bg-[#FAF7F2]">
+                  <rect x="10" y="12" width="120" height="72" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="18" y="28" fontSize="9" fontWeight="bold" fill="#1F1A16">Attributes</text>
+                  <rect x="18" y="34" width="32" height="14" rx="3" fill="#F3ECE1" />
+                  <text x="23" y="44" fontSize="8" fill="#4A3F35">Small</text>
+                  <rect x="54" y="34" width="34" height="14" rx="3" fill="#7A241D" />
+                  <text x="58" y="44" fontSize="8" fill="#FFFFFF">Medium</text>
+                  <circle cx="24" cy="64" r="7" fill="#B91C1C" stroke="#1F1A16" strokeWidth="1.5" />
+                  <circle cx="44" cy="64" r="7" fill="#1D4ED8" />
+                  <circle cx="64" cy="64" r="7" fill="#EAB308" />
+                  <path d="M135 48 L155 48" stroke="#7A241D" strokeWidth="2" markerEnd="url(#arr)" />
+                  <rect x="158" y="12" width="112" height="72" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="166" y="28" fontSize="9" fontWeight="bold" fill="#1F1A16">Gallery Swap</text>
+                  <rect x="166" y="35" width="96" height="40" rx="4" fill="#F8F2E6" stroke="#D5C6B2" />
+                  <text x="174" y="59" fontSize="8" fill="#7A241D">Color Image Auto-Swap</text>
+                </svg>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Create Size/Color option groups, attach hex swatches or gallery photos, and set HSN + L×W×H cm.
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#7A241D]">
+                  2. Shiprocket &amp; Global APIs
+                </p>
+                <svg viewBox="0 0 280 96" className="w-full h-24 rounded border border-[#EFE6D8] bg-[#FAF7F2]">
+                  <rect x="10" y="14" width="76" height="68" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="18" y="32" fontSize="8.5" fontWeight="bold" fill="#1F1A16">Admin Catalog</text>
+                  <text x="18" y="46" fontSize="7.5" fill="#6B5E52">SKU + HSN</text>
+                  <text x="18" y="58" fontSize="7.5" fill="#6B5E52">Ship Method ₹</text>
+                  <path d="M90 48 L112 48" stroke="#2E6F40" strokeWidth="2" />
+                  <rect x="114" y="14" width="74" height="68" rx="6" fill="#EDF7F0" stroke="#A7D7B5" />
+                  <text x="122" y="34" fontSize="8.5" fontWeight="bold" fill="#2E6F40">Shiprocket</text>
+                  <text x="122" y="48" fontSize="7.5" fill="#1F1A16">Auto SKU Push</text>
+                  <text x="122" y="60" fontSize="7.5" fill="#1F1A16">Live PIN Rates</text>
+                  <path d="M192 48 L210 48" stroke="#7A241D" strokeWidth="2" />
+                  <rect x="212" y="14" width="58" height="68" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="219" y="34" fontSize="8" fontWeight="bold" fill="#1F1A16">15 Couriers</text>
+                  <text x="219" y="48" fontSize="7" fill="#6B5E52">Delhivery</text>
+                  <text x="219" y="59" fontSize="7" fill="#6B5E52">DHL/FedEx</text>
+                  <text x="219" y="70" fontSize="7" fill="#6B5E52">Local Pickup</text>
+                </svg>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Store API secrets in server <code>.env</code>, enable India/Global partners, and show exact shipping prices at checkout.
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#7A241D]">
+                  3. Last-Moment Swap &amp; Invoice
+                </p>
+                <svg viewBox="0 0 280 96" className="w-full h-24 rounded border border-[#EFE6D8] bg-[#FAF7F2]">
+                  <rect x="10" y="14" width="122" height="68" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="18" y="30" fontSize="8.5" fontWeight="bold" fill="#1F1A16">Manual Order ID</text>
+                  <rect x="18" y="36" width="106" height="16" rx="3" fill="#FAF7F2" stroke="#D5C6B2" />
+                  <text x="22" y="47" fontSize="7.5" fill="#7A241D">ORD-2026-0091</text>
+                  <text x="18" y="68" fontSize="7.5" fill="#2E6F40">Swap Courier Anytime</text>
+                  <rect x="142" y="14" width="128" height="68" rx="6" fill="#FFFFFF" stroke="#D5C6B2" />
+                  <text x="150" y="30" fontSize="8.5" fontWeight="bold" fill="#1F1A16">Invoice Prefix/Suffix</text>
+                  <rect x="150" y="38" width="112" height="22" rx="3" fill="#F8F2E6" stroke="#D5C6B2" />
+                  <text x="155" y="52" fontSize="8" fontWeight="bold" fill="#1F1A16">ADV-2026-0091-GST</text>
+                </svg>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Edit Manual Order IDs, swap Shiprocket/courier partners before pickup, and format PDFs with custom prefix/suffix.
+                </p>
+              </div>
             </div>
 
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3 text-sm text-[#4A3F35]">
               <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                How to Deploy on Hostinger / cPanel / XAMPP
+                How to Deploy on Hostinger / cPanel / XAMPP &amp; Link Third-Party Integrations
               </h2>
               <ol className="list-decimal list-inside space-y-1.5 text-xs leading-relaxed">
                 <li>
                   Click <strong>Download Complete ZIP</strong> above to save{' '}
-                  <code className="font-mono-tabular">advitya-sanatani-php-website-with-db.zip</code>.
+                  <code className="font-mono-tabular">advitya-sanatani-php-website-with-db.zip</code>{' '}
+                  (includes <code className="font-mono-tabular">CONFIGURATION_GUIDE.html</code> &amp;{' '}
+                  <code className="font-mono-tabular">Configuration-Manual.pdf</code> with step-by-step illustrated diagrams).
                 </li>
                 <li>
                   In cPanel/Hostinger, open <strong>phpMyAdmin</strong>, create a database (e.g.{' '}
                   <code className="font-mono-tabular">advitya_sanatani</code>), and import{' '}
                   <code className="font-mono-tabular">database-dump.sql</code> (includes schema +
-                  all your current products and orders).
+                  <code className="font-mono-tabular">shipping_methods</code>, courier flags, invoice prefix/suffix, products, and orders).
                 </li>
                 <li>
                   Extract the ZIP contents into <code className="font-mono-tabular">public_html/</code>{' '}
-                  (or <code className="font-mono-tabular">htdocs/</code> in XAMPP) and set your MySQL
-                  and gateway credentials in <code className="font-mono-tabular">config.php</code> or
-                  server environment variables.
+                  (or <code className="font-mono-tabular">htdocs/</code> in XAMPP), copy{' '}
+                  <code className="font-mono-tabular">.env.example</code> to{' '}
+                  <code className="font-mono-tabular">.env</code>, and configure MySQL, Shiprocket,
+                  India/Global courier API keys, Razorpay, and SMTP secrets server-side.
                 </li>
                 <li>
-                  Visit <code className="font-mono-tabular">index.php</code> for the store and{' '}
-                  <code className="font-mono-tabular">admin.php</code> for the WooCommerce-style
-                  product uploader.
+                  Visit <code className="font-mono-tabular">index.php</code> for the store,{' '}
+                  <code className="font-mono-tabular">admin.php</code> for Product/Shipping/Courier/Order
+                  management, and <code className="font-mono-tabular">CONFIGURATION_GUIDE.html</code> for visual walkthroughs.
                 </li>
               </ol>
             </div>
