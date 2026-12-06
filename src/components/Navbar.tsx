@@ -43,8 +43,6 @@ interface NavbarProps {
   rates: Record<CurrencyCode, number>;
   customerName?: string;
   brandLogoUrl?: string;
-  storeName?: string;
-  enabledCurrencies?: CurrencyCode[];
   menuItems: MenuItemConfig[];
   products: Product[];
   festival?: FestivalRuntimeInfo;
@@ -61,8 +59,6 @@ export function Navbar({
   rates,
   customerName,
   brandLogoUrl,
-  storeName,
-  enabledCurrencies,
   menuItems,
   products,
   festival,
@@ -72,10 +68,6 @@ export function Navbar({
   onSelectProduct,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const activeCurrencies: CurrencyCode[] =
-    enabledCurrencies && enabledCurrencies.length > 0
-      ? enabledCurrencies
-      : (['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
@@ -185,7 +177,7 @@ export function Navbar({
 
             <div className="flex items-center gap-3 ml-auto">
               <div className="flex items-center gap-1" role="group" aria-label="Currency selector">
-                {activeCurrencies.map((code) => (
+                {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
                   <button
                     key={code}
                     type="button"
@@ -231,10 +223,10 @@ export function Navbar({
               onClick={() => handleNavAction('home')}
               className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
             >
-              <BrandLogoMark logoUrl={brandLogoUrl} alt={storeName || 'Advitya Sanatani Store'} />
+              <BrandLogoMark logoUrl={brandLogoUrl} alt="Advitya Sanatani Store" />
               <div className="flex flex-col leading-none">
                 <span className="font-display text-lg sm:text-2xl font-bold tracking-tight text-[#1F1A16] group-hover:text-[#7A241D] transition-colors whitespace-nowrap">
-                  {storeName || 'Advitya Sanatani'}
+                  Advitya Sanatani
                 </span>
                 <span className="text-[9px] sm:text-[10px] tracking-[0.18em] uppercase text-[#9A6F26] font-semibold whitespace-nowrap">
                   Sacred Relics &amp; Brass
@@ -625,13 +617,13 @@ export function Navbar({
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5E52]">
                   Display Currency
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeCurrencies.map((code) => (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(['INR', 'USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
                     <button
                       key={code}
                       type="button"
                       onClick={() => onChangeCurrency(code)}
-                      className={`flex-1 py-1.5 px-2 rounded text-xs font-semibold border cursor-pointer ${
+                      className={`py-1.5 rounded text-xs font-semibold border cursor-pointer ${
                         currency === code
                           ? 'bg-[#7A241D] text-[#FAF7F2] border-[#7A241D]'
                           : 'bg-white text-[#1F1A16] border-[#E4D9C8]'

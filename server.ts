@@ -82,39 +82,12 @@ interface ResetCodeRecord {
   expiresAt: number;
 }
 
-export interface AdminUserRecord {
-  id: string;
-  name: string;
-  email: string;
-  salt: string;
-  hash: string;
-  role: 'Super Admin' | 'Catalog Manager' | 'Order Fulfillment' | 'Support';
-  isActive: boolean;
-  totpSecret?: string | null;
-  totpEnabled?: boolean;
-  createdAt: string;
-}
-
-export interface ProductReviewRecord {
-  id: string;
-  productId: string;
-  customerName: string;
-  customerEmail?: string;
-  rating: number;
-  title: string;
-  comment: string;
-  verifiedDevotee?: boolean;
-  createdAt: string;
-}
-
 interface StoreDatabase {
   products: Product[];
   orders: Order[];
   nextOrderSeq: number;
   adminCredential: AdminCredential | null;
-  adminUsers?: AdminUserRecord[];
   customers: CustomerRecord[];
-  reviews?: ProductReviewRecord[];
   resetCodes: ResetCodeRecord[];
   inquiries: ContactInquiry[];
   settings: StoreSettings;
@@ -608,68 +581,7 @@ const DEFAULT_AUTH_CONFIG: AuthSecurityConfig = {
   otpTemplate: DEFAULT_OTP_TEMPLATE,
 };
 
-const DEFAULT_REVIEWS: ProductReviewRecord[] = [
-  {
-    id: 'rev-1',
-    productId: 'prod-nirakar-zero-mukhi',
-    customerName: 'Raghavendra Kulkarni',
-    customerEmail: 'raghavendra.k@gmail.com',
-    rating: 5,
-    title: 'Authentic Himalayan Nirakar with X-Ray Certification',
-    comment: 'The texture and natural clefts match ancient scriptures. The Gotra Sankalp certificate and complimentary 5 Mukhi bead on prepaid booking made this deeply sacred.',
-    verifiedDevotee: true,
-    createdAt: new Date(Date.now() - 14 * 86400000).toISOString(),
-  },
-  {
-    id: 'rev-2',
-    productId: 'prod-nirakar-zero-mukhi',
-    customerName: 'Suresh Narayanan',
-    customerEmail: 'snarayanan@yahoo.co.in',
-    rating: 5,
-    title: 'Calming Energy for Daily Japa & Meditation',
-    comment: 'Holding this formless bead brings instant stillness during Sandhyavandanam. Packed safely in a traditional brass casket.',
-    verifiedDevotee: true,
-    createdAt: new Date(Date.now() - 25 * 86400000).toISOString(),
-  },
-  {
-    id: 'rev-3',
-    productId: 'prod-chola-brass-ganesha',
-    customerName: 'Meenakshi Iyer',
-    customerEmail: 'meenakshi.iyer@gmail.com',
-    rating: 5,
-    title: 'Lost-Wax Chola Murti of Museum Quality',
-    comment: 'The detailing of Ganesha\'s modak and serene facial expression is breathtaking. Natural antique temple brass patina.',
-    verifiedDevotee: true,
-    createdAt: new Date(Date.now() - 18 * 86400000).toISOString(),
-  },
-  {
-    id: 'rev-4',
-    productId: 'prod-karungali-mala-108',
-    customerName: 'Devika Rajagopal',
-    customerEmail: 'devika.yoga@outlook.com',
-    rating: 5,
-    title: 'Genuine Unbleached Ebony Karungali 108',
-    comment: 'Zero dye bleeding in water, dense natural black heartwood. Perfect weight and smooth knotting between every bead.',
-    verifiedDevotee: true,
-    createdAt: new Date(Date.now() - 10 * 86400000).toISOString(),
-  },
-  {
-    id: 'rev-5',
-    productId: 'prod-sphatik-shivling-pure',
-    customerName: 'Dr. Siddharth Verma',
-    customerEmail: 'siddharth.kashi@gmail.com',
-    rating: 5,
-    title: 'Ice-Cool Natural Quartz Crystal with Zero Bubbles',
-    comment: 'Tested under polarized light—genuine rock crystal quartz. Perfect for daily Jalabhishek on the home mandir altar.',
-    verifiedDevotee: true,
-    createdAt: new Date(Date.now() - 8 * 86400000).toISOString(),
-  },
-];
-
 const DEFAULT_SETTINGS: StoreSettings = {
-  storeName: 'Advitya Sanatani Store',
-  brandLogoUrl: '',
-  reviewsEnabled: true,
   currency: DEFAULT_CURRENCY_CONFIG,
   gateways: DEFAULT_GATEWAYS,
   shiprocket: {
@@ -913,14 +825,8 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   });
 
   return {
-    storeName: saved?.storeName || DEFAULT_SETTINGS.storeName || 'Advitya Sanatani Store',
-    brandLogoUrl: saved?.brandLogoUrl ?? savedHomepage?.brandLogoUrl ?? '',
-    reviewsEnabled: saved?.reviewsEnabled !== undefined ? saved.reviewsEnabled : true,
     currency: {
       defaultCurrency: savedCurrency?.defaultCurrency || DEFAULT_SETTINGS.currency.defaultCurrency,
-      enabledCurrencies: Array.isArray(savedCurrency?.enabledCurrencies) && savedCurrency.enabledCurrencies.length > 0
-        ? savedCurrency.enabledCurrencies
-        : ['INR', 'USD', 'EUR', 'GBP'],
       rates: {
         ...DEFAULT_SETTINGS.currency.rates,
         ...(savedCurrency?.rates || {}),
@@ -1021,9 +927,7 @@ function loadDatabase(): StoreDatabase {
       orders: [],
       nextOrderSeq: 1001,
       adminCredential: null,
-      adminUsers: [],
       customers: [],
-      reviews: DEFAULT_REVIEWS,
       resetCodes: [],
       inquiries: [],
       settings: DEFAULT_SETTINGS,
@@ -1040,9 +944,7 @@ function loadDatabase(): StoreDatabase {
     orders: Array.isArray(parsed.orders) ? parsed.orders : [],
     nextOrderSeq: typeof parsed.nextOrderSeq === 'number' ? parsed.nextOrderSeq : 1001,
     adminCredential: parsed.adminCredential ?? null,
-    adminUsers: Array.isArray(parsed.adminUsers) ? parsed.adminUsers : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-    reviews: Array.isArray(parsed.reviews) ? parsed.reviews : DEFAULT_REVIEWS,
     resetCodes: Array.isArray(parsed.resetCodes) ? parsed.resetCodes : [],
     inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
     settings: mergeSettings(parsed.settings),
@@ -1732,9 +1634,6 @@ async function startServer() {
       db.settings.homepage.festivalBackdrop?.customMessage,
     );
     res.json({
-      storeName: db.settings.storeName || 'Advitya Sanatani Store',
-      brandLogoUrl: db.settings.brandLogoUrl || db.settings.homepage.brandLogoUrl || '',
-      reviewsEnabled: db.settings.reviewsEnabled !== undefined ? db.settings.reviewsEnabled : true,
       currency: db.settings.currency,
       gateways: db.settings.gateways
         .filter((g) => g.enabled)
@@ -1800,18 +1699,7 @@ async function startServer() {
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
     }
-    const hydrated = items.map((p) => {
-      const prodReviews = (db.reviews || []).filter((r) => r.productId === p.id || r.productId === p.slug);
-      const count = prodReviews.length;
-      const avg = count > 0 ? Number((prodReviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1)) : 5.0;
-      return {
-        ...p,
-        rating: count > 0 ? avg : 4.9,
-        reviewCount: count > 0 ? count : 12,
-        reviews: prodReviews,
-      };
-    });
-    res.json({products: hydrated});
+    res.json({products: items});
   });
 
   app.get('/api/products/:slugOrId', (req, res) => {
@@ -1824,50 +1712,7 @@ async function startServer() {
       res.status(404).json({error: 'Product not found.'});
       return;
     }
-    const prodReviews = (db.reviews || []).filter((r) => r.productId === product.id || r.productId === product.slug);
-    const count = prodReviews.length;
-    const avg = count > 0 ? Number((prodReviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1)) : 5.0;
-    res.json({
-      product: {
-        ...product,
-        rating: count > 0 ? avg : 4.9,
-        reviewCount: count > 0 ? count : 12,
-        reviews: prodReviews,
-      },
-    });
-  });
-
-  app.get('/api/products/:id/reviews', (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    const reviews = (db.reviews || []).filter((r) => r.productId === id);
-    res.json({reviews});
-  });
-
-  app.post('/api/products/:id/reviews', (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    const {customerName, customerEmail, rating, title, comment} = req.body || {};
-    if (!customerName || !rating || !comment) {
-      res.status(400).json({error: 'Name, rating, and review text are required.'});
-      return;
-    }
-    const cleanRating = Math.max(1, Math.min(5, Number(rating) || 5));
-    const newReview: ProductReviewRecord = {
-      id: `rev-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      productId: id,
-      customerName: String(customerName).trim(),
-      customerEmail: customerEmail ? String(customerEmail).trim().toLowerCase() : undefined,
-      rating: cleanRating,
-      title: title ? String(title).trim() : 'Sacred & Blessed Relic',
-      comment: String(comment).trim(),
-      verifiedDevotee: true,
-      createdAt: new Date().toISOString(),
-    };
-    db.reviews = db.reviews || [];
-    db.reviews.unshift(newReview);
-    saveDatabase(db);
-    res.json({success: true, review: newReview});
+    res.json({product});
   });
 
   // Customer Account Auth (Email + Password + Google/Microsoft SSO + Authenticator 2FA + Recovery)
@@ -3275,22 +3120,6 @@ async function startServer() {
         return;
       }
       res.json({token: signToken('admin', 'admin', email || db.adminCredential?.email || '')});
-    const matchingAdminUser = (db.adminUsers || []).find((u) => u.email.toLowerCase() === email);
-    if (matchingAdminUser) {
-      if (!matchingAdminUser.isActive) {
-        res.status(403).json({error: 'This admin account has been deactivated. Contact Super Admin.'});
-        return;
-      }
-      if (!verifyPassword(password, {salt: matchingAdminUser.salt, hash: matchingAdminUser.hash})) {
-        res.status(401).json({error: 'Incorrect admin email ID or password.'});
-        return;
-      }
-      res.json({
-        token: signToken('admin', matchingAdminUser.id, matchingAdminUser.email),
-        email: matchingAdminUser.email,
-        name: matchingAdminUser.name,
-        role: matchingAdminUser.role,
-      });
       return;
     }
 
@@ -3803,248 +3632,8 @@ async function startServer() {
       });
     }
 
-  // Admin Manual Order / Devotee Booking
-  app.post('/api/admin/orders/manual', requireAdmin, async (req, res) => {
-    const db = loadDatabase();
-    const body = req.body as Partial<ManualOrderInput>;
-    const customerName = String(body.customerName || '').trim();
-    const phone = String(body.customerPhone || '').trim();
-    const address = String(body.address || '').trim();
-    const email = String(body.customerEmail || 'orders@advityasanatani.in').trim();
-    const city = String(body.city || 'Varanasi').trim();
-    const state = String(body.state || 'Uttar Pradesh').trim();
-    const pinCode = String(body.pinCode || '221001').trim();
-    const rawItems = Array.isArray(body.items) ? body.items : [];
-
-    if (!customerName || !phone || !address || rawItems.length === 0) {
-      res.status(400).json({error: 'Devotee name, phone, address, and at least 1 product are required.'});
-      return;
-    }
-
-    const orderItems: OrderLineItem[] = [];
-    let subtotal = 0;
-    for (const it of rawItems) {
-      const prod = db.products.find((p) => p.id === it.productId || p.slug === it.productId);
-      if (!prod) continue;
-      const qty = Math.max(1, Number(it.quantity) || 1);
-      const unitPrice = prod.salePrice;
-      const lineTotal = unitPrice * qty;
-      subtotal += lineTotal;
-      orderItems.push({
-        productId: prod.id,
-        productName: prod.name,
-        slug: prod.slug,
-        sku: prod.sku,
-        imageUrl: prod.imageUrl,
-        variantId: it.variantId || 'var-standard',
-        variantLabel: 'Devotee Selection',
-        unitPrice,
-        quantity: qty,
-        lineTotal,
-      });
-    }
-
-    if (orderItems.length === 0) {
-      res.status(400).json({error: 'Valid products must be selected.'});
-      return;
-    }
-
-    const orderNumber = `ORD-2026-${db.nextOrderSeq++}`;
-    const awbCode = `SR-MANUAL-${crypto.randomInt(10000000, 99999999)}`;
-    const gatewayId = (body.paymentGatewayId as IndianGatewayId) || 'upi_direct';
-    const isCod = gatewayId === 'cod' || body.paymentMethod === 'cod';
-
-    const newOrder: Order = {
-      id: orderNumber,
-      orderNumber,
-      customerName,
-      phone,
-      email,
-      address,
-      city,
-      state,
-      pinCode,
-      gotraNote: body.notes || 'Devotee Phone/WhatsApp Manual Booking',
-      paymentMethod: isCod ? 'cod' : 'prepaid',
-      paymentGatewayId: gatewayId,
-      paymentGatewayName: isCod ? 'Cash on Delivery (COD)' : 'Direct Admin / Devotee Booking',
-      paymentRef: `MANUAL-${Date.now()}`,
-      displayCurrency: body.displayCurrency || 'INR',
-      items: orderItems,
-      subtotal,
-      savings: 0,
-      shippingFee: 0,
-      totalAmount: subtotal,
-      status: 'processing',
-      shipment: {
-        courierName: 'Shiprocket Air Express',
-        awbCode,
-        trackingUrl: `https://shiprocket.co/tracking/${awbCode}`,
-        status: 'scheduled',
-      },
-      createdAt: new Date().toISOString(),
-    };
-
-    db.orders.unshift(newOrder);
     saveDatabase(db);
-    res.status(201).json({order: newOrder});
-  });
-
-  // Multi-Role Admin Accounts Manager
-  app.get('/api/admin/users', requireAdmin, (_req, res) => {
-    const db = loadDatabase();
-    const users: AdminUserAccount[] = (db.adminUsers || []).map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      role: u.role,
-      isActive: u.isActive,
-      totpEnabled: !!u.totpEnabled,
-      createdAt: u.createdAt,
-    }));
-    const primaryEmail = db.adminCredential?.email || 'admin@advityasanatani.in';
-    if (!users.some((u) => u.email.toLowerCase() === primaryEmail.toLowerCase())) {
-      users.unshift({
-        id: 'adm-primary',
-        name: 'Primary Administrator',
-        email: primaryEmail,
-        role: 'Super Admin',
-        isActive: true,
-        totpEnabled: !!db.adminCredential?.totpEnabled,
-        createdAt: db.adminCredential?.createdAt || new Date().toISOString(),
-      });
-    }
-    res.json({users});
-  });
-
-  app.post('/api/admin/users', requireAdmin, (req, res) => {
-    const db = loadDatabase();
-    const {name, email, role, password} = req.body || {};
-    const cleanName = String(name || '').trim();
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanPassword = String(password || '').trim();
-
-    if (!cleanName || !cleanEmail || !cleanPassword) {
-      res.status(400).json({error: 'Admin Name, Email ID, and Password are required.'});
-      return;
-    }
-    if (!isValidEmail(cleanEmail)) {
-      res.status(400).json({error: 'Enter a valid Email ID.'});
-      return;
-    }
-    if (cleanPassword.length < 6) {
-      res.status(400).json({error: 'Admin password must be at least 6 characters.'});
-      return;
-    }
-
-    db.adminUsers = db.adminUsers || [];
-    if (
-      db.adminUsers.some((u) => u.email.toLowerCase() === cleanEmail) ||
-      db.adminCredential?.email?.toLowerCase() === cleanEmail
-    ) {
-      res.status(400).json({error: 'An admin account with this Email ID already exists.'});
-      return;
-    }
-
-    const {salt, hash} = hashPassword(cleanPassword);
-    const validRoles: AdminRole[] = ['Super Admin', 'Catalog Manager', 'Order Fulfillment', 'Support'];
-    const chosenRole: AdminRole = validRoles.includes(role) ? role : 'Catalog Manager';
-
-    const newUser: AdminUserRecord = {
-      id: `adm-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      name: cleanName,
-      email: cleanEmail,
-      salt,
-      hash,
-      role: chosenRole,
-      isActive: true,
-      totpEnabled: false,
-      createdAt: new Date().toISOString(),
-    };
-    db.adminUsers.push(newUser);
-    saveDatabase(db);
-
-    res.status(201).json({
-      success: true,
-      user: {
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-        isActive: newUser.isActive,
-        createdAt: newUser.createdAt,
-      },
-    });
-  });
-
-  app.put('/api/admin/users/:id/toggle', requireAdmin, (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    db.adminUsers = db.adminUsers || [];
-    const user = db.adminUsers.find((u) => u.id === id);
-    if (!user) {
-      res.status(404).json({error: 'Admin account not found or cannot deactivate primary admin.'});
-      return;
-    }
-    user.isActive = !user.isActive;
-    saveDatabase(db);
-    res.json({success: true, isActive: user.isActive});
-  });
-
-  app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    db.adminUsers = (db.adminUsers || []).filter((u) => u.id !== id);
-    saveDatabase(db);
-    res.json({success: true});
-  });
-
-  // Customer Accounts & Profiles Viewer for Admin
-  app.get('/api/admin/customers', requireAdmin, (_req, res) => {
-    const db = loadDatabase();
-    const customers = (db.customers || []).map((c) => {
-      const orderCount = db.orders.filter((o) => o.email.toLowerCase() === c.email.toLowerCase()).length;
-      return {
-        id: c.id,
-        name: c.name,
-        email: c.email,
-        phone: c.phone || '',
-        authProvider: c.authProvider || 'email',
-        totpEnabled: !!c.totpEnabled,
-        disabled: !!c.disabled,
-        lastLoginAt: c.lastLoginAt,
-        createdAt: c.createdAt,
-        orderCount,
-      };
-    });
-    res.json({customers});
-  });
-
-  app.put('/api/admin/customers/:id/toggle', requireAdmin, (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    const customer = db.customers.find((c) => c.id === id);
-    if (!customer) {
-      res.status(404).json({error: 'Customer profile not found.'});
-      return;
-    }
-    customer.disabled = !customer.disabled;
-    saveDatabase(db);
-    res.json({success: true, disabled: customer.disabled});
-  });
-
-  app.post('/api/admin/customers/:id/reset-totp', requireAdmin, (req, res) => {
-    const db = loadDatabase();
-    const {id} = req.params;
-    const customer = db.customers.find((c) => c.id === id);
-    if (!customer) {
-      res.status(404).json({error: 'Customer profile not found.'});
-      return;
-    }
-    customer.totpEnabled = false;
-    customer.totpSecret = undefined;
-    saveDatabase(db);
-    res.json({success: true, message: 'Customer 2FA authenticator reset successfully.'});
+    res.json({order});
   });
 
   // Admin Categories CRUD
@@ -4541,9 +4130,6 @@ async function startServer() {
     }
 
     db.settings = mergeSettings({
-      storeName: typeof body.storeName === 'string' ? body.storeName.trim() : db.settings.storeName,
-      brandLogoUrl: typeof body.brandLogoUrl === 'string' ? body.brandLogoUrl.trim() : db.settings.brandLogoUrl,
-      reviewsEnabled: typeof body.reviewsEnabled === 'boolean' ? body.reviewsEnabled : db.settings.reviewsEnabled,
       currency: body.currency ?? db.settings.currency,
       gateways: body.gateways ?? db.settings.gateways,
       shiprocket: body.shiprocket ?? db.settings.shiprocket,

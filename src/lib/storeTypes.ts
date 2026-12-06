@@ -4,7 +4,6 @@ export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 
 export interface CurrencyConfig {
   defaultCurrency: CurrencyCode;
-  enabledCurrencies?: CurrencyCode[];
   rates: Record<CurrencyCode, number>;
 }
 
@@ -17,7 +16,6 @@ export const CURRENCY_META: Record<CurrencyCode, {symbol: string; label: string;
 
 export const DEFAULT_CURRENCY_CONFIG: CurrencyConfig = {
   defaultCurrency: 'INR',
-  enabledCurrencies: ['INR', 'USD', 'EUR', 'GBP'],
   rates: {
     INR: 1,
     USD: 0.0118,
@@ -269,9 +267,6 @@ export interface AuthSecurityConfig {
 }
 
 export interface StoreSettings {
-  storeName?: string;
-  brandLogoUrl?: string;
-  reviewsEnabled?: boolean;
   currency: CurrencyConfig;
   gateways: GatewaySetting[];
   shiprocket: ShiprocketConfig;
@@ -279,46 +274,6 @@ export interface StoreSettings {
   auth: AuthSecurityConfig;
   homepage: HomepageContent;
   menu: MenuItemConfig[];
-}
-
-export type AdminRole = 'Super Admin' | 'Catalog Manager' | 'Order Fulfillment' | 'Support';
-
-export interface AdminUserAccount {
-  id: string;
-  name: string;
-  email: string;
-  role: AdminRole;
-  isActive: boolean;
-  totpEnabled?: boolean;
-  createdAt: string;
-}
-
-export interface ProductReview {
-  id: string;
-  productId: string;
-  customerName: string;
-  customerEmail?: string;
-  rating: number;
-  title: string;
-  comment: string;
-  verifiedDevotee?: boolean;
-  createdAt: string;
-}
-
-export interface ManualOrderInput {
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  address: string;
-  city: string;
-  state: string;
-  pinCode: string;
-  paymentMethod: PaymentMethod;
-  paymentGatewayId: IndianGatewayId;
-  paymentStatus: 'paid' | 'pending' | 'cod_confirmed';
-  notes?: string;
-  displayCurrency: CurrencyCode;
-  items: Array<{productId: string; variantId?: string; quantity: number}>;
 }
 
 export interface ProductVariant {
@@ -351,9 +306,6 @@ export interface Product {
   countdownLabel?: string;
   countdownEndsAt?: string;
   status: ProductStatus;
-  rating?: number;
-  reviewCount?: number;
-  reviews?: ProductReview[];
   createdAt: string;
   updatedAt: string;
 }
