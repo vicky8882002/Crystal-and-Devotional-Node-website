@@ -282,17 +282,25 @@ export function CategoryPage({
                     {product.name}
                   </button>
 
-                  <p className="text-sm text-[#6B5E52] line-clamp-2 mb-4">
-                    {product.shortDescription}
-                  </p>
-
-                  {product.countdownEnabled && (
-                    <CountdownTimer
-                      enabled={product.countdownEnabled}
-                      endsAt={product.countdownEndsAt}
-                      label={product.countdownLabel || 'Sacred Offer'}
-                      variant="card"
-                    />
+                  {product.countdownEnabled ? (
+                    <>
+                      <p className="text-sm text-[#6B5E52] line-clamp-2 mb-4">
+                        {product.shortDescription}
+                      </p>
+                      <CountdownTimer
+                        enabled={product.countdownEnabled}
+                        endsAt={product.countdownEndsAt}
+                        label={product.countdownLabel || 'Sacred Offer'}
+                        variant="card"
+                      />
+                    </>
+                  ) : (
+                    <p className="text-sm text-[#6B5E52] line-clamp-5 leading-relaxed mb-4 flex-1">
+                      {product.shortDescription}
+                      {product.description && product.shortDescription.trim().length < 150
+                        ? ` ${product.description.trim()}`
+                        : ''}
+                    </p>
                   )}
 
                   <div className="mt-auto pt-4 border-t border-[#F3ECE1] flex items-center justify-between gap-3">

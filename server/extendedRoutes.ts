@@ -321,9 +321,13 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     getBaseAppUrl,
   } = ctx;
 
-  // Redirect legacy /admin URL to exclusive /login-admin entry point
+  // Redirect legacy /admin URL to configured Admin login path
   app.get(['/admin', '/admin/', '/wp-admin', '/wp-admin/'], (_req, res) => {
-    res.redirect(302, '/login-admin');
+    const db = loadDatabase();
+    const raw = String(db.settings.auth?.adminLoginPath || 'login-admin')
+      .trim()
+      .replace(/^\/+|\/+$/g, '');
+    res.redirect(302, `/${raw || 'login-admin'}`);
   });
 
   // 1. Geolocation Auto-Detect Endpoint (respects admin ON/OFF toggle)

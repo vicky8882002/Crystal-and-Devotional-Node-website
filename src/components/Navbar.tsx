@@ -45,7 +45,7 @@ export type ActiveRoute =
   | {page: 'about'}
   | {page: 'contact'}
   | {page: 'policies'}
-  | {page: 'account'}
+  | {page: 'account'; mode?: 'customer' | 'seller'}
   | {page: 'admin'};
 
 interface NavbarProps {
@@ -466,7 +466,7 @@ export function Navbar({
                 {multiSellerEnabled && activeTopHeader.showSellerLink !== false && (
                   <button
                     type="button"
-                    onClick={() => handleNavAction('account')}
+                    onClick={() => onNavigate({page: 'account', mode: 'seller'})}
                     className="hidden md:inline-flex items-center text-[11px] font-semibold text-[#E8C67A] hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Seller Portal
@@ -476,7 +476,7 @@ export function Navbar({
                 {activeTopHeader.showAccountLink !== false && (
                   <button
                     type="button"
-                    onClick={() => handleNavAction('account')}
+                    onClick={() => onNavigate({page: 'account', mode: 'customer'})}
                     className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <User className="w-3 h-3" />

@@ -529,11 +529,16 @@ export function ElementorSectionRenderer({
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="p-3.5 space-y-1">
+                  <div className="p-3.5 space-y-1.5 flex-1 flex flex-col">
                     <p className="font-display text-base font-semibold text-[#1F1A16] line-clamp-1">
                       {p.name}
                     </p>
-                    <p className="text-xs font-bold text-[#7A241D] tabular-nums">
+                    {p.shortDescription && (
+                      <p className="text-xs text-[#6B5E52] line-clamp-4 leading-relaxed flex-1">
+                        {p.shortDescription}
+                      </p>
+                    )}
+                    <p className="text-xs font-bold text-[#7A241D] tabular-nums pt-1">
                       {formatCurrency(p.salePrice, currency, rates)}
                     </p>
                   </div>

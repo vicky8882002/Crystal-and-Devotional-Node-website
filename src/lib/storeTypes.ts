@@ -920,13 +920,38 @@ export interface OtpEmailTemplate {
   expiryMinutes: number;
 }
 
+export type OAuthProviderId =
+  | 'google'
+  | 'microsoft'
+  | 'facebook'
+  | 'wordpress'
+  | 'github'
+  | 'discord'
+  | 'linkedin'
+  | 'twitter';
+
+export interface PortalPathsConfig {
+  adminLoginPath: string;
+  vendorPortalPath: string;
+  customerLoginPath: string;
+}
+
 export interface AuthSecurityConfig {
   googleLoginEnabled: boolean;
   microsoftLoginEnabled: boolean;
+  facebookLoginEnabled?: boolean;
+  wordpressLoginEnabled?: boolean;
+  githubLoginEnabled?: boolean;
+  discordLoginEnabled?: boolean;
+  linkedinLoginEnabled?: boolean;
+  twitterLoginEnabled?: boolean;
   allowAdminSso: boolean;
   allowedAdminEmails: string[];
   authenticatorAppEnabled: boolean;
   requireAuthenticatorForAdmin: boolean;
+  adminLoginPath?: string;
+  vendorPortalPath?: string;
+  customerLoginPath?: string;
   otpTemplate: OtpEmailTemplate;
 }
 
@@ -1364,7 +1389,7 @@ export interface CustomerProfile {
   name: string;
   email: string;
   phone: string;
-  authProvider?: 'email' | 'google' | 'microsoft' | 'guest_auto';
+  authProvider?: 'email' | OAuthProviderId | 'guest_auto';
   totpEnabled?: boolean;
   disabled?: boolean;
   savedAddresses?: CustomerAddress[];
@@ -1432,6 +1457,9 @@ export interface AdminAuthStatus {
   googleConfigured?: boolean;
   microsoftEnabled?: boolean;
   microsoftConfigured?: boolean;
+  enabledProviders?: Partial<Record<OAuthProviderId, boolean>>;
+  configuredProviders?: Partial<Record<OAuthProviderId, boolean>>;
+  portalPaths?: PortalPathsConfig;
   allowAdminSso?: boolean;
   authenticatorEnabled?: boolean;
   totpEnabled?: boolean;

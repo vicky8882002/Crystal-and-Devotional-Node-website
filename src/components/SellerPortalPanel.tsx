@@ -13,13 +13,16 @@ import {
   formatCurrency,
   type CurrencyCode,
   type MultiSellerConfig,
+  type OAuthProviderId,
   type OrderStatus,
   type OrderVendorSplit,
   type Product,
   type VendorPayoutRecord,
   type VendorProfile,
 } from '../lib/storeTypes.ts';
+import {OAUTH_PROVIDER_META} from '../lib/oauthMeta.ts';
 import {ResilientImage} from './ResilientImage.tsx';
+import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 
 interface SellerPortalPanelProps {
   currency: CurrencyCode;
@@ -53,6 +56,8 @@ export function SellerPortalPanel({currency, rates, categories}: SellerPortalPan
   const [payoutUpiOrBank, setPayoutUpiOrBank] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState('');
+  const [ssoEnabledMap, setSsoEnabledMap] = useState<Partial<Record<OAuthProviderId, boolean>>>({});
+  const [ssoBusy, setSsoBusy] = useState<OAuthProviderId | ''>('');
 
   // New Product Form
   const [prodName, setProdName] = useState('');
@@ -93,7 +98,7 @@ export function SellerPortalPanel({currency, rates, categories}: SellerPortalPan
     }
   }, []);
 
-  // Auto-restore 1-week / 1-month Seller session cookie on mount
+  // Auto-restore 1-week / 1-month Seller session cookie & fetch enabled SSO providers
   useEffect(() => {
     fetch('/api/vendors/session', {credentials: 'include'})
       .then((r) => (r.ok ? r.json() : null))
@@ -105,7 +110,91 @@ export function SellerPortalPanel({currency, rates, categories}: SellerPortalPan
         }
       })
       .catch(() => {});
+
+    fetch('/api/auth/oauth/providers')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {enabled?: Partial<Record<OAuthProviderId, boolean>>} | null) => {
+        if (data?.enabled) {
+          setSsoEnabledMap(data.enabled);
+        }
+      })
+      .catch(() => {});
   }, [loadVendorDashboard]);
+
+  useEffect(() => {
+    function handleVendorOAuthMessage(event: MessageEvent) {
+      const origin = event.origin || '';
+      const allowedOrigin =
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.includes('localhost');
+      if (!allowedOrigin || !event.data || typeof event.data !== 'object') return;
+      const data = event.data as {
+        type?: string;
+        role?: string;
+        token?: string;
+        vendor?: VendorProfile;
+        error?: string;
+      };
+      if (data.type === 'OAUTH_AUTH_ERROR' && data.role === 'vendor') {
+        setSsoBusy('');
+        setAuthErr(data.error || 'Seller SSO sign-in failed.');
+        return;
+      }
+      if (data.type === 'OAUTH_AUTH_SUCCESS' && data.role === 'vendor' && data.vendor) {
+        setSsoBusy('');
+        setAuthErr('');
+        const tok = data.token || '';
+        if (tok) {
+          void fetch('/api/auth/oauth/sync-cookie', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({role: 'vendor', token: tok, rememberMe}),
+          }).catch(() => {});
+        }
+        setVendorToken(tok);
+        setVendor(data.vendor);
+        void loadVendorDashboard(tok);
+      }
+    }
+    window.addEventListener('message', handleVendorOAuthMessage);
+    return () => window.removeEventListener('message', handleVendorOAuthMessage);
+  }, [loadVendorDashboard, rememberMe]);
+
+  async function startVendorOAuthPopup(provider: OAuthProviderId) {
+    setAuthErr('');
+    setSsoBusy(provider);
+    const label = OAUTH_PROVIDER_META.find((m) => m.id === provider)?.label || provider;
+    try {
+      const res = await fetch(`/api/auth/oauth/url?provider=${provider}&role=vendor`);
+      const data = (await res.json()) as {url?: string; error?: string};
+      if (!res.ok || !data.url) {
+        setSsoBusy('');
+        setAuthErr(data.error || `${label} Seller SSO is currently unavailable.`);
+        return;
+      }
+      const popup = window.open(
+        data.url,
+        `advitya_vendor_${provider}_oauth`,
+        'width=520,height=650,scrollbars=yes,resizable=yes',
+      );
+      if (!popup) {
+        setSsoBusy('');
+        setAuthErr('Popup was blocked by your browser. Please allow popups and try again.');
+        return;
+      }
+      const timer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(timer);
+          setSsoBusy((curr) => (curr === provider ? '' : curr));
+        }
+      }, 600);
+    } catch {
+      setSsoBusy('');
+      setAuthErr('Could not initiate Seller SSO sign-in.');
+    }
+  }
 
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault();
@@ -268,6 +357,15 @@ export function SellerPortalPanel({currency, rates, categories}: SellerPortalPan
             Register Store
           </button>
         </div>
+
+        {OAUTH_PROVIDER_META.some((p) => ssoEnabledMap[p.id] === true) && (
+          <SsoButtonsGrid
+            enabledMap={ssoEnabledMap}
+            busyProvider={ssoBusy}
+            onSelectProvider={(prov) => void startVendorOAuthPopup(prov)}
+            actionPrefix="Continue with"
+          />
+        )}
 
         <form onSubmit={handleAuthSubmit} className="space-y-3.5">
           {mode === 'register' && (

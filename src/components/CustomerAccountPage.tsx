@@ -21,16 +21,21 @@ import {
   type CurrencyCode,
   type CustomerAddress,
   type CustomerProfile,
+  type OAuthProviderId,
   type Order,
 } from '../lib/storeTypes.ts';
+import {OAUTH_PROVIDER_META, formatAuthProviderLabel} from '../lib/oauthMeta.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {SellerPortalPanel} from './SellerPortalPanel.tsx';
+import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 
 interface CustomerAccountPageProps {
   token: string;
   user: CustomerProfile | null;
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
+  initialPortalMode?: 'customer' | 'seller';
+  onChangePortalMode?: (mode: 'customer' | 'seller') => void;
   multiSellerEnabled?: boolean;
   categories?: string[];
   onAuthSuccess: (token: string, user: CustomerProfile) => void;
@@ -52,6 +57,8 @@ interface OAuthProviderFlags {
   googleConfigured: boolean;
   microsoftEnabled: boolean;
   microsoftConfigured: boolean;
+  enabled?: Partial<Record<OAuthProviderId, boolean>>;
+  configured?: Partial<Record<OAuthProviderId, boolean>>;
   authenticatorEnabled: boolean;
 }
 
@@ -66,12 +73,14 @@ export function CustomerAccountPage({
   user,
   currency,
   rates,
+  initialPortalMode = 'customer',
+  onChangePortalMode,
   multiSellerEnabled = false,
   categories = [],
   onAuthSuccess,
   onLogout,
 }: CustomerAccountPageProps) {
-  const [portalMode, setPortalMode] = useState<'customer' | 'seller'>('customer');
+  const [portalMode, setPortalMode] = useState<'customer' | 'seller'>(initialPortalMode);
   const [view, setView] = useState<AuthView>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -87,7 +96,7 @@ export function CustomerAccountPage({
   const [newTotpVerifyCode, setNewTotpVerifyCode] = useState('');
 
   const [providers, setProviders] = useState<OAuthProviderFlags | null>(null);
-  const [oauthBusy, setOauthBusy] = useState<'google' | 'microsoft' | ''>('');
+  const [oauthBusy, setOauthBusy] = useState<OAuthProviderId | ''>('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -150,6 +159,10 @@ export function CustomerAccountPage({
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setPortalMode(initialPortalMode);
+  }, [initialPortalMode]);
+
+  useEffect(() => {
     void loadProviders();
   }, [loadProviders]);
 
@@ -197,6 +210,12 @@ export function CustomerAccountPage({
           return;
         }
         if (data.token && data.user) {
+          void fetch('/api/auth/oauth/sync-cookie', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({role: 'customer', token: data.token, rememberMe}),
+          }).catch(() => {});
           onAuthSuccess(data.token, data.user);
         }
       }
@@ -204,20 +223,20 @@ export function CustomerAccountPage({
 
     window.addEventListener('message', handleOAuthMessage);
     return () => window.removeEventListener('message', handleOAuthMessage);
-  }, [onAuthSuccess]);
+  }, [onAuthSuccess, rememberMe]);
 
-  async function startOAuthPopup(provider: 'google' | 'microsoft') {
+  async function startOAuthPopup(provider: OAuthProviderId) {
     setErrorMsg('');
     setInfoMsg('');
     setOauthBusy(provider);
+    const provLabel = OAUTH_PROVIDER_META.find((m) => m.id === provider)?.label || provider;
     try {
       const res = await fetch(`/api/auth/oauth/url?provider=${provider}&role=customer`);
       const data = (await res.json()) as {url?: string; error?: string};
       if (!res.ok || !data.url) {
         setOauthBusy('');
         setErrorMsg(
-          data.error ||
-            `${provider === 'google' ? 'Google' : 'Microsoft'} sign-in is unavailable right now.`,
+          data.error || `${provLabel} sign-in is unavailable right now.`,
         );
         return;
       }
@@ -552,7 +571,10 @@ export function CustomerAccountPage({
     <div className="max-w-md mx-auto mb-6 flex border border-[#E4D9C8] rounded-lg p-1 bg-white">
       <button
         type="button"
-        onClick={() => setPortalMode('customer')}
+        onClick={() => {
+          setPortalMode('customer');
+          onChangePortalMode?.('customer');
+        }}
         className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer ${
           portalMode === 'customer' ? 'bg-[#7A241D] text-white' : 'text-[#6B5E52] hover:text-[#1F1A16]'
         }`}
@@ -562,7 +584,10 @@ export function CustomerAccountPage({
       </button>
       <button
         type="button"
-        onClick={() => setPortalMode('seller')}
+        onClick={() => {
+          setPortalMode('seller');
+          onChangePortalMode?.('seller');
+        }}
         className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer ${
           portalMode === 'seller' ? 'bg-[#7A241D] text-white' : 'text-[#6B5E52] hover:text-[#1F1A16]'
         }`}
@@ -583,12 +608,7 @@ export function CustomerAccountPage({
   }
 
   if (token && user) {
-    const providerLabel =
-      user.authProvider === 'google'
-        ? 'Google SSO'
-        : user.authProvider === 'microsoft'
-          ? 'Microsoft SSO'
-          : 'Email ID & Password';
+    const providerLabel = formatAuthProviderLabel(user.authProvider);
 
     return (
       <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
@@ -911,10 +931,14 @@ export function CustomerAccountPage({
     );
   }
 
+  const customerEnabledSsoMap: Partial<Record<OAuthProviderId, boolean>> = providers?.enabled || {
+    google: Boolean(providers?.googleEnabled),
+    microsoft: Boolean(providers?.microsoftEnabled),
+  };
   const showSsoButtons =
     (view === 'login' || view === 'register') &&
     providers &&
-    (providers.googleEnabled || providers.microsoftEnabled);
+    OAUTH_PROVIDER_META.some((p) => customerEnabledSsoMap[p.id] === true);
 
   return (
     <main className="w-full px-4 py-12">
@@ -942,7 +966,7 @@ export function CustomerAccountPage({
         </h1>
         <p className="text-xs text-[#6B5E52] mb-5 leading-relaxed">
           {view === 'login' &&
-            'Sign in with Email ID & Password, or continue with Google or Microsoft.'}
+            'Sign in with Email ID & Password, or continue with any enabled social SSO account.'}
           {view === 'register' && 'Register with your Email ID or social sign-in for faster checkout.'}
           {view === 'forgot' && 'Enter your registered Email ID to receive a 6-digit reset code.'}
           {view === 'reset' && 'Enter the 6-digit code sent to your email and choose a new password.'}
@@ -956,57 +980,14 @@ export function CustomerAccountPage({
             'Scan the QR code below with your new mobile Authenticator App and confirm with its 6-digit code.'}
         </p>
 
-        {/* Google / Microsoft SSO Buttons */}
+        {/* All Enabled SSO Buttons */}
         {showSsoButtons && (
-          <div className="space-y-2.5 mb-5">
-            {providers.googleEnabled && (
-              <button
-                type="button"
-                disabled={oauthBusy !== ''}
-                onClick={() => startOAuthPopup('google')}
-                className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.1 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
-                  />
-                </svg>
-                <span>
-                  {oauthBusy === 'google' ? 'Connecting Google...' : 'Continue with Google'}
-                </span>
-              </button>
-            )}
-
-            {providers.microsoftEnabled && (
-              <button
-                type="button"
-                disabled={oauthBusy !== ''}
-                onClick={() => startOAuthPopup('microsoft')}
-                className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="2" y="2" width="9" height="9" fill="#F25022" />
-                  <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
-                  <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
-                  <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
-                </svg>
-                <span>
-                  {oauthBusy === 'microsoft'
-                    ? 'Connecting Microsoft...'
-                    : 'Continue with Microsoft'}
-                </span>
-              </button>
-            )}
-
-            <div className="relative py-2 flex items-center">
-              <div className="flex-grow border-t border-[#E4D9C8]" />
-              <span className="px-3 text-[11px] uppercase tracking-wider text-[#8C7B6B]">
-                or with Email
-              </span>
-              <div className="flex-grow border-t border-[#E4D9C8]" />
-            </div>
-          </div>
+          <SsoButtonsGrid
+            enabledMap={customerEnabledSsoMap}
+            busyProvider={oauthBusy}
+            onSelectProvider={(prov) => void startOAuthPopup(prov)}
+            actionPrefix="Continue with"
+          />
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">

@@ -84,7 +84,19 @@ import {
   isCookieAuthMutationAllowed,
   registerVendorAndNewsletterRoutes,
   setAuthSessionCookie,
+  VENDOR_COOKIE_NAME,
 } from './server/vendorAndAuthHelpers.ts';
+import {
+  buildProviderAuthorizeUrl,
+  createPkcePair,
+  exchangeOAuthCodeForProfile,
+  getAllProviderFlags,
+  isProviderEnabled,
+  isValidOAuthProvider,
+  resolvePortalPaths,
+  sanitizePortalPathSlug,
+} from './server/oauthProviders.ts';
+import {OAUTH_PROVIDER_META} from './src/lib/oauthMeta.ts';
 
 dotenv.config();
 
@@ -603,10 +615,19 @@ const DEFAULT_OTP_TEMPLATE: OtpEmailTemplate = {
 const DEFAULT_AUTH_CONFIG: AuthSecurityConfig = {
   googleLoginEnabled: true,
   microsoftLoginEnabled: true,
+  facebookLoginEnabled: true,
+  wordpressLoginEnabled: true,
+  githubLoginEnabled: true,
+  discordLoginEnabled: true,
+  linkedinLoginEnabled: true,
+  twitterLoginEnabled: true,
   allowAdminSso: true,
   allowedAdminEmails: [],
   authenticatorAppEnabled: true,
   requireAuthenticatorForAdmin: false,
+  adminLoginPath: 'login-admin',
+  vendorPortalPath: 'seller-portal',
+  customerLoginPath: 'account',
   otpTemplate: DEFAULT_OTP_TEMPLATE,
 };
 
@@ -1153,6 +1174,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     auth: {
       ...DEFAULT_AUTH_CONFIG,
       ...(saved?.auth || {}),
+      ...resolvePortalPaths(saved?.auth),
       allowedAdminEmails: Array.isArray(saved?.auth?.allowedAdminEmails)
         ? saved.auth.allowedAdminEmails.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
         : DEFAULT_AUTH_CONFIG.allowedAdminEmails,
@@ -2317,6 +2339,7 @@ async function startServer() {
       invoice: db.settings.invoice,
       marketing: db.settings.marketing,
       multiSeller: db.settings.multiSeller || DEFAULT_MULTI_SELLER_CONFIG,
+      portalPaths: resolvePortalPaths(db.settings.auth),
       pages: db.pages
         .filter((p) => p.status === 'published')
         .map((p) => ({
@@ -2409,103 +2432,107 @@ async function startServer() {
     res.json({product, reviews: publishedReviews});
   });
 
-  // Customer Account Auth (Email + Password + Google/Microsoft SSO + Authenticator 2FA + Recovery)
+  // Customer / Vendor / Admin SSO Auth (Google, Microsoft, Facebook, WordPress, GitHub, Discord, LinkedIn, X)
   app.get('/api/auth/oauth/providers', (_req, res) => {
     const db = loadDatabase();
     const baseUrl = getBaseAppUrl();
-    const googleConfigured = Boolean(
-      (process.env.GOOGLE_CLIENT_ID || '').trim() &&
-        (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
-    );
-    const microsoftConfigured = Boolean(
-      (process.env.MICROSOFT_CLIENT_ID || '').trim() &&
-        (process.env.MICROSOFT_CLIENT_SECRET || '').trim(),
-    );
+    const flags = getAllProviderFlags(db.settings.auth, baseUrl);
     res.json({
-      googleEnabled: db.settings.auth.googleLoginEnabled,
-      googleConfigured,
-      microsoftEnabled: db.settings.auth.microsoftLoginEnabled,
-      microsoftConfigured,
+      googleEnabled: flags.enabled.google,
+      googleConfigured: flags.configured.google,
+      microsoftEnabled: flags.enabled.microsoft,
+      microsoftConfigured: flags.configured.microsoft,
+      enabled: flags.enabled,
+      configured: flags.configured,
       allowAdminSso: db.settings.auth.allowAdminSso,
       authenticatorEnabled: db.settings.auth.authenticatorAppEnabled,
-      callbacks: {
-        google: `${baseUrl}/auth/google/callback`,
-        microsoft: `${baseUrl}/auth/microsoft/callback`,
-      },
+      callbacks: flags.callbacks,
     });
   });
 
   app.get('/api/auth/oauth/url', (req, res) => {
-    const provider = req.query.provider === 'microsoft' ? 'microsoft' : 'google';
-    const role = req.query.role === 'admin' ? 'admin' : 'customer';
+    const rawProvider = String(req.query.provider || 'google').trim().toLowerCase();
+    if (!isValidOAuthProvider(rawProvider)) {
+      res.status(400).json({error: 'Unsupported SSO provider.'});
+      return;
+    }
+    const role =
+      req.query.role === 'admin' ? 'admin' : req.query.role === 'vendor' ? 'vendor' : 'customer';
     const db = loadDatabase();
     const authCfg = db.settings.auth;
 
-    if (provider === 'google' && !authCfg.googleLoginEnabled) {
-      res.status(403).json({error: 'Google login has been disabled in the store backend.'});
-      return;
-    }
-    if (provider === 'microsoft' && !authCfg.microsoftLoginEnabled) {
-      res.status(403).json({error: 'Microsoft login has been disabled in the store backend.'});
+    if (!isProviderEnabled(authCfg, rawProvider)) {
+      const meta = OAUTH_PROVIDER_META.find((m) => m.id === rawProvider);
+      res.status(403).json({
+        error: `${meta?.label || rawProvider} login has been disabled in the store backend.`,
+      });
       return;
     }
     if (role === 'admin' && !authCfg.allowAdminSso) {
       res.status(403).json({error: 'SSO sign-in for Admin is disabled in backend settings.'});
       return;
     }
+    if (role === 'vendor' && !db.settings.multiSeller?.enabled) {
+      res.status(403).json({error: 'Multi-seller portal is currently switched off.'});
+      return;
+    }
 
     const baseUrl = getBaseAppUrl();
-    const state = signActionToken('oauth_state', {provider, role});
-
-    if (provider === 'google') {
-      const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-      const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-      if (!clientId || !clientSecret) {
-        res.status(400).json({
-          error: `Google OAuth credentials are not set. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in AI Studio Secrets with redirect URI: ${baseUrl}/auth/google/callback`,
-        });
-        return;
-      }
-      const params = new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: `${baseUrl}/auth/google/callback`,
-        response_type: 'code',
-        scope: 'openid email profile',
-        access_type: 'online',
-        prompt: 'select_account',
-        state,
-      });
-      res.json({url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`});
-      return;
+    let codeChallenge = '';
+    let codeVerifier = '';
+    if (rawProvider === 'twitter') {
+      const pair = createPkcePair();
+      codeVerifier = pair.codeVerifier;
+      codeChallenge = pair.codeChallenge;
     }
 
-    const clientId = (process.env.MICROSOFT_CLIENT_ID || '').trim();
-    const clientSecret = (process.env.MICROSOFT_CLIENT_SECRET || '').trim();
-    const tenant = (process.env.MICROSOFT_TENANT_ID || 'common').trim();
-    if (!clientId || !clientSecret) {
-      res.status(400).json({
-        error: `Microsoft OAuth credentials are not set. Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET in AI Studio Secrets with redirect URI: ${baseUrl}/auth/microsoft/callback`,
-      });
-      return;
-    }
-    const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: `${baseUrl}/auth/microsoft/callback`,
-      response_type: 'code',
-      response_mode: 'query',
-      scope: 'openid profile email User.Read',
-      prompt: 'select_account',
+    const state = signActionToken('oauth_state', {
+      provider: rawProvider,
+      role,
+      ...(codeVerifier ? {codeVerifier} : {}),
+    });
+
+    const built = buildProviderAuthorizeUrl({
+      provider: rawProvider,
+      baseUrl,
       state,
+      codeChallenge,
     });
-    res.json({
-      url: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize?${params.toString()}`,
-    });
+    if (built.error || !built.url) {
+      res.status(400).json({error: built.error || 'Could not build OAuth URL.'});
+      return;
+    }
+    res.json({url: built.url});
+  });
+
+  // Hydrate persistent 1-week HttpOnly browser cookie inside the parent origin after popup OAuth succeeds
+  app.post('/api/auth/oauth/sync-cookie', (req, res) => {
+    const body = req.body as {role?: unknown; token?: unknown; rememberMe?: unknown};
+    const role = body.role === 'admin' ? 'admin' : body.role === 'vendor' ? 'vendor' : 'customer';
+    const token = String(body.token || '').trim();
+    if (!token) {
+      res.status(400).json({error: 'Token required.'});
+      return;
+    }
+    const verified = verifyTokenPayload(token, role);
+    if (!verified) {
+      res.status(401).json({error: 'Invalid or expired token.'});
+      return;
+    }
+    const cookieName =
+      role === 'admin'
+        ? ADMIN_COOKIE_NAME
+        : role === 'vendor'
+          ? VENDOR_COOKIE_NAME
+          : CUSTOMER_COOKIE_NAME;
+    setAuthSessionCookie(res, req, cookieName, token, Boolean(body.rememberMe));
+    res.json({ok: true});
   });
 
   const handleOAuthCallback = async (
     req: Request,
     res: Response,
-    provider: 'google' | 'microsoft',
+    provider: string,
   ) => {
     const renderPopupReply = (payload: Record<string, unknown>) => {
       const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
@@ -2527,6 +2554,15 @@ async function startServer() {
   </body>
 </html>`);
     };
+
+    if (!isValidOAuthProvider(provider)) {
+      renderPopupReply({
+        type: 'OAUTH_AUTH_ERROR',
+        provider,
+        error: 'Unsupported SSO provider.',
+      });
+      return;
+    }
 
     const errParam = typeof req.query.error === 'string' ? req.query.error : '';
     if (errParam) {
@@ -2550,113 +2586,46 @@ async function startServer() {
       return;
     }
 
-    const role = stateData.role === 'admin' ? 'admin' : 'customer';
+    const role =
+      stateData.role === 'admin'
+        ? 'admin'
+        : stateData.role === 'vendor'
+          ? 'vendor'
+          : 'customer';
     const db = loadDatabase();
     const baseUrl = getBaseAppUrl();
 
-    if (provider === 'google' && !db.settings.auth.googleLoginEnabled) {
+    if (!isProviderEnabled(db.settings.auth, provider)) {
       renderPopupReply({
         type: 'OAUTH_AUTH_ERROR',
         provider,
-        error: 'Google login is currently disabled.',
-      });
-      return;
-    }
-    if (provider === 'microsoft' && !db.settings.auth.microsoftLoginEnabled) {
-      renderPopupReply({
-        type: 'OAUTH_AUTH_ERROR',
-        provider,
-        error: 'Microsoft login is currently disabled.',
+        role,
+        error: `${provider} login is currently disabled.`,
       });
       return;
     }
 
     try {
-      let verifiedEmail = '';
-      let verifiedName = '';
-
-      if (provider === 'google') {
-        const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-        const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: new URLSearchParams({
-            code,
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uri: `${baseUrl}/auth/google/callback`,
-            grant_type: 'authorization_code',
-          }),
-        });
-        if (!tokenRes.ok) {
-          throw new Error('Could not exchange Google authorization code.');
-        }
-        const tokenJson = (await tokenRes.json()) as {access_token?: string};
-        if (!tokenJson.access_token) {
-          throw new Error('Google access token missing.');
-        }
-        const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-          headers: {Authorization: `Bearer ${tokenJson.access_token}`},
-        });
-        const profile = (await profileRes.json()) as {
-          email?: string;
-          email_verified?: boolean;
-          name?: string;
-        };
-        if (!profile.email || profile.email_verified === false) {
-          throw new Error('Google email address is not verified.');
-        }
-        verifiedEmail = profile.email.trim().toLowerCase();
-        verifiedName = (profile.name || verifiedEmail.split('@')[0]).trim();
-      } else {
-        const clientId = (process.env.MICROSOFT_CLIENT_ID || '').trim();
-        const clientSecret = (process.env.MICROSOFT_CLIENT_SECRET || '').trim();
-        const tenant = (process.env.MICROSOFT_TENANT_ID || 'common').trim();
-        const tokenRes = await fetch(
-          `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
-          {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: new URLSearchParams({
-              client_id: clientId,
-              client_secret: clientSecret,
-              code,
-              redirect_uri: `${baseUrl}/auth/microsoft/callback`,
-              grant_type: 'authorization_code',
-              scope: 'openid profile email User.Read',
-            }),
-          },
-        );
-        if (!tokenRes.ok) {
-          throw new Error('Could not exchange Microsoft authorization code.');
-        }
-        const tokenJson = (await tokenRes.json()) as {access_token?: string};
-        if (!tokenJson.access_token) {
-          throw new Error('Microsoft access token missing.');
-        }
-        const graphRes = await fetch('https://graph.microsoft.com/v1.0/me', {
-          headers: {Authorization: `Bearer ${tokenJson.access_token}`},
-        });
-        const profile = (await graphRes.json()) as {
-          mail?: string;
-          userPrincipalName?: string;
-          displayName?: string;
-        };
-        const rawEmail = profile.mail || profile.userPrincipalName || '';
-        if (!isValidEmail(rawEmail)) {
-          throw new Error('Microsoft account did not return a valid email address.');
-        }
-        verifiedEmail = rawEmail.trim().toLowerCase();
-        verifiedName = (profile.displayName || verifiedEmail.split('@')[0]).trim();
-      }
+      const profile = await exchangeOAuthCodeForProfile({
+        provider,
+        code,
+        baseUrl,
+        codeVerifier: stateData.codeVerifier,
+        isValidEmail,
+      });
+      const verifiedEmail = profile.email;
+      const verifiedName = profile.name;
 
       if (role === 'admin') {
         const primaryAdminEmail = (db.adminCredential?.email || '').trim().toLowerCase();
         const allowedList = db.settings.auth.allowedAdminEmails.map((e) => e.toLowerCase());
+        const matchedSubAdmin = (db.adminUsers || []).find(
+          (u) => u.active && u.email.toLowerCase() === verifiedEmail,
+        );
         const isAuthorizedAdmin =
           db.settings.auth.allowAdminSso &&
-          ((primaryAdminEmail && primaryAdminEmail === verifiedEmail) ||
+          (Boolean(matchedSubAdmin) ||
+            (primaryAdminEmail && primaryAdminEmail === verifiedEmail) ||
             allowedList.includes(verifiedEmail));
 
         if (!isAuthorizedAdmin) {
@@ -2669,7 +2638,7 @@ async function startServer() {
           return;
         }
 
-        if (db.settings.auth.authenticatorAppEnabled && db.adminCredential?.totpEnabled) {
+        if (db.settings.auth.authenticatorAppEnabled && db.adminCredential?.totpEnabled && !matchedSubAdmin) {
           const challengeToken = signActionToken('totp_challenge', {
             role: 'admin',
             sub: 'admin',
@@ -2686,12 +2655,87 @@ async function startServer() {
           return;
         }
 
+        const adminSubject = matchedSubAdmin ? matchedSubAdmin.id : 'admin';
+        const adminRole = matchedSubAdmin ? matchedSubAdmin.role : 'super_admin';
+        const token = signToken('admin', adminSubject, verifiedEmail, adminRole);
+        setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, token, false);
         renderPopupReply({
           type: 'OAUTH_AUTH_SUCCESS',
           provider,
           role: 'admin',
-          token: signToken('admin', 'admin', verifiedEmail),
+          adminRole,
+          token,
           email: verifiedEmail,
+        });
+        return;
+      }
+
+      if (role === 'vendor') {
+        const multiCfg = db.settings.multiSeller || DEFAULT_MULTI_SELLER_CONFIG;
+        if (!multiCfg.enabled) {
+          renderPopupReply({
+            type: 'OAUTH_AUTH_ERROR',
+            provider,
+            role: 'vendor',
+            error: 'Multi-seller marketplace is currently switched off.',
+          });
+          return;
+        }
+        db.vendors = db.vendors || [];
+        let vendor = db.vendors.find((v) => v.email.toLowerCase() === verifiedEmail);
+        if (vendor?.status === 'suspended') {
+          renderPopupReply({
+            type: 'OAUTH_AUTH_ERROR',
+            provider,
+            role: 'vendor',
+            error: 'Your seller account has been suspended by administrator.',
+          });
+          return;
+        }
+        if (!vendor) {
+          if (!multiCfg.allowVendorRegistration) {
+            renderPopupReply({
+              type: 'OAUTH_AUTH_ERROR',
+              provider,
+              role: 'vendor',
+              error: 'New seller registration is currently disabled by store admin.',
+            });
+            return;
+          }
+          const randomPlaceholder = crypto.randomBytes(32).toString('hex');
+          const {salt, hash} = hashPassword(randomPlaceholder);
+          const now = new Date().toISOString();
+          vendor = {
+            id: `vnd-${crypto.randomUUID().slice(0, 8)}`,
+            storeName: `${verifiedName} Studio`,
+            slug: sanitizeSlug(verifiedName) || `seller-${Date.now().toString(36)}`,
+            ownerName: verifiedName,
+            email: verifiedEmail,
+            phone: '',
+            description: `Marketplace seller signed in via ${provider}`,
+            status: multiCfg.autoApproveSellers ? 'active' : 'pending',
+            totalSales: 0,
+            totalCommissionEarned: 0,
+            totalPaidOut: 0,
+            lastLoginAt: now,
+            createdAt: now,
+            salt,
+            hash,
+          };
+          db.vendors.unshift(vendor);
+        } else {
+          vendor.lastLoginAt = new Date().toISOString();
+        }
+        saveDatabase(db);
+        const token = signToken('vendor', vendor.id, vendor.email, 'super_admin');
+        setAuthSessionCookie(res, req, VENDOR_COOKIE_NAME, token, false);
+        const {salt: _vs, hash: _vh, ...publicVendor} = vendor;
+        renderPopupReply({
+          type: 'OAUTH_AUTH_SUCCESS',
+          provider,
+          role: 'vendor',
+          token,
+          vendor: publicVendor,
         });
         return;
       }
@@ -2748,6 +2792,7 @@ async function startServer() {
       }
 
       const token = signToken('customer', customer.id, customer.email);
+      setAuthSessionCookie(res, req, CUSTOMER_COOKIE_NAME, token, false);
       renderPopupReply({
         type: 'OAUTH_AUTH_SUCCESS',
         provider,
@@ -2768,17 +2813,15 @@ async function startServer() {
       renderPopupReply({
         type: 'OAUTH_AUTH_ERROR',
         provider,
+        role,
         error: err instanceof Error ? err.message : 'OAuth sign-in failed.',
       });
     }
   };
 
-  app.get(['/auth/google/callback', '/auth/google/callback/'], (req, res) => {
-    void handleOAuthCallback(req, res, 'google');
-  });
-
-  app.get(['/auth/microsoft/callback', '/auth/microsoft/callback/'], (req, res) => {
-    void handleOAuthCallback(req, res, 'microsoft');
+  app.get(['/auth/:provider/callback', '/auth/:provider/callback/'], (req, res) => {
+    const provider = String(req.params.provider || '').trim().toLowerCase();
+    void handleOAuthCallback(req, res, provider);
   });
 
   app.post('/api/auth/register', (req, res) => {
@@ -3960,17 +4003,15 @@ async function startServer() {
   app.get('/api/admin/status', (_req, res) => {
     const envPass = (process.env.ADMIN_PASSCODE || '').trim();
     const db = loadDatabase();
+    const flags = getAllProviderFlags(db.settings.auth, getBaseAppUrl());
     const commonFlags = {
-      googleEnabled: db.settings.auth.googleLoginEnabled,
-      googleConfigured: Boolean(
-        (process.env.GOOGLE_CLIENT_ID || '').trim() &&
-          (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
-      ),
-      microsoftEnabled: db.settings.auth.microsoftLoginEnabled,
-      microsoftConfigured: Boolean(
-        (process.env.MICROSOFT_CLIENT_ID || '').trim() &&
-          (process.env.MICROSOFT_CLIENT_SECRET || '').trim(),
-      ),
+      googleEnabled: flags.enabled.google,
+      googleConfigured: flags.configured.google,
+      microsoftEnabled: flags.enabled.microsoft,
+      microsoftConfigured: flags.configured.microsoft,
+      enabledProviders: flags.enabled,
+      configuredProviders: flags.configured,
+      portalPaths: resolvePortalPaths(db.settings.auth),
       allowAdminSso: db.settings.auth.allowAdminSso,
       authenticatorEnabled: db.settings.auth.authenticatorAppEnabled,
       totpEnabled: Boolean(db.adminCredential?.totpEnabled),
@@ -4948,24 +4989,17 @@ async function startServer() {
   app.get('/api/admin/security', requireAdmin, (_req, res) => {
     const db = loadDatabase();
     const baseUrl = getBaseAppUrl();
+    const flags = getAllProviderFlags(db.settings.auth, baseUrl);
     res.json({
-      auth: db.settings.auth,
+      auth: {
+        ...db.settings.auth,
+        ...resolvePortalPaths(db.settings.auth),
+      },
       adminEmail: db.adminCredential?.email || '',
       adminTotpEnabled: Boolean(db.adminCredential?.totpEnabled),
-      callbacks: {
-        google: `${baseUrl}/auth/google/callback`,
-        microsoft: `${baseUrl}/auth/microsoft/callback`,
-      },
-      oauthConfigured: {
-        google: Boolean(
-          (process.env.GOOGLE_CLIENT_ID || '').trim() &&
-            (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
-        ),
-        microsoft: Boolean(
-          (process.env.MICROSOFT_CLIENT_ID || '').trim() &&
-            (process.env.MICROSOFT_CLIENT_SECRET || '').trim(),
-        ),
-      },
+      callbacks: flags.callbacks,
+      oauthConfigured: flags.configured,
+      portalPaths: resolvePortalPaths(db.settings.auth),
       users: db.customers.map((c) => ({
         id: c.id,
         name: c.name,
@@ -5296,6 +5330,29 @@ async function startServer() {
     let nextAuth = db.settings.auth;
     if (body.auth) {
       const tpl = body.auth.otpTemplate || db.settings.auth.otpTemplate;
+      const incomingAdminPath = sanitizePortalPathSlug(
+        body.auth.adminLoginPath,
+        db.settings.auth.adminLoginPath || 'login-admin',
+      );
+      const incomingVendorPath = sanitizePortalPathSlug(
+        body.auth.vendorPortalPath,
+        db.settings.auth.vendorPortalPath || 'seller-portal',
+      );
+      const incomingCustomerPath = sanitizePortalPathSlug(
+        body.auth.customerLoginPath,
+        db.settings.auth.customerLoginPath || 'account',
+      );
+      if (
+        incomingAdminPath === incomingVendorPath ||
+        incomingAdminPath === incomingCustomerPath ||
+        incomingVendorPath === incomingCustomerPath
+      ) {
+        res.status(400).json({
+          error:
+            'Admin Login URL, Vendor Portal URL, and Customer Login URL must each be unique URL slugs.',
+        });
+        return;
+      }
       nextAuth = {
         googleLoginEnabled:
           typeof body.auth.googleLoginEnabled === 'boolean'
@@ -5305,6 +5362,30 @@ async function startServer() {
           typeof body.auth.microsoftLoginEnabled === 'boolean'
             ? body.auth.microsoftLoginEnabled
             : db.settings.auth.microsoftLoginEnabled,
+        facebookLoginEnabled:
+          typeof body.auth.facebookLoginEnabled === 'boolean'
+            ? body.auth.facebookLoginEnabled
+            : db.settings.auth.facebookLoginEnabled ?? true,
+        wordpressLoginEnabled:
+          typeof body.auth.wordpressLoginEnabled === 'boolean'
+            ? body.auth.wordpressLoginEnabled
+            : db.settings.auth.wordpressLoginEnabled ?? true,
+        githubLoginEnabled:
+          typeof body.auth.githubLoginEnabled === 'boolean'
+            ? body.auth.githubLoginEnabled
+            : db.settings.auth.githubLoginEnabled ?? true,
+        discordLoginEnabled:
+          typeof body.auth.discordLoginEnabled === 'boolean'
+            ? body.auth.discordLoginEnabled
+            : db.settings.auth.discordLoginEnabled ?? true,
+        linkedinLoginEnabled:
+          typeof body.auth.linkedinLoginEnabled === 'boolean'
+            ? body.auth.linkedinLoginEnabled
+            : db.settings.auth.linkedinLoginEnabled ?? true,
+        twitterLoginEnabled:
+          typeof body.auth.twitterLoginEnabled === 'boolean'
+            ? body.auth.twitterLoginEnabled
+            : db.settings.auth.twitterLoginEnabled ?? true,
         allowAdminSso:
           typeof body.auth.allowAdminSso === 'boolean'
             ? body.auth.allowAdminSso
@@ -5322,6 +5403,9 @@ async function startServer() {
           typeof body.auth.requireAuthenticatorForAdmin === 'boolean'
             ? body.auth.requireAuthenticatorForAdmin
             : db.settings.auth.requireAuthenticatorForAdmin,
+        adminLoginPath: incomingAdminPath,
+        vendorPortalPath: incomingVendorPath,
+        customerLoginPath: incomingCustomerPath,
         otpTemplate: {
           subject: String(tpl.subject || DEFAULT_OTP_TEMPLATE.subject).slice(0, 140),
           heading: String(tpl.heading || DEFAULT_OTP_TEMPLATE.heading).slice(0, 120),

@@ -641,11 +641,11 @@ export function StorefrontFooter({
             <button type="button" onClick={() => onNavigate({page: 'policies'})} className="hover:underline cursor-pointer">
               Policies &amp; Terms
             </button>
-            <button type="button" onClick={() => onNavigate({page: 'account'})} className="hover:underline cursor-pointer">
+            <button type="button" onClick={() => onNavigate({page: 'account', mode: 'customer'})} className="hover:underline cursor-pointer">
               {customerSignedIn ? 'My Account' : 'Sign In / Seller'}
             </button>
             <button type="button" onClick={() => onNavigate({page: 'admin'})} className="hover:underline cursor-pointer">
-              Admin Portal (/login-admin)
+              Admin Portal
             </button>
           </div>
 

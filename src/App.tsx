@@ -28,12 +28,14 @@ import {
   type HomepageContent,
   type MenuItemConfig,
   type MultiSellerConfig,
+  type PortalPathsConfig,
   type Product,
   type ReviewsSettingsConfig,
   type ShippingMethodOption,
   type ShiprocketConfig,
   type ThemeTypographyAndColorConfig,
 } from './lib/storeTypes.ts';
+import {DEFAULT_PORTAL_PATHS} from './lib/oauthMeta.ts';
 import {DEFAULT_THEME_CONFIG, resolveFontStack} from './lib/themeAndBuilder.ts';
 
 const FALLBACK_MENU_ITEMS: MenuItemConfig[] = [
@@ -253,35 +255,48 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
   ],
 };
 
+function normalizePathSegment(pathname: string): string {
+  return pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
+}
+
 function resolveInitialUrlState(): {
   page: ActiveRoute['page'];
   slug: string;
+  accountMode: 'customer' | 'seller';
   reviewToken: string;
   orderNumber: string;
 } {
   if (typeof window === 'undefined') {
-    return {page: 'home', slug: '', reviewToken: '', orderNumber: ''};
+    return {page: 'home', slug: '', accountMode: 'customer', reviewToken: '', orderNumber: ''};
   }
   const path = window.location.pathname.toLowerCase();
+  const seg = normalizePathSegment(path);
   const params = new URLSearchParams(window.location.search);
   const reviewToken = params.get('reviewToken') || '';
   const orderNumber = params.get('order') || '';
 
-  // Enforce exclusive /login-admin entry point (redirect /admin -> /login-admin)
-  if (path === '/admin' || path === '/admin/' || path === '/wp-admin' || path === '/wp-admin/') {
-    window.history.replaceState({}, '', '/login-admin');
-    return {page: 'admin', slug: '', reviewToken, orderNumber};
+  if (seg === 'admin' || seg === 'wp-admin' || seg === 'login-admin') {
+    return {page: 'admin', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
-  if (path.startsWith('/login-admin')) {
-    return {page: 'admin', slug: '', reviewToken, orderNumber};
+  if (seg === 'seller-portal') {
+    return {page: 'account', slug: '', accountMode: 'seller', reviewToken, orderNumber};
+  }
+  if (seg === 'account') {
+    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
   if (path.startsWith('/page/')) {
-    return {page: 'page', slug: path.replace(/^\/page\//, ''), reviewToken, orderNumber};
+    return {
+      page: 'page',
+      slug: path.replace(/^\/page\//, ''),
+      accountMode: 'customer',
+      reviewToken,
+      orderNumber,
+    };
   }
   if (reviewToken) {
-    return {page: 'product', slug: '', reviewToken, orderNumber};
+    return {page: 'product', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
-  return {page: 'home', slug: '', reviewToken, orderNumber};
+  return {page: 'home', slug: '', accountMode: 'customer', reviewToken, orderNumber};
 }
 
 export default function App() {
@@ -332,8 +347,12 @@ export default function App() {
   const [language, setLanguage] = useState<string>('en');
   const [gateways, setGateways] = useState<PublicGatewayOption[]>([]);
   const [multiSellerConfig, setMultiSellerConfig] = useState<MultiSellerConfig | null>(null);
+  const [portalPaths, setPortalPaths] = useState<PortalPathsConfig>(DEFAULT_PORTAL_PATHS);
 
   const [activePage, setActivePage] = useState<ActiveRoute['page']>(initialUrl.page);
+  const [accountPortalMode, setAccountPortalMode] = useState<'customer' | 'seller'>(
+    initialUrl.accountMode,
+  );
   const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
   const [activeProductSlug, setActiveProductSlug] = useState<string>('nirakar-zero-mukhi-rudraksha');
   const [activeCmsSlug, setActiveCmsSlug] = useState<string>(initialUrl.slug || 'journal');
@@ -390,6 +409,7 @@ export default function App() {
           menu?: MenuItemConfig[];
           reviews?: ReviewsSettingsConfig;
           multiSeller?: MultiSellerConfig;
+          portalPaths?: PortalPathsConfig;
           supportEmail?: string;
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
@@ -424,6 +444,21 @@ export default function App() {
         if (cfg.menu && cfg.menu.length > 0) setMenuItems(cfg.menu);
         if (cfg.reviews) setReviewsConfig(cfg.reviews);
         if (cfg.multiSeller) setMultiSellerConfig(cfg.multiSeller);
+        if (cfg.portalPaths) {
+          setPortalPaths(cfg.portalPaths);
+          if (typeof window !== 'undefined') {
+            const seg = normalizePathSegment(window.location.pathname);
+            if (seg === cfg.portalPaths.adminLoginPath.toLowerCase()) {
+              setActivePage('admin');
+            } else if (seg === cfg.portalPaths.vendorPortalPath.toLowerCase()) {
+              setAccountPortalMode('seller');
+              setActivePage('account');
+            } else if (seg === cfg.portalPaths.customerLoginPath.toLowerCase()) {
+              setAccountPortalMode('customer');
+              setActivePage('account');
+            }
+          }
+        }
         if (cfg.supportEmail) setSupportEmail(cfg.supportEmail);
         if (cfg.supportPhone) setSupportPhone(cfg.supportPhone);
         if (cfg.festival) setFestival(cfg.festival);
@@ -484,19 +519,39 @@ export default function App() {
       .catch(() => {});
   }, [geolocationEnabled, enabledCurrencies]);
 
-  // Keep browser URL synced for /login-admin & storefront routes
+  // Keep browser URL synced for custom Admin, Vendor, Customer & storefront routes
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (activePage === 'admin' && !window.location.pathname.startsWith('/login-admin')) {
-      window.history.pushState({}, '', '/login-admin');
-    } else if (
-      activePage !== 'admin' &&
-      (window.location.pathname.startsWith('/login-admin') ||
-        window.location.pathname.startsWith('/admin'))
+    const currentSeg = normalizePathSegment(window.location.pathname);
+    const adminSlug = (portalPaths.adminLoginPath || 'login-admin').toLowerCase();
+    const vendorSlug = (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase();
+    const customerSlug = (portalPaths.customerLoginPath || 'account').toLowerCase();
+
+    if (activePage === 'admin') {
+      if (currentSeg !== adminSlug) {
+        window.history.pushState({}, '', `/${adminSlug}`);
+      }
+      return;
+    }
+
+    if (activePage === 'account') {
+      const targetSlug = accountPortalMode === 'seller' ? vendorSlug : customerSlug;
+      if (currentSeg !== targetSlug) {
+        window.history.pushState({}, '', `/${targetSlug}`);
+      }
+      return;
+    }
+
+    if (
+      currentSeg === adminSlug ||
+      currentSeg === vendorSlug ||
+      currentSeg === customerSlug ||
+      currentSeg === 'login-admin' ||
+      currentSeg === 'admin'
     ) {
       window.history.pushState({}, '', '/');
     }
-  }, [activePage]);
+  }, [activePage, accountPortalMode, portalPaths]);
 
   function handleNavigateRoute(next: ActiveRoute) {
     if (next.page === 'category') {
@@ -505,6 +560,8 @@ export default function App() {
       setActiveProductSlug(next.slug);
     } else if (next.page === 'page') {
       setActiveCmsSlug(next.slug || 'journal');
+    } else if (next.page === 'account') {
+      setAccountPortalMode(next.mode === 'seller' ? 'seller' : 'customer');
     }
     setActivePage(next.page);
     window.scrollTo({top: 0, behavior: 'smooth'});
@@ -813,6 +870,8 @@ export default function App() {
             user={customerUser}
             currency={currency}
             rates={rates}
+            initialPortalMode={accountPortalMode}
+            onChangePortalMode={setAccountPortalMode}
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
             categories={homepage.categories.map((c) => c.name)}
             onAuthSuccess={(tok, usr) => {

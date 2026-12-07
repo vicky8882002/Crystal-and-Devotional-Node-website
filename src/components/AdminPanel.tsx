@@ -74,9 +74,11 @@ import {
   type HomepageSectionItem,
   type MenuLinkType,
   type MenuSubItemConfig,
+  type OAuthProviderId,
   type Order,
   type OrderStatus,
   type PhpFileEntry,
+  type PortalPathsConfig,
   type Product,
   type ProductAttribute,
   type ProductNotificationSubscriber,
@@ -90,6 +92,12 @@ import {
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../lib/storeTypes.ts';
+import {
+  DEFAULT_PORTAL_PATHS,
+  OAUTH_PROVIDER_META,
+  formatAuthProviderLabel,
+} from '../lib/oauthMeta.ts';
+import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 import {
   DEFAULT_THEME_CONFIG,
   ECOMMERCE_MENU_PRESETS,
@@ -209,8 +217,9 @@ interface SecurityOverviewResponse {
   auth: StoreSettings['auth'];
   adminEmail: string;
   adminTotpEnabled: boolean;
-  callbacks: {google: string; microsoft: string};
-  oauthConfigured: {google: boolean; microsoft: boolean};
+  callbacks: Record<string, string>;
+  oauthConfigured: Record<string, boolean>;
+  portalPaths?: PortalPathsConfig;
   users: CustomerProfile[];
 }
 
@@ -369,7 +378,7 @@ export function AdminPanel({
   const [adminRecoveryToken, setAdminRecoveryToken] = useState('');
   const [adminRecoverySetup, setAdminRecoverySetup] = useState<TotpSetupPayload | null>(null);
   const [adminRecoveryNewCode, setAdminRecoveryNewCode] = useState('');
-  const [adminOauthBusy, setAdminOauthBusy] = useState<'google' | 'microsoft' | ''>('');
+  const [adminOauthBusy, setAdminOauthBusy] = useState<OAuthProviderId | ''>('');
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -519,6 +528,12 @@ export function AdminPanel({
           return;
         }
         if (data.token) {
+          void fetch('/api/auth/oauth/sync-cookie', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({role: 'admin', token: data.token, rememberMe}),
+          }).catch(() => {});
           setToken(data.token);
           if (data.email) setAdminEmail(data.email);
           setAuthView('login');
@@ -643,18 +658,18 @@ export function AdminPanel({
     }
   }, [token, fetchAdminData]);
 
-  async function startAdminOAuthPopup(provider: 'google' | 'microsoft') {
+  async function startAdminOAuthPopup(provider: OAuthProviderId) {
     setAuthError('');
     setAuthNotice('');
     setAdminOauthBusy(provider);
+    const provLabel = OAUTH_PROVIDER_META.find((m) => m.id === provider)?.label || provider;
     try {
       const res = await fetch(`/api/auth/oauth/url?provider=${provider}&role=admin`);
       const data = (await res.json()) as {url?: string; error?: string};
       if (!res.ok || !data.url) {
         setAdminOauthBusy('');
         setAuthError(
-          data.error ||
-            `${provider === 'google' ? 'Google' : 'Microsoft'} Admin SSO is currently unavailable.`,
+          data.error || `${provLabel} Admin SSO is currently unavailable.`,
         );
         return;
       }
@@ -1788,11 +1803,19 @@ export function AdminPanel({
   if (!token) {
     const isBootstrap = authStatus && !authStatus.initialized;
     const requireEmailOnLogin = isBootstrap || Boolean(authStatus?.hasEmail);
+    const adminEnabledSsoMap: Partial<Record<OAuthProviderId, boolean>> =
+      authStatus?.enabledProviders || {
+        google: Boolean(authStatus?.googleEnabled),
+        microsoft: Boolean(authStatus?.microsoftEnabled),
+      };
+    const anyAdminSsoEnabled = OAUTH_PROVIDER_META.some(
+      (p) => adminEnabledSsoMap[p.id] === true,
+    );
     const showAdminSso =
       !isBootstrap &&
       authView === 'login' &&
-      authStatus?.allowAdminSso &&
-      (authStatus?.googleEnabled || authStatus?.microsoftEnabled);
+      Boolean(authStatus?.allowAdminSso) &&
+      anyAdminSsoEnabled;
 
     return (
       <main className="w-full max-w-lg mx-auto px-4 py-14">
@@ -1808,9 +1831,6 @@ export function AdminPanel({
               )}
             </div>
             <div className="flex flex-col items-end gap-1.5">
-              <span className="text-[11px] font-mono-tabular font-semibold px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D]">
-                Dedicated Portal · /login-admin
-              </span>
               <GoogleTranslateControl
                 language={language || adminLang}
                 onChangeLanguage={(lang) => {
@@ -1854,7 +1874,7 @@ export function AdminPanel({
                         ? 'Scan the new QR code in your Authenticator App and verify with a 6-digit code.'
                         : isBootstrap
                           ? 'First-run setup: register your Admin Email ID and password (minimum 6 characters) to unlock products, Homepage CMS banners, Indian gateways, Shiprocket, and PHP ZIP export.'
-                          : 'Sign in with Admin Email & Password, or authorized Google / Microsoft SSO.'}
+                          : 'Sign in with Admin Email & Password, or an authorized SSO account.'}
           </p>
 
           {authNotice && (
@@ -1869,57 +1889,12 @@ export function AdminPanel({
           )}
 
           {showAdminSso && (
-            <div className="space-y-2.5 mb-5">
-              {authStatus.googleEnabled && (
-                <button
-                  type="button"
-                  disabled={adminOauthBusy !== ''}
-                  onClick={() => startAdminOAuthPopup('google')}
-                  className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
-                >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#EA4335"
-                      d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.1 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
-                    />
-                  </svg>
-                  <span>
-                    {adminOauthBusy === 'google'
-                      ? 'Connecting Google SSO...'
-                      : 'Sign in with Google SSO'}
-                  </span>
-                </button>
-              )}
-
-              {authStatus.microsoftEnabled && (
-                <button
-                  type="button"
-                  disabled={adminOauthBusy !== ''}
-                  onClick={() => startAdminOAuthPopup('microsoft')}
-                  className="w-full h-10 px-4 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors cursor-pointer"
-                >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="2" y="2" width="9" height="9" fill="#F25022" />
-                    <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
-                    <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
-                    <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
-                  </svg>
-                  <span>
-                    {adminOauthBusy === 'microsoft'
-                      ? 'Connecting Microsoft SSO...'
-                      : 'Sign in with Microsoft SSO'}
-                  </span>
-                </button>
-              )}
-
-              <div className="relative py-2 flex items-center">
-                <div className="flex-grow border-t border-[#E4D9C8]" />
-                <span className="px-3 text-[11px] uppercase tracking-wider text-[#8C7B6B]">
-                  or Email Credentials
-                </span>
-                <div className="flex-grow border-t border-[#E4D9C8]" />
-              </div>
-            </div>
+            <SsoButtonsGrid
+              enabledMap={adminEnabledSsoMap}
+              busyProvider={adminOauthBusy}
+              onSelectProvider={(prov) => void startAdminOAuthPopup(prov)}
+              actionPrefix="Sign in with"
+            />
           )}
 
           {authView === 'login' && (
@@ -8604,18 +8579,18 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* TAB 6B: Google/Microsoft SSO, Admin & User Access Control, Authenticator 2FA & OTP Email Template */}
+        {/* TAB 6B: All SSO Providers, Custom Portal URLs, Admin & User Access Control, Authenticator 2FA & OTP Email Template */}
         {activeTab === 'security' && settings && (
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  Google / Microsoft SSO, Users &amp; OTP Template
+                  SSO Providers, Custom URLs, Roles &amp; 2FA
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Enable or disable Google/Microsoft login for storefront and Admin, manage user
-                  accounts, configure Authenticator 2FA, and customize your online Email OTP
-                  recovery template.
+                  Enable or disable SSO logins (Google, Microsoft, Facebook, WordPress.com, GitHub,
+                  Discord, LinkedIn, X/Twitter), customize Admin / Vendor / Customer portal links,
+                  and manage multi-role access controls.
                 </p>
               </div>
               <button
@@ -8639,54 +8614,153 @@ export function AdminPanel({
               </button>
             </div>
 
+            {/* Section 0: Custom Admin, Vendor & Customer Login URL Slugs */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-[#9A6F26]" />
+                    <span>Custom Portal URL Slugs (Admin, Vendor &amp; Customer)</span>
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Rename your Admin login URL from <code className="font-mono-tabular">/login-admin</code> to any custom path, plus set dedicated links for the Vendor Portal and Customer Account.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1.5">
+                  <label className="block font-semibold text-[#1F1A16]">
+                    Admin Login URL Slug *
+                  </label>
+                  <div className="flex items-center bg-white border border-[#E4D9C8] rounded overflow-hidden">
+                    <span className="px-2.5 py-2 bg-[#F3ECE1] text-[#6B5E52] font-mono-tabular text-[11px] border-r border-[#E4D9C8]">
+                      /
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.auth.adminLoginPath ?? DEFAULT_PORTAL_PATHS.adminLoginPath}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {
+                            ...settings.auth,
+                            adminLoginPath: e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ''),
+                          },
+                        })
+                      }
+                      placeholder="login-admin"
+                      className="flex-1 px-2.5 py-2 text-xs font-mono-tabular bg-white focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Live URL:{' '}
+                    <code className="font-mono-tabular text-[#7A241D]">
+                      /{settings.auth.adminLoginPath || DEFAULT_PORTAL_PATHS.adminLoginPath}
+                    </code>
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1.5">
+                  <label className="block font-semibold text-[#1F1A16]">
+                    Vendor / Seller Portal URL Slug *
+                  </label>
+                  <div className="flex items-center bg-white border border-[#E4D9C8] rounded overflow-hidden">
+                    <span className="px-2.5 py-2 bg-[#F3ECE1] text-[#6B5E52] font-mono-tabular text-[11px] border-r border-[#E4D9C8]">
+                      /
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.auth.vendorPortalPath ?? DEFAULT_PORTAL_PATHS.vendorPortalPath}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {
+                            ...settings.auth,
+                            vendorPortalPath: e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ''),
+                          },
+                        })
+                      }
+                      placeholder="seller-portal"
+                      className="flex-1 px-2.5 py-2 text-xs font-mono-tabular bg-white focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Live URL:{' '}
+                    <code className="font-mono-tabular text-[#7A241D]">
+                      /{settings.auth.vendorPortalPath || DEFAULT_PORTAL_PATHS.vendorPortalPath}
+                    </code>
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1.5">
+                  <label className="block font-semibold text-[#1F1A16]">
+                    Customer Login / Account URL Slug *
+                  </label>
+                  <div className="flex items-center bg-white border border-[#E4D9C8] rounded overflow-hidden">
+                    <span className="px-2.5 py-2 bg-[#F3ECE1] text-[#6B5E52] font-mono-tabular text-[11px] border-r border-[#E4D9C8]">
+                      /
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.auth.customerLoginPath ?? DEFAULT_PORTAL_PATHS.customerLoginPath}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          auth: {
+                            ...settings.auth,
+                            customerLoginPath: e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ''),
+                          },
+                        })
+                      }
+                      placeholder="account"
+                      className="flex-1 px-2.5 py-2 text-xs font-mono-tabular bg-white focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Live URL:{' '}
+                    <code className="font-mono-tabular text-[#7A241D]">
+                      /{settings.auth.customerLoginPath || DEFAULT_PORTAL_PATHS.customerLoginPath}
+                    </code>
+                  </p>
+                </div>
+              </div>
+            </div>
+
             {/* Section 1: SSO Provider Controls & Callbacks */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
                 <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5 flex items-center gap-2">
                   <Shield className="w-4 h-4 text-[#9A6F26]" />
-                  <span>Google &amp; Microsoft Sign-In + Authenticator Policy</span>
+                  <span>SSO Providers &amp; Authenticator Policy</span>
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.auth.googleLoginEnabled}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          auth: {...settings.auth, googleLoginEnabled: e.target.checked},
-                        })
-                      }
-                      className="mt-0.5 accent-[#7A241D]"
-                    />
-                    <span>
-                      <strong className="block text-[#1F1A16]">Enable Google Login</strong>
-                      <span className="text-[#6B5E52]">
-                        Allow customers (and allowed admins) to sign in via Google.
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.auth.microsoftLoginEnabled}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          auth: {...settings.auth, microsoftLoginEnabled: e.target.checked},
-                        })
-                      }
-                      className="mt-0.5 accent-[#7A241D]"
-                    />
-                    <span>
-                      <strong className="block text-[#1F1A16]">Enable Microsoft Login</strong>
-                      <span className="text-[#6B5E52]">
-                        Allow sign-in via Microsoft personal or Entra work accounts.
-                      </span>
-                    </span>
-                  </label>
+                  {OAUTH_PROVIDER_META.map((prov) => {
+                    const checked = settings.auth[prov.settingKey] !== false;
+                    return (
+                      <label
+                        key={prov.id}
+                        className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              auth: {...settings.auth, [prov.settingKey]: e.target.checked},
+                            })
+                          }
+                          className="mt-0.5 accent-[#7A241D]"
+                        />
+                        <span>
+                          <strong className="block text-[#1F1A16]">Enable {prov.label} SSO</strong>
+                          <span className="text-[#6B5E52]">{prov.description}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
 
                   <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
                     <input
@@ -8703,7 +8777,7 @@ export function AdminPanel({
                     <span>
                       <strong className="block text-[#1F1A16]">Allow SSO on Admin Panel</strong>
                       <span className="text-[#6B5E52]">
-                        Uncheck to disable Google/Microsoft buttons on the Admin login screen.
+                        Uncheck to disable SSO buttons on the Admin login screen.
                       </span>
                     </span>
                   </label>
@@ -8741,51 +8815,38 @@ export function AdminPanel({
                     className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                   />
                   <p className="text-[11px] text-[#6B5E52] mt-1">
-                    Your claimed Admin Email ({securityInfo?.adminEmail || 'not claimed'}) is
-                    always authorized when Admin SSO is enabled.
+                    Your claimed Admin Email ({securityInfo?.adminEmail || 'not claimed'}) and any
+                    active Admin team members are authorized when Admin SSO is enabled.
                   </p>
                 </div>
 
                 {securityInfo && (
                   <div className="p-3.5 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2 text-[11px]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[#1F1A16]">
-                        Google OAuth Credentials:{' '}
-                        <span
-                          className={
-                            securityInfo.oauthConfigured.google
-                              ? 'text-[#2E6F40]'
-                              : 'text-[#9A6F26]'
-                          }
+                    <p className="font-semibold text-[#1F1A16] mb-1">
+                      OAuth Credentials &amp; Redirect Callback URIs:
+                    </p>
+                    {OAUTH_PROVIDER_META.map((prov) => {
+                      const isConf = Boolean(securityInfo.oauthConfigured?.[prov.id]);
+                      const cbUrl = securityInfo.callbacks?.[prov.id] || `/auth/${prov.id}/callback`;
+                      return (
+                        <div
+                          key={prov.id}
+                          className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#E4D9C8]/60 first:border-t-0 first:pt-0"
                         >
-                          {securityInfo.oauthConfigured.google
-                            ? 'Configured via Secrets'
-                            : 'Missing GOOGLE_CLIENT_ID / SECRET'}
-                        </span>
-                      </span>
-                      <code className="px-2 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular">
-                        {securityInfo.callbacks.google}
-                      </code>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[#1F1A16]">
-                        Microsoft OAuth Credentials:{' '}
-                        <span
-                          className={
-                            securityInfo.oauthConfigured.microsoft
-                              ? 'text-[#2E6F40]'
-                              : 'text-[#9A6F26]'
-                          }
-                        >
-                          {securityInfo.oauthConfigured.microsoft
-                            ? 'Configured via Secrets'
-                            : 'Missing MICROSOFT_CLIENT_ID / SECRET'}
-                        </span>
-                      </span>
-                      <code className="px-2 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular">
-                        {securityInfo.callbacks.microsoft}
-                      </code>
-                    </div>
+                          <span className="font-semibold text-[#1F1A16]">
+                            {prov.label}:{' '}
+                            <span className={isConf ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
+                              {isConf
+                                ? 'Configured via Secrets'
+                                : `Set ${prov.envIdKey} & ${prov.envSecretKey}`}
+                            </span>
+                          </span>
+                          <code className="px-2 py-0.5 bg-white border border-[#E4D9C8] rounded font-mono-tabular break-all">
+                            {cbUrl}
+                          </code>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -8809,7 +8870,7 @@ export function AdminPanel({
                 </div>
 
                 <p className="text-xs text-[#6B5E52] leading-relaxed">
-                  Protect Merchant Admin logins (including Google/Microsoft SSO) with a 6-digit
+                  Protect Merchant Admin logins (including SSO) with a 6-digit
                   Authenticator App code. If you lose your phone, Admin Email OTP recovery clears
                   and re-registers your authenticator.
                 </p>
@@ -8877,7 +8938,7 @@ export function AdminPanel({
                 <div>
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-[#9A6F26]" />
-                    <span>Multi-Role Admin Team &amp; Portal Security (/login-admin)</span>
+                    <span>Multi-Role Admin Team &amp; Portal Security</span>
                   </h2>
                   <p className="text-xs text-[#6B5E52]">
                     Create additional Admins, Catalog Managers, Order Fulfillment staff, or Support agents and toggle them Active/Disabled.
@@ -9067,9 +9128,7 @@ export function AdminPanel({
                             <p className="text-[#6B5E52]">{usr.email}</p>
                           </td>
                           <td className="py-3 pr-4 capitalize text-[#4A3F35]">
-                            {usr.authProvider === 'guest_auto'
-                              ? 'Guest Auto-Account'
-                              : usr.authProvider || 'email'}
+                            {formatAuthProviderLabel(usr.authProvider || 'email')}
                           </td>
                           <td className="py-3 pr-4">
                             {usr.totpEnabled ? (
