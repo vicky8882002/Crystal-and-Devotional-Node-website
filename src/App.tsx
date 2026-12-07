@@ -21,6 +21,7 @@ import {
   type CartItem,
   type CurrencyCode,
   type CustomerProfile,
+  type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
   type HomepageContent,
   type MenuItemConfig,
@@ -28,7 +29,9 @@ import {
   type ReviewsSettingsConfig,
   type ShippingMethodOption,
   type ShiprocketConfig,
+  type ThemeTypographyAndColorConfig,
 } from './lib/storeTypes.ts';
+import {DEFAULT_THEME_CONFIG, resolveFontStack} from './lib/themeAndBuilder.ts';
 
 const FALLBACK_MENU_ITEMS: MenuItemConfig[] = [
   {id: 'menu-home', label: 'Home', linkType: 'home', enabled: true},
@@ -283,6 +286,8 @@ export default function App() {
 
   const [websiteName, setWebsiteName] = useState<string>('Advitya Sanatani Store');
   const [websiteTagline, setWebsiteTagline] = useState<string>('Sacred Relics & Brass');
+  const [headerPreset, setHeaderPreset] = useState<EcommerceMenuPresetId>('sanctum_classic');
+  const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
   const [menuItems, setMenuItems] = useState<MenuItemConfig[]>(FALLBACK_MENU_ITEMS);
@@ -365,6 +370,8 @@ export default function App() {
         const cfg = (await cfgRes.json()) as {
           websiteName?: string;
           websiteTagline?: string;
+          headerPreset?: EcommerceMenuPresetId;
+          theme?: ThemeTypographyAndColorConfig;
           geolocationEnabled?: boolean;
           currency?: {
             defaultCurrency: CurrencyCode;
@@ -384,6 +391,8 @@ export default function App() {
         };
         if (cfg.websiteName) setWebsiteName(cfg.websiteName);
         if (cfg.websiteTagline) setWebsiteTagline(cfg.websiteTagline);
+        if (cfg.headerPreset) setHeaderPreset(cfg.headerPreset);
+        if (cfg.theme) setTheme({...DEFAULT_THEME_CONFIG, ...cfg.theme});
         if (typeof cfg.geolocationEnabled === 'boolean') {
           setGeolocationEnabled(cfg.geolocationEnabled);
         }
@@ -593,8 +602,30 @@ export default function App() {
           ? {page: 'page', slug: activeCmsSlug}
           : {page: activePage};
 
+  const themeCssVars =
+    activePage === 'admin'
+      ? undefined
+      : ({
+          '--theme-page-bg': theme.pageBgColor,
+          '--theme-surface-bg': theme.surfaceBgColor,
+          '--theme-accent': theme.primaryAccentColor,
+          '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
+          '--theme-h1-color': theme.h1Color,
+          '--theme-h1-size': `${theme.h1SizePx}px`,
+          '--theme-h2-font': resolveFontStack(theme.h2Font, "'Cormorant Garamond', serif"),
+          '--theme-h2-color': theme.h2Color,
+          '--theme-h2-size': `${theme.h2SizePx}px`,
+          '--theme-body-font': resolveFontStack(theme.bodyFont, "'Plus Jakarta Sans', sans-serif"),
+          '--theme-body-color': theme.bodyColor,
+          '--theme-body-size': `${theme.bodySizePx}px`,
+        } as Record<string, string>);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative">
+    <div
+      id={activePage === 'admin' ? undefined : 'storefront-shell'}
+      style={themeCssVars}
+      className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative overflow-x-hidden"
+    >
       {/* Server-Month Driven Dynamic Festival Backdrop */}
       <FestivalBackdrop theme={festival.activeTheme} />
 
@@ -609,6 +640,9 @@ export default function App() {
         language={language}
         customerName={customerUser?.name}
         brandLogoUrl={homepage.brandLogoUrl}
+        brandLogoPreset={homepage.brandLogoPreset}
+        headerPreset={headerPreset}
+        theme={theme}
         menuItems={menuItems}
         products={products}
         festival={festival}
@@ -693,6 +727,11 @@ export default function App() {
           <CmsPageView
             slug={activeCmsSlug}
             websiteName={websiteName}
+            products={products}
+            currency={currency}
+            rates={rates}
+            onSelectProduct={handleSelectProduct}
+            onSelectCategory={handleOpenCategory}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
           />
         )}
@@ -783,66 +822,77 @@ export default function App() {
         onGoToCartPage={() => handleNavigateRoute({page: 'cart'})}
       />
 
-      <footer className="border-t border-[#E4D9C8] bg-[#F3ECE1] py-10 relative z-20">
-        <div className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      <footer
+        style={{
+          backgroundColor: theme.footerBgColor,
+          color: theme.footerTextColor,
+        }}
+        className="border-t border-[#E4D9C8] py-10 relative z-20"
+      >
+        <div className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div>
-            <p className="font-display text-xl font-bold text-[#1F1A16]">{websiteName}</p>
-            <p className="text-xs text-[#6B5E52] mt-1">
+            <p className="font-display text-xl font-bold" style={{color: theme.footerTextColor}}>
+              {websiteName}
+            </p>
+            <p className="text-xs opacity-80 mt-1">
               {websiteTagline} · Razorpay, Cashfree, PhonePe, Paytm, PayU &amp; Shiprocket Express
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-[#4A3F35]">
+          <div
+            className="flex flex-wrap items-center gap-5 text-xs font-medium"
+            style={{color: theme.footerLinkColor}}
+          >
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'home'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               Collection
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'track'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               Track Order
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'about'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               About Us
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'contact'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               Contact Us
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'policies'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               Policies &amp; Terms
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'account'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               {customerUser ? 'My Account' : 'Sign In'}
             </button>
             <button
               type="button"
               onClick={() => handleNavigateRoute({page: 'admin'})}
-              className="hover:text-[#7A241D] cursor-pointer"
+              className="hover:underline cursor-pointer"
             >
               Admin Portal (/login-admin)
             </button>
           </div>
-          <p className="text-xs text-[#8C7E70]">© 2026 {websiteName}</p>
+          <p className="text-xs opacity-75">© 2026 {websiteName}</p>
         </div>
       </footer>
     </div>

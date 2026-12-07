@@ -13,7 +13,7 @@ import {
   Star,
   Truck,
 } from 'lucide-react';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   formatCurrency,
   getDiscountPercent,
@@ -23,12 +23,15 @@ import {
   type CurrencyCode,
   type GoogleReviewItem,
   type HomepageContent,
+  type HomepageSectionItem,
   type Product,
   type TestimonialItem,
 } from '../lib/storeTypes.ts';
+import {buildEffectiveHomepageSections} from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
+import {ElementorSectionRenderer} from './RichContentAndElementor.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
 
 interface StorefrontHomeProps {
@@ -82,7 +85,6 @@ function SlidingCarousel<T>({
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  // Ensure track always has extra cards to slide seamlessly across even with 2-3 entries
   const trackItems =
     items.length > 1 && items.length <= visibleCount ? [...items, ...items] : items;
   const maxIndex = Math.max(0, trackItems.length - visibleCount);
@@ -224,7 +226,11 @@ export function StorefrontHome({
     pageCountdown,
   } = homepage;
 
-  const visibleHomeCategories = categories.filter((c) => c.showOnHome !== false);
+  const effectiveSections = useMemo(
+    () => buildEffectiveHomepageSections(homepage),
+    [homepage],
+  );
+
   const showHomeHeroCountdown = Boolean(
     pageCountdown?.enabled &&
       (!pageCountdown.pages ||
@@ -339,7 +345,7 @@ export function StorefrontHome({
             banner && (
               <div
                 key={`${banner.title}-${i}`}
-                className="relative group rounded-xl overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] min-h-[290px] sm:min-h-[330px] flex items-end"
+                className="relative group rounded-xl overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] min-h-[270px] sm:min-h-[330px] flex items-end"
               >
                 <BannerMedia
                   mediaType={banner.mediaType}
@@ -378,7 +384,7 @@ export function StorefrontHome({
   function renderFullBanner(banner?: BannerBlock) {
     if (!banner) return null;
     return (
-      <div className="relative rounded-none min-[1501px]:rounded-xl overflow-hidden border-y min-[1501px]:border border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[260px] sm:min-h-[300px] flex items-center">
+      <div className="relative rounded-xl md:rounded-none min-[1501px]:rounded-xl overflow-hidden border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[250px] sm:min-h-[300px] flex items-center">
         <BannerMedia
           mediaType={banner.mediaType}
           imageUrl={banner.imageUrl}
@@ -387,11 +393,11 @@ export function StorefrontHome({
           className="absolute inset-0 w-full h-full object-cover opacity-80"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#1F1A16]/90 via-[#1F1A16]/65 to-[#1F1A16]/25" />
-        <div className="relative z-10 p-7 sm:p-11 max-w-2xl space-y-3 text-[#FAF7F2]">
+        <div className="relative z-10 p-6 sm:p-11 max-w-2xl space-y-3 text-[#FAF7F2]">
           <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#E8C67A]">
             {banner.eyebrow}
           </p>
-          <h3 className="font-display text-3xl sm:text-4xl font-semibold leading-tight">
+          <h3 className="font-display text-2xl sm:text-4xl font-semibold leading-tight">
             {banner.title}
           </h3>
           <p className="text-sm text-[#E4D9C8] leading-relaxed">{banner.subtitle}</p>
@@ -410,21 +416,25 @@ export function StorefrontHome({
     );
   }
 
-  function renderCategoryBlock(cat: CategoryHighlight) {
+  function renderCategoryBlock(cat: CategoryHighlight, key: string) {
     const catProducts = products
       .filter((p) => p.category.toLowerCase() === cat.name.toLowerCase())
       .slice(0, 3);
 
     return (
       <section
-        key={cat.id}
-        className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-10 pb-8 border-t border-[#E4D9C8]"
+        key={key}
+        className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-10 pb-8 border-t border-[#E4D9C8]"
       >
-        {/* Centered Category Showcase Title with Left & Right Ornamental Vector Art */}
         <SacredShowcaseHeader
           eyebrow="Category Showcase"
           title={cat.name}
           subtitle={cat.subtitle}
+          showSideIcons={cat.showSideIcons !== false}
+          leftIconKey={cat.leftIconKey || 'default_ornament'}
+          rightIconKey={cat.rightIconKey || 'default_ornament'}
+          leftIconUrl={cat.leftIconUrl}
+          rightIconUrl={cat.rightIconUrl}
           extra={
             cat.countdownEnabled ? (
               <CountdownTimer
@@ -448,7 +458,7 @@ export function StorefrontHome({
         />
 
         {catProducts.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
             {catProducts.map((product) => renderProductCard(product))}
           </div>
         ) : (
@@ -460,377 +470,440 @@ export function StorefrontHome({
           </div>
         )}
 
-        {/* 1/2 + 1/2 Split Banners below Category */}
         {renderSplitBannerPair(cat.splitLeftBanner, cat.splitRightBanner)}
-
-        {/* 1 Whole-Width Banner below Split Pair */}
         {renderFullBanner(cat.fullBanner)}
       </section>
     );
   }
 
-  return (
-    <div className="space-y-10 pb-16 relative z-20">
-      {/* Editable Seasonal / Summer Collection Hero Banner (Image or Video) */}
-      {summerBanner.enabled && (
-        <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4 min-[1501px]:pt-7">
-          <div className="relative overflow-hidden rounded-none min-[1501px]:rounded-2xl border-y min-[1501px]:border border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
-            <div className="lg:col-span-6 p-7 sm:p-11 flex flex-col justify-center space-y-5">
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>{summerBanner.eyebrow}</span>
+  function renderSectionItem(sec: HomepageSectionItem) {
+    if (sec.enabled === false) return null;
+
+    switch (sec.type) {
+      case 'hero_banner':
+        if (!summerBanner.enabled) return null;
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4 min-[1501px]:pt-7"
+          >
+            <div className="relative overflow-hidden rounded-xl md:rounded-none min-[1501px]:rounded-2xl border md:border-x-0 md:border-y min-[1501px]:border border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
+              <div className="lg:col-span-6 p-6 sm:p-11 flex flex-col justify-center space-y-5">
+                <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>{summerBanner.eyebrow}</span>
+                </div>
+
+                <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
+                  {summerBanner.title}
+                </h1>
+
+                <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
+                  {summerBanner.subtitle}
+                </p>
+
+                {showHomeHeroCountdown && pageCountdown && (
+                  <CountdownTimer
+                    enabled={pageCountdown.enabled}
+                    endsAt={pageCountdown.endsAt}
+                    label={pageCountdown.label}
+                    variant="detail"
+                  />
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigateBannerTarget(summerBanner.targetCategory)}
+                    className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
+                  >
+                    <span>{summerBanner.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCategory('all')}
+                    className="px-5 py-3 text-sm font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white/80 hover:bg-white rounded-md transition-colors cursor-pointer"
+                  >
+                    Shop All Categories
+                  </button>
+                </div>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
-                {summerBanner.title}
-              </h1>
-
-              <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
-                {summerBanner.subtitle}
-              </p>
-
-              {showHomeHeroCountdown && pageCountdown && (
-                <CountdownTimer
-                  enabled={pageCountdown.enabled}
-                  endsAt={pageCountdown.endsAt}
-                  label={pageCountdown.label}
-                  variant="detail"
+              <div className="lg:col-span-6 min-h-[240px] lg:min-h-[380px] relative">
+                <BannerMedia
+                  mediaType={summerBanner.mediaType}
+                  imageUrl={summerBanner.imageUrl}
+                  videoUrl={summerBanner.videoUrl}
+                  alt={summerBanner.title}
+                  className="w-full h-full object-cover"
                 />
-              )}
+              </div>
+            </div>
+          </section>
+        );
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => navigateBannerTarget(summerBanner.targetCategory)}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
-                >
-                  <span>{summerBanner.ctaLabel}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+      case 'trust_strip':
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-5 border-y border-[#E4D9C8]">
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-[#1F1A16]">Government-Lab Certified</p>
+                  <p className="text-xs text-[#6B5E52]">X-ray &amp; origin certificate in box</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Gift className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-[#1F1A16]">Free 5 Mukhi Rudraksha</p>
+                  <p className="text-xs text-[#6B5E52]">On all prepaid orders (worth ₹841)</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Award className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-[#1F1A16]">Kashi Temple Energized</p>
+                  <p className="text-xs text-[#6B5E52]">Optional Prana-Pratishtha in your Gotra</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Truck className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-[#1F1A16]">Shiprocket Tracked Delivery</p>
+                  <p className="text-xs text-[#6B5E52]">Free pan-India dispatch with AWB</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+
+      case 'all_catalog':
+        return (
+          <section
+            key={sec.id}
+            id="catalog"
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4"
+          >
+            <SacredShowcaseHeader
+              eyebrow="Sacred Collections"
+              title="All Sacred Offerings"
+              subtitle="Explore authentic Nepali Rudraksha beads, lost-wax Chola brass murtis, natural Karungali malas, and crystal Sphatik Shivlings curated for daily worship."
+              extra={
+                showHomeHeroCountdown && !summerBanner.enabled && pageCountdown ? (
+                  <CountdownTimer
+                    enabled={pageCountdown.enabled}
+                    endsAt={pageCountdown.endsAt}
+                    label={pageCountdown.label}
+                    variant="showcase"
+                  />
+                ) : undefined
+              }
+              action={
                 <button
                   type="button"
                   onClick={() => onSelectCategory('all')}
-                  className="px-5 py-3 text-sm font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white/80 hover:bg-white rounded-md transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Shop All Categories
+                  <span>Filter &amp; Sort Catalog</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              }
+            />
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-10">
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => onSelectCategory(cat.slug)}
+                  className="group text-center bg-gradient-to-b from-[#FAF7F2] to-white border border-[#E4D9C8] hover:border-[#B58938] rounded-t-3xl rounded-b-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5"
+                >
+                  <div className="aspect-[4/3] w-full rounded-t-2xl rounded-b-md overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative">
+                    <ResilientImage
+                      src={cat.imageUrl}
+                      alt={cat.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
+                    />
+                  </div>
+                  <div className="pt-3.5 pb-2 px-2 flex flex-col items-center w-full flex-1">
+                    <span className="inline-flex items-center gap-1.5 mb-1.5" aria-hidden="true">
+                      <span className="w-5 h-px bg-[#B58938]/60" />
+                      <span className="w-1.5 h-1.5 rotate-45 bg-[#7A241D]" />
+                      <span className="w-5 h-px bg-[#B58938]/60" />
+                    </span>
+                    <h3 className="font-display text-lg sm:text-xl font-semibold text-[#1F1A16] group-hover:text-[#7A241D] transition-colors leading-tight">
+                      {cat.name}
+                    </h3>
+                    <p className="text-xs text-[#6B5E52] line-clamp-1 mt-0.5 mb-2">{cat.subtitle}</p>
+                    {cat.countdownEnabled && (
+                      <div className="w-full mt-auto pt-1">
+                        <CountdownTimer
+                          enabled={cat.countdownEnabled}
+                          endsAt={cat.countdownEndsAt}
+                          label={cat.countdownLabel || 'Batch Ends'}
+                          variant="card"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </button>
+              ))}
             </div>
 
-            <div className="lg:col-span-6 min-h-[260px] lg:min-h-[380px] relative">
-              <BannerMedia
-                mediaType={summerBanner.mediaType}
-                imageUrl={summerBanner.imageUrl}
-                videoUrl={summerBanner.videoUrl}
-                alt={summerBanner.title}
-                className="w-full h-full object-cover"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+              {products.slice(0, 6).map((product) => renderProductCard(product))}
             </div>
-          </div>
-        </section>
-      )}
 
-      {/* Store Trust Promises Strip */}
-      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-5 border-y border-[#E4D9C8]">
-          <div className="flex items-center gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#9A6F26] shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-[#1F1A16]">Government-Lab Certified</p>
-              <p className="text-xs text-[#6B5E52]">X-ray &amp; origin certificate in box</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <Gift className="w-5 h-5 text-[#9A6F26] shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-[#1F1A16]">Free 5 Mukhi Rudraksha</p>
-              <p className="text-xs text-[#6B5E52]">On all prepaid orders (worth ₹841)</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <Award className="w-5 h-5 text-[#9A6F26] shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-[#1F1A16]">Kashi Temple Energized</p>
-              <p className="text-xs text-[#6B5E52]">Optional Prana-Pratishtha in your Gotra</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <Truck className="w-5 h-5 text-[#9A6F26] shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-[#1F1A16]">Shiprocket Tracked Delivery</p>
-              <p className="text-xs text-[#6B5E52]">Free pan-India dispatch with AWB</p>
-            </div>
-          </div>
-        </div>
-      </section>
+            {renderSplitBannerPair(allSplitLeftBanner, allSplitRightBanner)}
+          </section>
+        );
 
-      {/* SECTION 1: ALL CATEGORIES SHOWCASE */}
-      <section id="catalog" className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4">
-        <SacredShowcaseHeader
-          eyebrow="Sacred Collections"
-          title="All Sacred Offerings"
-          subtitle="Explore authentic Nepali Rudraksha beads, lost-wax Chola brass murtis, natural Karungali malas, and crystal Sphatik Shivlings curated for daily worship."
-          extra={
-            showHomeHeroCountdown && !summerBanner.enabled && pageCountdown ? (
-              <CountdownTimer
-                enabled={pageCountdown.enabled}
-                endsAt={pageCountdown.endsAt}
-                label={pageCountdown.label}
-                variant="showcase"
-              />
-            ) : undefined
-          }
-          action={
-            <button
-              type="button"
-              onClick={() => onSelectCategory('all')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span>Filter &amp; Sort Catalog</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          }
-        />
+      case 'category_shelf': {
+        const cat = categories.find((c) => c.id === sec.categoryId);
+        if (!cat || cat.showOnHome === false) return null;
+        return renderCategoryBlock(cat, sec.id);
+      }
 
-        {/* Sanctum-Framed Boutique Category Showcase Tiles */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onSelectCategory(cat.slug)}
-              className="group text-center bg-gradient-to-b from-[#FAF7F2] to-white border border-[#E4D9C8] hover:border-[#B58938] rounded-t-3xl rounded-b-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5"
-            >
-              <div className="aspect-[4/3] w-full rounded-t-2xl rounded-b-md overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative">
-                <ResilientImage
-                  src={cat.imageUrl}
-                  alt={cat.name}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
+      case 'custom_banner':
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8"
+          >
+            {sec.bannerLayout === 'split'
+              ? renderSplitBannerPair(sec.banner, sec.bannerRight)
+              : renderFullBanner(sec.banner)}
+          </section>
+        );
+
+      case 'heritage_story':
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
+          >
+            <div className="bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+              <div className="lg:col-span-6 min-h-[260px]">
+                <BannerMedia
+                  mediaType={storyBanner.mediaType}
+                  imageUrl={storyBanner.imageUrl}
+                  videoUrl={storyBanner.videoUrl}
+                  alt={storyBanner.title}
+                  className="w-full h-full object-cover"
                 />
               </div>
-              <div className="pt-3.5 pb-2 px-2 flex flex-col items-center w-full flex-1">
-                <span className="inline-flex items-center gap-1.5 mb-1.5" aria-hidden="true">
-                  <span className="w-5 h-px bg-[#B58938]/60" />
-                  <span className="w-1.5 h-1.5 rotate-45 bg-[#7A241D]" />
-                  <span className="w-5 h-px bg-[#B58938]/60" />
-                </span>
-                <h3 className="font-display text-xl font-semibold text-[#1F1A16] group-hover:text-[#7A241D] transition-colors leading-tight">
-                  {cat.name}
-                </h3>
-                <p className="text-xs text-[#6B5E52] line-clamp-1 mt-0.5 mb-2">{cat.subtitle}</p>
-                {cat.countdownEnabled && (
-                  <div className="w-full mt-auto pt-1">
-                    <CountdownTimer
-                      enabled={cat.countdownEnabled}
-                      endsAt={cat.countdownEndsAt}
-                      label={cat.countdownLabel || 'Batch Ends'}
-                      variant="card"
-                    />
-                  </div>
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-
-        {/* All Products Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
-          {products.slice(0, 6).map((product) => renderProductCard(product))}
-        </div>
-
-        {/* All Section: 1/2 + 1/2 Split Banner Pair */}
-        {renderSplitBannerPair(allSplitLeftBanner, allSplitRightBanner)}
-      </section>
-
-      {/* REPEATING RHYTHM: CATEGORY -> 1/2 + 1/2 BANNERS -> 1 WHOLE-WIDTH BANNER */}
-      {visibleHomeCategories.map((cat) => renderCategoryBlock(cat))}
-
-      {/* Editable Story / Craftsmanship Banner Section (Image or Video) */}
-      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
-        <div className="bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-6 min-h-[280px]">
-            <BannerMedia
-              mediaType={storyBanner.mediaType}
-              imageUrl={storyBanner.imageUrl}
-              videoUrl={storyBanner.videoUrl}
-              alt={storyBanner.title}
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center space-y-4">
-            <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
-              {storyBanner.eyebrow}
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#1F1A16] leading-tight">
-              {storyBanner.title}
-            </h2>
-            <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">{storyBanner.body}</p>
-            <p className="text-sm text-[#6B5E52] leading-relaxed">{storyBanner.secondaryBody}</p>
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#F3ECE1]">
-              <span className="text-xs font-medium text-[#7A241D]">{storyBanner.founderNote}</span>
-              <button
-                type="button"
-                onClick={onOpenAbout}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] hover:text-[#7A241D] cursor-pointer"
-              >
-                <span>Read Our Full Story</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Editable Google Business Reviews Sliding Carousel */}
-      {googleReviews && googleReviews.enabled && (
-        <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
-          <div className="bg-white border-y min-[1501px]:border border-[#E4D9C8] rounded-none min-[1501px]:rounded-2xl p-6 sm:p-9 space-y-7">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-[#F3ECE1]">
-              <div className="flex items-start sm:items-center gap-4">
-                <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" className="w-7 h-7" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A6F26]">
-                    Google Business Profile
-                  </p>
-                  <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16]">
-                    {googleReviews.businessName}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2.5 mt-1">
-                    <span className="text-lg font-bold text-[#1F1A16] tabular-nums">
-                      {googleReviews.rating.toFixed(1)}
-                    </span>
-                    <div
-                      className="flex items-center gap-0.5 text-[#F59E0B]"
-                      aria-label={`${googleReviews.rating} out of 5 stars`}
-                    >
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <Star
-                          key={n}
-                          className={`w-4 h-4 ${
-                            n <= Math.round(googleReviews.rating) ? 'fill-current' : 'opacity-30'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-xs text-[#6B5E52] tabular-nums">
-                      Based on {googleReviews.totalReviews.toLocaleString('en-IN')} Google reviews
-                    </span>
-                  </div>
+              <div className="lg:col-span-6 p-6 sm:p-12 flex flex-col justify-center space-y-4">
+                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
+                  {storyBanner.eyebrow}
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-semibold text-[#1F1A16] leading-tight">
+                  {storyBanner.title}
+                </h2>
+                <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">{storyBanner.body}</p>
+                <p className="text-sm text-[#6B5E52] leading-relaxed">{storyBanner.secondaryBody}</p>
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#F3ECE1]">
+                  <span className="text-xs font-medium text-[#7A241D]">{storyBanner.founderNote}</span>
+                  <button
+                    type="button"
+                    onClick={onOpenAbout}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] hover:text-[#7A241D] cursor-pointer"
+                  >
+                    <span>Read Our Full Story</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-
-              {googleReviews.googleProfileUrl && (
-                <a
-                  href={googleReviews.googleProfileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-                >
-                  <span>View All on Google</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#7A241D]" />
-                </a>
-              )}
             </div>
+          </section>
+        );
 
-            <SlidingCarousel<GoogleReviewItem>
-              items={googleReviews.reviews}
-              label="Google Business Reviews"
-              intervalMs={4200}
-              renderCard={(rev) => (
-                <article className="w-full bg-[#FAF7F2]/80 border border-[#E4D9C8] rounded-xl p-5 flex flex-col justify-between">
+      case 'google_reviews':
+        if (!googleReviews || !googleReviews.enabled) return null;
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
+          >
+            <div className="bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-2xl p-5 sm:p-9 space-y-7">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-[#F3ECE1]">
+                <div className="flex items-start sm:items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-center shrink-0">
+                    <svg viewBox="0 0 24 24" className="w-7 h-7" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      />
+                    </svg>
+                  </div>
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-0.5 text-[#F59E0B]">
-                        {[1, 2, 3, 4, 5].map((s) => (
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A6F26]">
+                      Google Business Profile
+                    </p>
+                    <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16]">
+                      {googleReviews.businessName}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2.5 mt-1">
+                      <span className="text-lg font-bold text-[#1F1A16] tabular-nums">
+                        {googleReviews.rating.toFixed(1)}
+                      </span>
+                      <div
+                        className="flex items-center gap-0.5 text-[#F59E0B]"
+                        aria-label={`${googleReviews.rating} out of 5 stars`}
+                      >
+                        {[1, 2, 3, 4, 5].map((n) => (
                           <Star
-                            key={s}
-                            className={`w-3.5 h-3.5 ${
-                              s <= rev.rating ? 'fill-current' : 'opacity-25'
+                            key={n}
+                            className={`w-4 h-4 ${
+                              n <= Math.round(googleReviews.rating) ? 'fill-current' : 'opacity-30'
                             }`}
                           />
                         ))}
                       </div>
-                      <span className="text-[11px] text-[#8C7E70]">{rev.relativeTime}</span>
+                      <span className="text-xs text-[#6B5E52] tabular-nums">
+                        Based on {googleReviews.totalReviews.toLocaleString('en-IN')} Google reviews
+                      </span>
                     </div>
-                    <p className="text-sm text-[#3A3027] leading-relaxed mb-4">
-                      &ldquo;{rev.reviewText}&rdquo;
+                  </div>
+                </div>
+
+                {googleReviews.googleProfileUrl && (
+                  <a
+                    href={googleReviews.googleProfileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+                  >
+                    <span>View All on Google</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#7A241D]" />
+                  </a>
+                )}
+              </div>
+
+              <SlidingCarousel<GoogleReviewItem>
+                items={googleReviews.reviews}
+                label="Google Business Reviews"
+                intervalMs={4200}
+                renderCard={(rev) => (
+                  <article className="w-full bg-[#FAF7F2]/80 border border-[#E4D9C8] rounded-xl p-5 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-0.5 text-[#F59E0B]">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`w-3.5 h-3.5 ${
+                                s <= rev.rating ? 'fill-current' : 'opacity-25'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[11px] text-[#8C7E70]">{rev.relativeTime}</span>
+                      </div>
+                      <p className="text-sm text-[#3A3027] leading-relaxed mb-4">
+                        &ldquo;{rev.reviewText}&rdquo;
+                      </p>
+                    </div>
+
+                    <div className="pt-3 border-t border-[#E4D9C8]/70 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#1F1A16]">
+                        {rev.reviewerName}
+                      </span>
+                      {rev.verifiedPurchase && (
+                        <span className="text-[11px] text-[#9A6F26] font-medium truncate">
+                          {rev.verifiedPurchase}
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                )}
+              />
+            </div>
+          </section>
+        );
+
+      case 'testimonials':
+        return (
+          <section
+            key={sec.id}
+            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
+          >
+            <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-1">
+                  Verified Devotee Stories
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-semibold text-[#1F1A16]">
+                  Trusted by Homes &amp; Sanctuaries Across India
+                </h2>
+              </div>
+              <span className="text-xs text-[#6B5E52]">
+                Auto-sliding devotee reflections · Hover or swipe to pause
+              </span>
+            </div>
+
+            <SlidingCarousel<TestimonialItem>
+              items={testimonials}
+              label="Devotee Testimonials"
+              intervalMs={4600}
+              renderCard={(t) => (
+                <article className="w-full bg-white border border-[#E4D9C8] rounded-xl p-6 flex flex-col justify-between shadow-xs">
+                  <div>
+                    <Quote className="w-6 h-6 text-[#DFC99B] mb-3" />
+                    <p className="text-sm text-[#3A3027] leading-relaxed mb-5 italic">
+                      &ldquo;{t.quote}&rdquo;
                     </p>
                   </div>
-
-                  <div className="pt-3 border-t border-[#E4D9C8]/70 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#1F1A16]">
-                      {rev.reviewerName}
-                    </span>
-                    {rev.verifiedPurchase && (
-                      <span className="text-[11px] text-[#9A6F26] font-medium truncate">
-                        {rev.verifiedPurchase}
-                      </span>
-                    )}
+                  <div className="pt-4 border-t border-[#F3ECE1]">
+                    <p className="text-sm font-semibold text-[#1F1A16]">{t.customerName}</p>
+                    <p className="text-xs text-[#6B5E52] mt-0.5">
+                      {t.locationRole} · <span className="text-[#9A6F26]">{t.productPurchased}</span>
+                    </p>
                   </div>
                 </article>
               )}
             />
-          </div>
-        </section>
-      )}
+          </section>
+        );
 
-      {/* Editable Devotee Testimonials Sliding Carousel */}
-      <section className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6">
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-1">
-              Verified Devotee Stories
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#1F1A16]">
-              Trusted by Homes &amp; Sanctuaries Across India
-            </h2>
-          </div>
-          <span className="text-xs text-[#6B5E52]">
-            Auto-sliding devotee reflections · Hover or swipe to pause
-          </span>
-        </div>
+      case 'elementor_section':
+        if (!sec.elementorSection) return null;
+        return (
+          <ElementorSectionRenderer
+            key={sec.id}
+            sections={[sec.elementorSection]}
+            products={products}
+            currency={currency}
+            rates={rates}
+            onSelectProduct={onSelectProduct}
+            onSelectCategory={onSelectCategory}
+          />
+        );
 
-        <SlidingCarousel<TestimonialItem>
-          items={testimonials}
-          label="Devotee Testimonials"
-          intervalMs={4600}
-          renderCard={(t) => (
-            <article className="w-full bg-white border border-[#E4D9C8] rounded-xl p-6 flex flex-col justify-between shadow-xs">
-              <div>
-                <Quote className="w-6 h-6 text-[#DFC99B] mb-3" />
-                <p className="text-sm text-[#3A3027] leading-relaxed mb-5 italic">
-                  &ldquo;{t.quote}&rdquo;
-                </p>
-              </div>
-              <div className="pt-4 border-t border-[#F3ECE1]">
-                <p className="text-sm font-semibold text-[#1F1A16]">{t.customerName}</p>
-                <p className="text-xs text-[#6B5E52] mt-0.5">
-                  {t.locationRole} · <span className="text-[#9A6F26]">{t.productPurchased}</span>
-                </p>
-              </div>
-            </article>
-          )}
-        />
-      </section>
+      default:
+        return null;
+    }
+  }
+
+  return (
+    <div className="space-y-10 pb-16 relative z-20">
+      {effectiveSections.map((sec) => renderSectionItem(sec))}
     </div>
   );
 }

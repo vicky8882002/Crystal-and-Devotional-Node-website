@@ -89,11 +89,16 @@ export function CategoryPage({
   }, [products, activeCategorySlug, activeCategoryObj, searchQuery, sortOrder]);
 
   return (
-    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8 relative z-20">
+    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8 relative z-20">
       {/* Category Header Banner */}
       <SacredShowcaseHeader
         eyebrow="Category Showcase"
         title={activeCategoryObj ? activeCategoryObj.name : 'All Sacred Offerings'}
+        showSideIcons={activeCategoryObj ? activeCategoryObj.showSideIcons !== false : true}
+        leftIconKey={activeCategoryObj?.leftIconKey || 'default_ornament'}
+        rightIconKey={activeCategoryObj?.rightIconKey || 'default_ornament'}
+        leftIconUrl={activeCategoryObj?.leftIconUrl}
+        rightIconUrl={activeCategoryObj?.rightIconUrl}
         subtitle={
           activeCategoryObj
             ? activeCategoryObj.subtitle

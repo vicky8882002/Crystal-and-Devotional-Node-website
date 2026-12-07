@@ -27,6 +27,33 @@
   }
 }
 
+#storefront-shell {
+  font-family: var(--theme-body-font, var(--font-sans));
+  font-size: var(--theme-body-size, 15px);
+  color: var(--theme-body-color, #1F1A16);
+  background-color: var(--theme-page-bg, #FAF7F2);
+}
+
+#storefront-shell h1 {
+  font-family: var(--theme-h1-font, var(--font-display));
+  color: var(--theme-h1-color, #1F1A16);
+}
+
+#storefront-shell h2 {
+  font-family: var(--theme-h2-font, var(--font-display));
+  color: var(--theme-h2-color, #1F1A16);
+}
+
+@media (min-width: 768px) {
+  #storefront-shell h1 {
+    font-size: var(--theme-h1-size, 44px);
+  }
+
+  #storefront-shell h2 {
+    font-size: var(--theme-h2-size, 30px);
+  }
+}
+
 @keyframes festivalSnowFall {
   0% {
     transform: translate3d(0, -10vh, 0) rotate(0deg);

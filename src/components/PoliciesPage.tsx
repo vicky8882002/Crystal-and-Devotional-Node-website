@@ -10,7 +10,7 @@ export function PoliciesPage({websiteName = 'Advitya Sanatani Store'}: PoliciesP
   const [tab, setTab] = useState<PolicyTab>('privacy');
 
   return (
-    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-8">
+    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-8">
       <div>
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
           Store Governance &amp; Assurances

@@ -4999,6 +4999,7 @@ async function startServer() {
       ];
       const allowedIcons: MenuIconKey[] = [
         'none',
+        'default_ornament',
         'home',
         'grid',
         'sparkles',
@@ -5013,6 +5014,33 @@ async function startServer() {
         'lotus',
         'bell',
         'sun',
+        'angel',
+        'angel_wings',
+        'om',
+        'cross',
+        'crescent_star',
+        'khanda',
+        'star_david',
+        'dharmachakra',
+        'trishul',
+        'shankh',
+        'tarot_card',
+        'crystal_ball',
+        'third_eye',
+        'moon_phases',
+        'pendulum',
+        'palm_hand',
+        'zodiac_wheel',
+        'yoga_pose',
+        'chakra_wheel',
+        'namaste',
+        'mandala',
+        'diya',
+        'christmas_tree',
+        'snowflake',
+        'holi_colors',
+        'lantern',
+        'kalash',
       ];
 
       const sanitizeIconUrl = (url?: string): string => {
@@ -5134,6 +5162,8 @@ async function startServer() {
     db.settings = mergeSettings({
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
+      headerPreset: body.headerPreset ?? db.settings.headerPreset,
+      theme: body.theme ?? db.settings.theme,
       geolocationEnabled:
         typeof body.geolocationEnabled === 'boolean'
           ? body.geolocationEnabled

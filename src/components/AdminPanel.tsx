@@ -15,6 +15,7 @@ import {
   FileSpreadsheet,
   FolderTree,
   Globe,
+  GripVertical,
   ImagePlus,
   LayoutDashboard,
   LayoutTemplate,
@@ -24,6 +25,7 @@ import {
   Mail,
   MessageSquare,
   Package,
+  Palette,
   Plus,
   QrCode,
   Receipt,
@@ -56,6 +58,7 @@ import {
   type BackorderMode,
   type BannerBlock,
   type BannerMediaType,
+  type BrandLogoPreset,
   type CategoryHighlight,
   type CmsPostPage,
   type ContactInquiry,
@@ -63,9 +66,11 @@ import {
   type Coupon,
   type CurrencyCode,
   type CustomerProfile,
+  type EcommerceMenuPresetId,
   type EmailDispatchLog,
   type FestivalThemeKey,
   type GoogleReviewItem,
+  type HomepageSectionItem,
   type MenuIconKey,
   type MenuLinkType,
   type MenuSubItemConfig,
@@ -81,13 +86,21 @@ import {
   type ProductVariant,
   type StoreSettings,
   type TaxMode,
+  type ThemeTypographyAndColorConfig,
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../lib/storeTypes.ts';
+import {
+  DEFAULT_THEME_CONFIG,
+  ECOMMERCE_MENU_PRESETS,
+  THEME_FONT_OPTIONS,
+  buildEffectiveHomepageSections,
+  createDefaultElementorSection,
+} from '../lib/themeAndBuilder.ts';
 import {LOCALIZATION_LANGUAGES} from '../lib/validationAndPricing.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
-import {MenuIconGraphic} from './SacredArt.tsx';
+import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {
   AnalyticsAndFeedsTab,
   CmsPagesAndPostsTab,
@@ -102,6 +115,10 @@ import {
   ShippingAndTaxTab,
   downloadAuthenticatedBlob,
 } from './admin/AdminOperationsTabs.tsx';
+import {
+  ElementorSectionsBuilder,
+  SacredIconPicker,
+} from './admin/ElementorAndShortcodeEditors.tsx';
 
 interface AdminPanelProps {
   onCatalogUpdated: () => void;
@@ -428,6 +445,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
     'Namaste,\n\nA fresh lab-certified Himalayan Rudraksha batch is now live at our store.\n\nWarm regards,\nStore Team',
   );
   const [broadcastProductId, setBroadcastProductId] = useState('all');
+
+  const [dragHomeSectionIdx, setDragHomeSectionIdx] = useState<number | null>(null);
+  const [dragCategoryIdx, setDragCategoryIdx] = useState<number | null>(null);
+  const [dragMenuIdx, setDragMenuIdx] = useState<number | null>(null);
+  const [expandedBuilderSectionId, setExpandedBuilderSectionId] = useState<string | null>(null);
+  const [quickHomeCatName, setQuickHomeCatName] = useState('');
+  const [quickHomeCatSub, setQuickHomeCatSub] = useState('');
 
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -2292,7 +2316,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       </aside>
 
       {/* Main Full-Screen Workspace */}
-      <div className="flex-1 w-full max-w-none py-6 px-0 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
+      <div className="flex-1 w-full max-w-none py-6 px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
         {feedbackMsg && (
           <div className="mb-6 px-4 py-3 bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-[#1F4E2C] rounded-md text-sm font-medium flex items-center justify-between">
             <span>{feedbackMsg}</span>
@@ -4408,19 +4432,49 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-6 space-y-3">
                   <label className="block text-xs font-semibold text-[#4A3F35]">
-                    Store Brand Logo (Used in Header, Search &amp; Mobile Drawer)
+                    Store Brand Logo Preset (Lotus, Angel Logo, Om, Cross, Tarot, or Custom Upload)
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['lotus', 'Sacred Lotus'],
+                        ['angel', 'Angel Logo'],
+                        ['om', 'Om (ॐ)'],
+                        ['cross', 'Cross'],
+                        ['tarot', 'Tarot Arcana'],
+                        ['custom', 'Custom Image URL'],
+                      ] as Array<[BrandLogoPreset, string]>
+                    ).map(([presetKey, presetLabel]) => (
+                      <button
+                        key={presetKey}
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              brandLogoPreset: presetKey,
+                              ...(presetKey !== 'custom' ? {brandLogoUrl: ''} : {}),
+                            },
+                          })
+                        }
+                        className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                          (settings.homepage.brandLogoPreset || 'lotus') === presetKey
+                            ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                            : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#B58938]'
+                        }`}
+                      >
+                        {presetLabel}
+                      </button>
+                    ))}
+                  </div>
                   <div className="flex items-center gap-3">
                     <div className="w-14 h-14 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] flex items-center justify-center overflow-hidden shrink-0">
-                      {settings.homepage.brandLogoUrl ? (
-                        <ResilientImage
-                          src={settings.homepage.brandLogoUrl}
-                          alt="Brand Logo"
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
-                        <span className="text-[11px] text-[#8C7E70]">Default Lotus</span>
-                      )}
+                      <BrandLogoMark
+                        logoUrl={settings.homepage.brandLogoUrl}
+                        logoPreset={settings.homepage.brandLogoPreset || 'lotus'}
+                        alt={settings.websiteName}
+                      />
                     </div>
                     <div className="flex-1 space-y-2">
                       <div className="flex flex-wrap gap-2">
@@ -4435,7 +4489,11 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                                   prev
                                     ? {
                                         ...prev,
-                                        homepage: {...prev.homepage, brandLogoUrl: url},
+                                        homepage: {
+                                          ...prev.homepage,
+                                          brandLogoPreset: 'custom',
+                                          brandLogoUrl: url,
+                                        },
                                       }
                                     : prev,
                                 ),
@@ -4450,7 +4508,11 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                             onClick={() =>
                               setSettings({
                                 ...settings,
-                                homepage: {...settings.homepage, brandLogoUrl: ''},
+                                homepage: {
+                                  ...settings.homepage,
+                                  brandLogoPreset: 'lotus',
+                                  brandLogoUrl: '',
+                                },
                               })
                             }
                             className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
@@ -4465,7 +4527,11 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                         onChange={(e) =>
                           setSettings({
                             ...settings,
-                            homepage: {...settings.homepage, brandLogoUrl: e.target.value},
+                            homepage: {
+                              ...settings.homepage,
+                              brandLogoPreset: e.target.value.trim() ? 'custom' : (settings.homepage.brandLogoPreset || 'lotus'),
+                              brandLogoUrl: e.target.value,
+                            },
                           })
                         }
                         placeholder="Optional custom logo URL or /uploads/..."
@@ -4534,6 +4600,469 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 </div>
               </div>
             </div>
+
+            {/* 0A. Drag-and-Drop Homepage Section Builder + Theme Colors & Typography */}
+            {(() => {
+              const orderedSections = buildEffectiveHomepageSections(settings.homepage);
+              const updateSectionsOrder = (nextSecs: HomepageSectionItem[]) => {
+                setSettings({
+                  ...settings,
+                  homepage: {...settings.homepage, sectionOrder: nextSecs},
+                });
+              };
+              const moveSection = (from: number, to: number) => {
+                if (to < 0 || to >= orderedSections.length || from === to) return;
+                const copy = [...orderedSections];
+                const [moved] = copy.splice(from, 1);
+                copy.splice(to, 0, moved);
+                updateSectionsOrder(copy);
+              };
+
+              const activeTheme: ThemeTypographyAndColorConfig = {
+                ...DEFAULT_THEME_CONFIG,
+                ...(settings.theme || {}),
+              };
+              const patchTheme = <K extends keyof ThemeTypographyAndColorConfig>(
+                k: K,
+                v: ThemeTypographyAndColorConfig[K],
+              ) => {
+                setSettings({
+                  ...settings,
+                  theme: {...activeTheme, [k]: v},
+                });
+              };
+
+              return (
+                <>
+                  <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                      <div>
+                        <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                          Drag-and-Drop Homepage Layout, Categories, Banners &amp; Elementor Sections
+                        </h2>
+                        <p className="text-xs text-[#6B5E52]">
+                          Drag rows up or down (or use arrows) to reorder Homepage sections, toggle visibility, or insert new Categories, Full/Split Banners, and Elementor Visual Sections.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newSec: HomepageSectionItem = {
+                              id: `sec-banner-${Date.now().toString(36)}`,
+                              type: 'custom_banner',
+                              title: 'Custom Promo Banner (Full)',
+                              enabled: true,
+                              bannerLayout: 'full',
+                              banner: {
+                                eyebrow: 'Special Sanctum Showcase',
+                                title: 'Authentic Handcrafted Offerings',
+                                subtitle: 'Certified purity delivered across India and worldwide.',
+                                ctaLabel: 'Explore Collection',
+                                targetCategory: 'All',
+                                imageUrl: '/src/assets/images/banner_summer_sanctum_1796473100604.jpg',
+                              },
+                            };
+                            updateSectionsOrder([...orderedSections, newSec]);
+                            setExpandedBuilderSectionId(newSec.id);
+                          }}
+                          className="px-3 py-1.5 rounded bg-[#FAF7F2] border border-[#CDBEAA] font-semibold hover:border-[#7A241D] cursor-pointer"
+                        >
+                          + Add Custom Banner
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const sec = createDefaultElementorSection(2);
+                            const newSec: HomepageSectionItem = {
+                              id: `sec-el-${Date.now().toString(36)}`,
+                              type: 'elementor_section',
+                              title: `Elementor: ${sec.title}`,
+                              enabled: true,
+                              elementorSection: sec,
+                            };
+                            updateSectionsOrder([...orderedSections, newSec]);
+                            setExpandedBuilderSectionId(newSec.id);
+                          }}
+                          className="px-3 py-1.5 rounded bg-[#7A241D] text-white font-semibold hover:bg-[#621B15] cursor-pointer"
+                        >
+                          + Add Elementor Section
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Quick Add Category Section directly from Homepage Builder */}
+                    <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex flex-wrap items-end gap-2.5 text-xs">
+                      <div className="flex-1 min-w-[180px]">
+                        <label className="block font-semibold text-[#4A3F35] mb-1">
+                          Quick Add New Category To Homepage
+                        </label>
+                        <input
+                          type="text"
+                          value={quickHomeCatName}
+                          onChange={(e) => setQuickHomeCatName(e.target.value)}
+                          placeholder="e.g. Tarot & Angel Healing"
+                          className="w-full px-3 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-[180px]">
+                        <label className="block font-semibold text-[#4A3F35] mb-1">
+                          Category Subtitle
+                        </label>
+                        <input
+                          type="text"
+                          value={quickHomeCatSub}
+                          onChange={(e) => setQuickHomeCatSub(e.target.value)}
+                          placeholder="Curated decks, crystals & sacred charms"
+                          className="w-full px-3 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!quickHomeCatName.trim()) return;
+                          const res = await fetch('/api/admin/categories', {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${token}`,
+                            },
+                            body: JSON.stringify({
+                              name: quickHomeCatName.trim(),
+                              slug: slugify(quickHomeCatName.trim()),
+                              subtitle: quickHomeCatSub.trim() || `Curated ${quickHomeCatName.trim()}`,
+                              imageUrl: '/src/assets/images/banner_summer_sanctum_1796473100604.jpg',
+                              showOnHome: true,
+                            }),
+                          });
+                          if (res.ok) {
+                            setQuickHomeCatName('');
+                            setQuickHomeCatSub('');
+                            await fetchAdminData(token);
+                            onCatalogUpdated();
+                            setFeedbackMsg('Added new Category Section to Homepage builder!');
+                          }
+                        }}
+                        className="px-4 py-2 rounded bg-[#1F1A16] text-white font-semibold cursor-pointer shrink-0"
+                      >
+                        + Add Category Section
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      {orderedSections.map((sec, idx) => {
+                        const isExpanded = expandedBuilderSectionId === sec.id;
+                        return (
+                          <div
+                            key={sec.id}
+                            draggable
+                            onDragStart={() => setDragHomeSectionIdx(idx)}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => {
+                              if (dragHomeSectionIdx !== null) moveSection(dragHomeSectionIdx, idx);
+                              setDragHomeSectionIdx(null);
+                            }}
+                            className="border border-[#E4D9C8] rounded-lg bg-[#FAF7F2] overflow-hidden"
+                          >
+                            <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <GripVertical className="w-4 h-4 text-[#6B5E52] cursor-grab shrink-0" />
+                                <span className="px-2 py-0.5 rounded bg-white border border-[#E4D9C8] text-[10px] font-bold uppercase text-[#9A6F26] shrink-0">
+                                  {sec.type.replace('_', ' ')}
+                                </span>
+                                <input
+                                  value={sec.title}
+                                  onChange={(e) => {
+                                    const copy = [...orderedSections];
+                                    copy[idx] = {...sec, title: e.target.value};
+                                    updateSectionsOrder(copy);
+                                  }}
+                                  className="px-2 py-1 border border-transparent hover:border-[#E4D9C8] focus:border-[#7A241D] rounded bg-transparent focus:bg-white font-semibold text-[#1F1A16] min-w-[200px]"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                {(sec.type === 'custom_banner' || sec.type === 'elementor_section') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedBuilderSectionId(isExpanded ? null : sec.id)}
+                                    className="px-2.5 py-1 rounded bg-white border border-[#CDBEAA] font-semibold text-[#7A241D] cursor-pointer"
+                                  >
+                                    {isExpanded ? 'Hide Editor' : 'Edit Design'}
+                                  </button>
+                                )}
+                                <label className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8] cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={sec.enabled !== false}
+                                    onChange={(e) => {
+                                      const copy = [...orderedSections];
+                                      copy[idx] = {...sec, enabled: e.target.checked};
+                                      updateSectionsOrder(copy);
+                                    }}
+                                    className="accent-[#7A241D]"
+                                  />
+                                  <span>Visible</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveSection(idx, idx - 1)}
+                                  className="p-1.5 rounded bg-white border border-[#E4D9C8] disabled:opacity-40 cursor-pointer"
+                                  aria-label="Move section up"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === orderedSections.length - 1}
+                                  onClick={() => moveSection(idx, idx + 1)}
+                                  className="p-1.5 rounded bg-white border border-[#E4D9C8] disabled:opacity-40 cursor-pointer"
+                                  aria-label="Move section down"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                {(sec.type === 'custom_banner' || sec.type === 'elementor_section') && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSectionsOrder(orderedSections.filter((_, i) => i !== idx))
+                                    }
+                                    className="p-1.5 rounded bg-white border border-[#E4D9C8] text-[#7A241D] cursor-pointer"
+                                    aria-label="Remove section"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {isExpanded && sec.type === 'custom_banner' && sec.banner && (
+                              <div className="p-4 bg-white border-t border-[#E4D9C8] space-y-3">
+                                <div className="flex items-center gap-3">
+                                  <label className="font-semibold">Layout:</label>
+                                  <select
+                                    value={sec.bannerLayout || 'full'}
+                                    onChange={(e) => {
+                                      const layout = e.target.value as 'full' | 'split';
+                                      const copy = [...orderedSections];
+                                      copy[idx] = {
+                                        ...sec,
+                                        bannerLayout: layout,
+                                        bannerRight:
+                                          layout === 'split' && !sec.bannerRight
+                                            ? {...sec.banner!, title: `${sec.banner!.title} · Right Banner`}
+                                            : sec.bannerRight,
+                                      };
+                                      updateSectionsOrder(copy);
+                                    }}
+                                    className="px-2.5 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  >
+                                    <option value="full">1 Whole-Width Banner</option>
+                                    <option value="split">1/2 + 1/2 Split Banner Pair</option>
+                                  </select>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                  {(sec.bannerLayout === 'split'
+                                    ? (['banner', 'bannerRight'] as const)
+                                    : (['banner'] as const)
+                                  ).map((bKey) => {
+                                    const blk = sec[bKey];
+                                    if (!blk) return null;
+                                    const patchBlk = (p: Partial<BannerBlock>) => {
+                                      const copy = [...orderedSections];
+                                      copy[idx] = {...sec, [bKey]: {...blk, ...p}};
+                                      updateSectionsOrder(copy);
+                                    };
+                                    return (
+                                      <div key={bKey} className="p-3 rounded border border-[#E4D9C8] bg-[#FAF7F2] space-y-2">
+                                        <p className="font-semibold uppercase text-[10px] text-[#7A241D]">
+                                          {bKey === 'bannerRight' ? 'Right Half Banner' : 'Primary Banner'}
+                                        </p>
+                                        <input value={blk.eyebrow} onChange={(e) => patchBlk({eyebrow: e.target.value})} placeholder="Eyebrow" className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white" />
+                                        <input value={blk.title} onChange={(e) => patchBlk({title: e.target.value})} placeholder="Headline" className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white" />
+                                        <input value={blk.subtitle} onChange={(e) => patchBlk({subtitle: e.target.value})} placeholder="Subtitle" className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white" />
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <input value={blk.ctaLabel} onChange={(e) => patchBlk({ctaLabel: e.target.value})} placeholder="CTA Button Label" className="px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white" />
+                                          <select value={blk.targetCategory} onChange={(e) => patchBlk({targetCategory: e.target.value})} className="px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white">
+                                            <option value="All">All Offerings</option>
+                                            {settings.homepage.categories.map((c) => (
+                                              <option key={c.id} value={c.name}>{c.name}</option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                        <div className="flex gap-2">
+                                          <input value={blk.imageUrl} onChange={(e) => patchBlk({imageUrl: e.target.value})} placeholder="Image URL" className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white" />
+                                          <label className="px-2.5 py-1.5 bg-white border border-[#CDBEAA] rounded font-semibold cursor-pointer">
+                                            Img
+                                            <input type="file" accept="image/*" onChange={(e) => handleCmsImageUpload(`${sec.id}-${bKey}`, e, (url) => patchBlk({imageUrl: url}))} className="sr-only" />
+                                          </label>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            {isExpanded && sec.type === 'elementor_section' && sec.elementorSection && (
+                              <div className="p-4 bg-white border-t border-[#E4D9C8]">
+                                <ElementorSectionsBuilder
+                                  sections={[sec.elementorSection]}
+                                  categories={settings.homepage.categories}
+                                  uploadMedia={uploadServerImage}
+                                  onChange={(updatedList) => {
+                                    if (updatedList.length === 0) {
+                                      updateSectionsOrder(orderedSections.filter((_, i) => i !== idx));
+                                      return;
+                                    }
+                                    const copy = [...orderedSections];
+                                    copy[idx] = {
+                                      ...sec,
+                                      title: `Elementor: ${updatedList[0].title}`,
+                                      elementorSection: updatedList[0],
+                                    };
+                                    updateSectionsOrder(copy);
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Theme Colors & Typography Customizer (Header, Footer, H1, H2, Paragraph Fonts & Colors) */}
+                  <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                      <div className="flex items-center gap-2">
+                        <Palette className="w-5 h-5 text-[#7A241D]" />
+                        <div>
+                          <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                            Storefront Theme Colors &amp; Typography (Header, Footer, H1, H2, Paragraph)
+                          </h2>
+                          <p className="text-xs text-[#6B5E52]">
+                            Customize website header colors, announcement bar, footer colors, page background, and H1 / H2 / paragraph font families, colors, and sizes.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSettings({...settings, theme: DEFAULT_THEME_CONFIG})}
+                        className="px-3 py-1.5 rounded bg-[#FAF7F2] border border-[#CDBEAA] font-semibold cursor-pointer"
+                      >
+                        Reset Theme Defaults
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                      {(
+                        [
+                          ['headerBgColor', 'Header BG'],
+                          ['headerTextColor', 'Header Text'],
+                          ['headerAccentColor', 'Header Accent'],
+                          ['headerBorderColor', 'Header Border'],
+                          ['announcementBgColor', 'Top Bar BG'],
+                          ['announcementTextColor', 'Top Bar Text'],
+                          ['footerBgColor', 'Footer BG'],
+                          ['footerTextColor', 'Footer Text'],
+                          ['footerLinkColor', 'Footer Links'],
+                          ['pageBgColor', 'Page Canvas BG'],
+                          ['surfaceBgColor', 'Card Surface'],
+                          ['primaryAccentColor', 'Primary Accent'],
+                        ] as Array<[keyof ThemeTypographyAndColorConfig, string]>
+                      ).map(([field, label]) => (
+                        <label
+                          key={field}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]"
+                        >
+                          <span className="font-medium text-[#1F1A16]">{label}</span>
+                          <input
+                            type="color"
+                            value={String(activeTheme[field])}
+                            onChange={(e) => patchTheme(field, e.target.value)}
+                            className="w-7 h-6 rounded cursor-pointer border border-[#CDBEAA]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#F3ECE1]">
+                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+                        <p className="font-semibold text-[#7A241D]">H1 Main Hero Headings</p>
+                        <select
+                          value={activeTheme.h1Font}
+                          onChange={(e) => patchTheme('h1Font', e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+                        >
+                          {THEME_FONT_OPTIONS.map((f) => (
+                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>Color</span>
+                            <input type="color" value={activeTheme.h1Color} onChange={(e) => patchTheme('h1Color', e.target.value)} className="w-6 h-5 cursor-pointer" />
+                          </label>
+                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>px</span>
+                            <input type="number" min={24} max={84} value={activeTheme.h1SizePx} onChange={(e) => patchTheme('h1SizePx', Number(e.target.value) || 44)} className="w-12 text-right tabular-nums" />
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+                        <p className="font-semibold text-[#7A241D]">H2 Section Headings</p>
+                        <select
+                          value={activeTheme.h2Font}
+                          onChange={(e) => patchTheme('h2Font', e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+                        >
+                          {THEME_FONT_OPTIONS.map((f) => (
+                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>Color</span>
+                            <input type="color" value={activeTheme.h2Color} onChange={(e) => patchTheme('h2Color', e.target.value)} className="w-6 h-5 cursor-pointer" />
+                          </label>
+                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>px</span>
+                            <input type="number" min={18} max={64} value={activeTheme.h2SizePx} onChange={(e) => patchTheme('h2SizePx', Number(e.target.value) || 30)} className="w-12 text-right tabular-nums" />
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+                        <p className="font-semibold text-[#7A241D]">Paragraph &amp; Body Copy</p>
+                        <select
+                          value={activeTheme.bodyFont}
+                          onChange={(e) => patchTheme('bodyFont', e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+                        >
+                          {THEME_FONT_OPTIONS.map((f) => (
+                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>Color</span>
+                            <input type="color" value={activeTheme.bodyColor} onChange={(e) => patchTheme('bodyColor', e.target.value)} className="w-6 h-5 cursor-pointer" />
+                          </label>
+                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                            <span>px</span>
+                            <input type="number" min={12} max={24} value={activeTheme.bodySizePx} onChange={(e) => patchTheme('bodySizePx', Number(e.target.value) || 15)} className="w-12 text-right tabular-nums" />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             {/* 0B. Storefront Pages Countdown Timer (Home Hero, Category, Product, Cart & Info Pages) */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
@@ -5985,13 +6514,32 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   updateCatField({[key]: {...existingBanner, ...patch}});
                 };
 
+                const moveCategory = (from: number, to: number) => {
+                  if (to < 0 || to >= settings.homepage.categories.length || from === to) return;
+                  const nextCats = [...settings.homepage.categories];
+                  const [moved] = nextCats.splice(from, 1);
+                  nextCats.splice(to, 0, moved);
+                  setSettings({
+                    ...settings,
+                    homepage: {...settings.homepage, categories: nextCats},
+                  });
+                };
+
                 return (
                   <div
                     key={cat.id}
+                    draggable
+                    onDragStart={() => setDragCategoryIdx(idx)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragCategoryIdx !== null) moveCategory(dragCategoryIdx, idx);
+                      setDragCategoryIdx(null);
+                    }}
                     className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-4">
                       <div className="flex items-center gap-4">
+                        <GripVertical className="w-5 h-5 text-[#6B5E52] cursor-grab shrink-0" />
                         <div className="w-16 h-16 rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1] shrink-0">
                           <ResilientImage
                             src={cat.imageUrl}
@@ -6011,6 +6559,24 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                       </div>
 
                       <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveCategory(idx, idx - 1)}
+                          className="p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] disabled:opacity-40 cursor-pointer"
+                          aria-label="Move category up"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === settings.homepage.categories.length - 1}
+                          onClick={() => moveCategory(idx, idx + 1)}
+                          className="p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] disabled:opacity-40 cursor-pointer"
+                          aria-label="Move category down"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           disabled={savingCategory}
@@ -6135,6 +6701,61 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                       </div>
                     </div>
 
+                    {/* Category Showcase Side Decorative Icons (Left & Right ON/OFF + Icon Pickers) */}
+                    <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#1F1A16]">
+                            Category Heading Left &amp; Right Decorative Icons
+                          </p>
+                          <p className="text-[11px] text-[#6B5E52]">
+                            Switch side icons ON/OFF or assign Tarot, Palm Reading, Angel, Om, Cross, Yoga, or Festival icons to the left &amp; right of &ldquo;{cat.name}&rdquo;.
+                          </p>
+                        </div>
+                        <label className="inline-flex items-center gap-2 font-semibold text-[#7A241D] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cat.showSideIcons !== false}
+                            onChange={(e) => updateCatField({showSideIcons: e.target.checked})}
+                            className="accent-[#7A241D]"
+                          />
+                          <span>Side Icons ({cat.showSideIcons !== false ? 'ON' : 'OFF'})</span>
+                        </label>
+                      </div>
+                      {cat.showSideIcons !== false && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <SacredIconPicker
+                              label="Left Side Icon"
+                              value={cat.leftIconKey || 'default_ornament'}
+                              allowDefaultOrnament
+                              onChange={(k) => updateCatField({leftIconKey: k})}
+                            />
+                            <input
+                              value={cat.leftIconUrl || ''}
+                              onChange={(e) => updateCatField({leftIconUrl: e.target.value})}
+                              placeholder="Optional Custom Left Icon Image URL"
+                              className="w-full px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <SacredIconPicker
+                              label="Right Side Icon"
+                              value={cat.rightIconKey || 'default_ornament'}
+                              allowDefaultOrnament
+                              onChange={(k) => updateCatField({rightIconKey: k})}
+                            />
+                            <input
+                              value={cat.rightIconUrl || ''}
+                              onChange={(e) => updateCatField({rightIconUrl: e.target.value})}
+                              placeholder="Optional Custom Right Icon Image URL"
+                              className="w-full px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
                     {/* 1/2 Left, 1/2 Right & 1 Full Banner editors (Image OR Video) */}
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
                       {(
@@ -6247,17 +6868,16 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 3D: Navigation Menu Builder (Rename, Reorder, Create, External Links) */}
+        {/* TAB 3D: 15 E-Commerce Menu Presets & Navigation Menu Builder */}
         {activeTab === 'menu' && settings && (
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  Navigation Menu Builder
+                  15 E-Commerce Menu Presets &amp; Navigation Builder
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Rename header links, map to any category page, reorder navigation, or add custom
-                  external links (e.g. Blog, WhatsApp catalog, YouTube aarti).
+                  Switch between 15 curated header &amp; menu styles with distinct display features, drag menu items to reorder, assign 44+ Sacred/Tarot/Palm/Angel/Festival icons, or add sub-menus.
                 </p>
               </div>
               <button
@@ -6266,8 +6886,88 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 onClick={() => handleSaveSettings(settings)}
                 className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
               >
-                {savingSettings ? 'Saving Menu...' : 'Save Navigation Menu'}
+                {savingSettings ? 'Saving Menu...' : 'Save Navigation & Header Style'}
               </button>
+            </div>
+
+            {/* 15 Switchable E-Commerce Header & Menu Style Presets */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="border-b border-[#F3ECE1] pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                    Switch Storefront Header &amp; Menu Style (15 Options)
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Active Style:{' '}
+                    <strong className="text-[#7A241D]">
+                      {ECOMMERCE_MENU_PRESETS.find((p) => p.id === (settings.headerPreset || 'sanctum_classic'))?.name || 'Sanctum Classic Centered'}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {ECOMMERCE_MENU_PRESETS.map((preset) => {
+                  const isSelected = (settings.headerPreset || 'sanctum_classic') === preset.id;
+                  return (
+                    <div
+                      key={preset.id}
+                      className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                        isSelected
+                          ? 'border-[#7A241D] bg-[#FAF7F2] shadow-xs'
+                          : 'border-[#E4D9C8] bg-white hover:border-[#B58938]'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-display text-base font-semibold text-[#1F1A16]">
+                            {preset.name}
+                          </p>
+                          {isSelected && (
+                            <span className="px-2 py-0.5 rounded bg-[#7A241D] text-white text-[10px] font-bold shrink-0">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-semibold text-[#9A6F26]">
+                          Style: {preset.inspiredBy}
+                        </p>
+                        <p className="text-[11px] text-[#4A3F35] leading-relaxed">
+                          {preset.description}
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {preset.displayFeatures.map((feat) => (
+                            <span
+                              key={feat}
+                              className="px-1.5 py-0.5 rounded bg-[#F3ECE1] text-[#4A3F35] text-[10px]"
+                            >
+                              {feat}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              headerPreset: preset.id as EcommerceMenuPresetId,
+                            })
+                          }
+                          className={`flex-1 py-1.5 rounded font-semibold cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#7A241D] text-white'
+                              : 'bg-[#FAF7F2] border border-[#CDBEAA] text-[#1F1A16] hover:border-[#7A241D]'
+                          }`}
+                        >
+                          {isSelected ? 'Selected Header Layout' : 'Use This Menu Style'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Add New Menu Item */}
@@ -6408,6 +7108,18 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   return (
                     <div
                       key={item.id}
+                      draggable
+                      onDragStart={() => setDragMenuIdx(idx)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragMenuIdx !== null && dragMenuIdx !== idx) {
+                          const next = [...settings.menu];
+                          const [moved] = next.splice(dragMenuIdx, 1);
+                          next.splice(idx, 0, moved);
+                          setSettings({...settings, menu: next});
+                        }
+                        setDragMenuIdx(null);
+                      }}
                       className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
                     >
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
@@ -6416,6 +7128,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                             Display Name
                           </label>
                           <div className="flex items-center gap-2">
+                            <GripVertical className="w-4 h-4 text-[#6B5E52] cursor-grab shrink-0" />
                             <span className="w-7 h-7 rounded border border-[#E4D9C8] bg-white flex items-center justify-center shrink-0">
                               <MenuIconGraphic
                                 iconKey={item.iconKey}
@@ -6437,25 +7150,18 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                         </div>
 
                         <div className="lg:col-span-2">
-                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
-                            Small Icon / Logo
-                          </label>
-                          <div className="flex items-center gap-1">
-                            <select
-                              value={item.iconKey || 'none'}
-                              onChange={(e) => {
-                                const next = [...settings.menu];
-                                next[idx] = {...item, iconKey: e.target.value as MenuIconKey};
-                                setSettings({...settings, menu: next});
-                              }}
-                              className="w-full px-2 py-1.5 text-[11px] border border-[#E4D9C8] rounded bg-white"
-                            >
-                              {MENU_ICON_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
+                          <div className="flex items-end gap-1">
+                            <div className="flex-1 min-w-0">
+                              <SacredIconPicker
+                                label="Sacred / Utility Icon"
+                                value={item.iconKey || 'none'}
+                                onChange={(k) => {
+                                  const next = [...settings.menu];
+                                  next[idx] = {...item, iconKey: k};
+                                  setSettings({...settings, menu: next});
+                                }}
+                              />
+                            </div>
                             <label
                               title="Upload custom small icon/logo"
                               className="px-2 py-1.5 text-[10px] font-semibold bg-white border border-[#CDBEAA] rounded cursor-pointer shrink-0"
@@ -6694,26 +7400,19 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                               />
                             </div>
                             <div className="md:col-span-2 flex items-center gap-1">
-                              <select
-                                value={sub.iconKey || 'none'}
-                                onChange={(e) => {
-                                  const nextSubs = [...subList];
-                                  nextSubs[subIdx] = {
-                                    ...sub,
-                                    iconKey: e.target.value as MenuIconKey,
-                                  };
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, children: nextSubs};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                className="w-full px-1.5 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                              >
-                                {MENU_ICON_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="flex-1 min-w-0">
+                                <SacredIconPicker
+                                  label=""
+                                  value={sub.iconKey || 'none'}
+                                  onChange={(k) => {
+                                    const nextSubs = [...subList];
+                                    nextSubs[subIdx] = {...sub, iconKey: k};
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                />
+                              </div>
                               <label
                                 title="Upload sub-item icon"
                                 className="px-1.5 py-1 text-[10px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer"
@@ -8675,6 +9374,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
           <CmsPagesAndPostsTab
             token={token}
             pages={cmsPages}
+            categories={settings?.homepage.categories || []}
             uploadImage={uploadServerImage}
             onRefreshPages={() => fetchAdminData(token)}
             onFeedback={setFeedbackMsg}

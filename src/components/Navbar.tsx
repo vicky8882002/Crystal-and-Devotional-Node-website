@@ -14,13 +14,17 @@ import {createPortal} from 'react-dom';
 import {
   CURRENCY_META,
   formatCurrency,
+  type BrandLogoPreset,
   type CurrencyCode,
+  type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
   type MenuItemConfig,
   type MenuLinkType,
   type MenuSubItemConfig,
   type Product,
+  type ThemeTypographyAndColorConfig,
 } from '../lib/storeTypes.ts';
+import {DEFAULT_THEME_CONFIG, getMenuPresetSpec} from '../lib/themeAndBuilder.ts';
 import {LOCALIZATION_LANGUAGES, tUi} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
@@ -49,6 +53,9 @@ interface NavbarProps {
   language?: string;
   customerName?: string;
   brandLogoUrl?: string;
+  brandLogoPreset?: BrandLogoPreset;
+  headerPreset?: EcommerceMenuPresetId;
+  theme?: ThemeTypographyAndColorConfig;
   menuItems: MenuItemConfig[];
   products: Product[];
   festival?: FestivalRuntimeInfo;
@@ -70,6 +77,9 @@ export function Navbar({
   language = 'en',
   customerName,
   brandLogoUrl,
+  brandLogoPreset = 'lotus',
+  headerPreset = 'sanctum_classic',
+  theme,
   menuItems,
   products,
   festival,
@@ -87,9 +97,21 @@ export function Navbar({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const dropdownContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const preset = getMenuPresetSpec(headerPreset);
+  const activeTheme = theme || DEFAULT_THEME_CONFIG;
   const activeCurrencies: CurrencyCode[] =
     enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
   const visibleMenu = menuItems.filter((item) => item.enabled !== false);
+
+  const isSingleRowInline =
+    preset.navLayout === 'single_row_minimal' ||
+    preset.navLayout === 'athletic_center' ||
+    preset.navLayout === 'split_highlight_cta';
+  const isCenteredLogoSplit =
+    preset.navLayout === 'centered_logo_split' ||
+    preset.navLayout === 'luxury_gold_emblem';
+  const isDrawerOnly = preset.navLayout === 'drawer_editorial';
+  const isDarkNavBar = preset.navLayout === 'dark_high_contrast';
 
   useEffect(() => {
     if (searchOpen) {
@@ -177,15 +199,184 @@ export function Navbar({
     onSelectProduct(slug);
   }
 
+  function renderNavItems(darkTextSurface = false, limit?: number) {
+    const itemsToShow = typeof limit === 'number' ? visibleMenu.slice(0, limit) : visibleMenu;
+    return itemsToShow.map((item) => {
+      const subItems = (item.children || []).filter((s) => s.enabled !== false);
+      const hasSub = subItems.length > 0;
+      const active = resolveIsActive(item.linkType, item.categorySlug, item.pageSlug);
+      const isOpen = openDropdownId === item.id;
+      const showIcon = preset.showIcons || item.iconKey === 'angel' || item.iconKey === 'om';
+
+      const baseLinkColor = darkTextSurface
+        ? active
+          ? '#F2D89B'
+          : '#FAF7F2'
+        : active || isOpen
+          ? activeTheme.headerAccentColor
+          : activeTheme.headerTextColor;
+
+      const textCaseClass = preset.uppercaseLinks ? 'uppercase tracking-wider text-[11px]' : 'text-[13px]';
+
+      if (item.linkType === 'external' && item.externalUrl && !hasSub) {
+        return (
+          <a
+            key={item.id}
+            href={item.externalUrl}
+            target={item.openInNewTab ? '_blank' : undefined}
+            rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
+            style={{color: baseLinkColor}}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 ${textCaseClass}`}
+          >
+            {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
+            <span>{item.label}</span>
+          </a>
+        );
+      }
+
+      if (hasSub) {
+        return (
+          <div
+            key={item.id}
+            className="relative"
+            onMouseEnter={() => setOpenDropdownId(item.id)}
+            onMouseLeave={() => setOpenDropdownId((curr) => (curr === item.id ? null : curr))}
+          >
+            <button
+              type="button"
+              onClick={() => setOpenDropdownId((curr) => (curr === item.id ? null : item.id))}
+              aria-expanded={isOpen}
+              style={{color: baseLinkColor}}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${textCaseClass} ${
+                active || isOpen ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'
+              }`}
+            >
+              {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
+              <span>{item.label}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {isOpen && (
+              <div className="absolute left-0 top-full pt-1 w-64 z-50">
+                <div className="bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl shadow-xl p-1.5 space-y-0.5 text-[#1F1A16]">
+                  {item.linkType !== 'external' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
+                      }
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#F3ECE1]/70 hover:bg-[#F3ECE1] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <span>View All {item.label}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {subItems.map((sub: MenuSubItemConfig) =>
+                    sub.linkType === 'external' && sub.externalUrl ? (
+                      <a
+                        key={sub.id}
+                        href={sub.externalUrl}
+                        target={sub.openInNewTab ? '_blank' : undefined}
+                        rel={sub.openInNewTab ? 'noopener noreferrer' : undefined}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1F1A16] hover:bg-white rounded-lg transition-colors"
+                      >
+                        <MenuIconGraphic
+                          iconKey={sub.iconKey}
+                          iconUrl={sub.iconUrl}
+                          className="w-4 h-4"
+                        />
+                        <span className="truncate">{sub.label}</span>
+                      </a>
+                    ) : (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() =>
+                          handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
+                        }
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1F1A16] hover:bg-white rounded-lg transition-colors text-left cursor-pointer"
+                      >
+                        <MenuIconGraphic
+                          iconKey={sub.iconKey}
+                          iconUrl={sub.iconUrl}
+                          className="w-4 h-4"
+                        />
+                        <span className="truncate">{sub.label}</span>
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (item.linkType === 'admin') {
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => handleNavAction('admin')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              active
+                ? 'bg-[#1F1A16] text-[#FAF7F2] border-[#1F1A16]'
+                : darkTextSurface
+                  ? 'border-[#FAF7F2]/40 text-[#FAF7F2] hover:bg-white/10'
+                  : 'border-[#E4D9C8] text-[#1F1A16] hover:bg-[#F3ECE1]'
+            }`}
+          >
+            <MenuIconGraphic
+              iconKey={item.iconKey || 'shield'}
+              iconUrl={item.iconUrl}
+              className="w-3.5 h-3.5"
+            />
+            <span>{item.label}</span>
+          </button>
+        );
+      }
+
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => handleNavAction(item.linkType, item.categorySlug, item.pageSlug)}
+          style={{color: baseLinkColor}}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${textCaseClass} ${
+            active ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'
+          }`}
+        >
+          {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
+          <span>{item.label}</span>
+        </button>
+      );
+    });
+  }
+
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E4D9C8]">
+      <header
+        style={{
+          backgroundColor: activeTheme.headerBgColor,
+          color: activeTheme.headerTextColor,
+          borderColor: activeTheme.headerBorderColor,
+        }}
+        className="sticky top-0 z-40 backdrop-blur-md border-b"
+      >
         {/* Top Announcement & Quick Utility Bar */}
-        <div className="bg-[#1F1A16] text-[#FAF7F2] text-xs py-2 px-0 min-[1501px]:px-8">
+        <div
+          style={{
+            backgroundColor: activeTheme.announcementBgColor,
+            color: activeTheme.announcementTextColor,
+          }}
+          className="text-xs py-2 px-3.5 sm:px-5 md:px-4 min-[1501px]:px-8"
+        >
           <div className="w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 tracking-wide">
+            <div className="flex items-center gap-2 tracking-wide min-w-0">
               <Sparkles className="w-3.5 h-3.5 text-[#E8C67A] shrink-0" />
-              <span>
+              <span className="truncate sm:whitespace-normal">
                 {festival && festival.activeTheme !== 'off'
                   ? `${festival.festivalTitle} · `
                   : ''}
@@ -197,13 +388,13 @@ export function Navbar({
               </span>
             </div>
 
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex items-center gap-2 sm:gap-3 ml-auto">
               {onChangeLanguage && (
                 <select
                   aria-label="Language selector"
                   value={language}
                   onChange={(e) => onChangeLanguage(e.target.value)}
-                  className="bg-[#2D251F] text-[#E4D9C8] border border-[#4A3F35] rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer max-w-[130px]"
+                  className="bg-[#2D251F] text-[#E4D9C8] border border-[#4A3F35] rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer max-w-[110px] sm:max-w-[130px]"
                 >
                   {LOCALIZATION_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -242,10 +433,14 @@ export function Navbar({
           </div>
         </div>
 
-        {/* Main Top Row: Left (Menu Icon + Logo), Right (Search + Right-Aligned Cart) */}
-        <div className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Left: Menu Icon Only (beside Brand Logo) + Brand Logo */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        {/* Main Top Row — Adapts dynamically across 15 E-Commerce Menu Presets */}
+        <div
+          className={`w-full px-3.5 sm:px-5 md:px-4 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 h-16 flex items-center justify-between gap-3 ${
+            preset.navLayout === 'luxury_gold_emblem' ? 'border-b border-[#B58938]/50' : ''
+          }`}
+        >
+          {/* Left Zone: Drawer Icon + Brand Logo (unless centered logo preset on desktop) */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -255,31 +450,134 @@ export function Navbar({
               <Menu className="w-5 h-5" />
             </button>
 
+            {(!isCenteredLogoSplit || typeof window === 'undefined') && (
+              <button
+                type="button"
+                onClick={() => handleNavAction('home')}
+                className="flex items-center gap-2 sm:gap-2.5 text-left group cursor-pointer shrink-0 min-w-0"
+              >
+                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} />
+                <div className="flex flex-col leading-none min-w-0">
+                  <span
+                    style={{color: activeTheme.headerTextColor}}
+                    className="font-display text-base sm:text-2xl font-bold tracking-tight transition-colors truncate max-w-[165px] sm:max-w-none"
+                  >
+                    {websiteName}
+                  </span>
+                  <span
+                    style={{color: activeTheme.headerAccentColor}}
+                    className="text-[9px] sm:text-[10px] tracking-[0.14em] uppercase font-semibold truncate max-w-[165px] sm:max-w-none"
+                  >
+                    {websiteTagline}
+                  </span>
+                </div>
+              </button>
+            )}
+
+            {isCenteredLogoSplit && (
+              <div className="hidden lg:flex items-center gap-1">{renderNavItems(false, 4)}</div>
+            )}
+
+            {isCenteredLogoSplit && (
+              <button
+                type="button"
+                onClick={() => handleNavAction('home')}
+                className="flex lg:hidden items-center gap-2 text-left cursor-pointer min-w-0"
+              >
+                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
+                <span
+                  style={{color: activeTheme.headerTextColor}}
+                  className="font-display text-base font-bold truncate"
+                >
+                  {websiteName}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Center Zone: Inline Search OR Inline Menu Links OR Centered Logo */}
+          {isCenteredLogoSplit && (
             <button
               type="button"
               onClick={() => handleNavAction('home')}
-              className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
+              className="hidden lg:flex items-center gap-2.5 text-center group cursor-pointer shrink-0"
             >
-              <BrandLogoMark logoUrl={brandLogoUrl} alt={websiteName} />
-              <div className="flex flex-col leading-none">
-                <span className="font-display text-lg sm:text-2xl font-bold tracking-tight text-[#1F1A16] group-hover:text-[#7A241D] transition-colors whitespace-nowrap">
+              <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} />
+              <div className="flex flex-col leading-none text-left">
+                <span
+                  style={{color: activeTheme.headerTextColor}}
+                  className="font-display text-2xl font-bold tracking-tight"
+                >
                   {websiteName}
                 </span>
-                <span className="text-[9px] sm:text-[10px] tracking-[0.18em] uppercase text-[#9A6F26] font-semibold whitespace-nowrap">
+                <span
+                  style={{color: activeTheme.headerAccentColor}}
+                  className="text-[10px] tracking-[0.16em] uppercase font-semibold"
+                >
                   {websiteTagline}
                 </span>
               </div>
             </button>
-          </div>
+          )}
 
-          {/* Right: Expandable Search Trigger + Right-Aligned Cart Logo (count shown ONLY when > 0) */}
+          {isSingleRowInline && (
+            <nav
+              className="hidden lg:flex items-center justify-center gap-1 flex-1 min-w-0"
+              aria-label="Single row primary navigation"
+            >
+              {renderNavItems(false, 6)}
+            </nav>
+          )}
+
+          {preset.showInlineSearch && !isSingleRowInline && (
+            <div className="hidden md:flex flex-1 max-w-md mx-2">
+              <div className="w-full flex items-center gap-2 bg-white border border-[#CDBEAA] rounded-full px-3.5 py-1.5 focus-within:border-[#7A241D]">
+                <Search className="w-4 h-4 text-[#7A241D] shrink-0" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  placeholder={`Search ${websiteName}...`}
+                  className="flex-1 bg-transparent text-xs text-[#1F1A16] placeholder:text-[#8C7E70] focus:outline-none min-w-0"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-[11px] text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Right Zone: CTA button (for CTA presets) + Search trigger + Cart Bag */}
           <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {preset.highlightCtaLabel && (
+              <button
+                type="button"
+                onClick={() => handleNavAction('category', 'all')}
+                style={{backgroundColor: activeTheme.headerAccentColor}}
+                className="hidden xl:inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+              >
+                {preset.highlightCtaLabel}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSearchOpen((prev) => !prev)}
               aria-expanded={searchOpen}
               aria-label="Toggle product search"
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                preset.showInlineSearch ? 'md:hidden' : ''
+              } ${
                 searchOpen
                   ? 'bg-[#1F1A16] text-[#FAF7F2] border-[#1F1A16]'
                   : 'bg-white text-[#1F1A16] border-[#E4D9C8] hover:border-[#9A6F26]'
@@ -297,7 +595,10 @@ export function Navbar({
             >
               <ShoppingBag className="w-5 h-5 text-[#7A241D]" />
               {cartCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-[#7A241D] text-[#FAF7F2] tabular-nums shadow-sm">
+                <span
+                  style={{backgroundColor: activeTheme.headerAccentColor}}
+                  className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full text-[#FAF7F2] tabular-nums shadow-sm"
+                >
                   {cartCount}
                 </span>
               )}
@@ -305,166 +606,31 @@ export function Navbar({
           </div>
         </div>
 
-        {/* Dedicated Desktop Menu Bar (Centered below Brand Logo so it never overlaps logo) */}
-        <div
-          ref={dropdownContainerRef}
-          className="hidden lg:block border-t border-[#E4D9C8]/70 bg-[#FAF7F2]"
-        >
-          <nav
-            className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 py-1.5"
-            aria-label="Main navigation"
+        {/* Dedicated Desktop Second Row (for Classic, Marketplace, Utility Icon Strip, Gold Emblem, Obsidian Dark) */}
+        {!isSingleRowInline && !isCenteredLogoSplit && !isDrawerOnly && (
+          <div
+            ref={dropdownContainerRef}
+            style={{
+              backgroundColor: isDarkNavBar ? '#141210' : activeTheme.headerBgColor,
+              borderColor: activeTheme.headerBorderColor,
+            }}
+            className="hidden lg:block border-t"
           >
-            {visibleMenu.map((item) => {
-              const subItems = (item.children || []).filter((s) => s.enabled !== false);
-              const hasSub = subItems.length > 0;
-              const active = resolveIsActive(item.linkType, item.categorySlug, item.pageSlug);
-              const isOpen = openDropdownId === item.id;
-
-              if (item.linkType === 'external' && item.externalUrl && !hasSub) {
-                return (
-                  <a
-                    key={item.id}
-                    href={item.externalUrl}
-                    target={item.openInNewTab ? '_blank' : undefined}
-                    rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium text-[#6B5E52] hover:text-[#7A241D] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />
-                    <span>{item.label}</span>
-                  </a>
-                );
-              }
-
-              if (hasSub) {
-                return (
-                  <div
-                    key={item.id}
-                    className="relative"
-                    onMouseEnter={() => setOpenDropdownId(item.id)}
-                    onMouseLeave={() => setOpenDropdownId((curr) => (curr === item.id ? null : curr))}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenDropdownId((curr) => (curr === item.id ? null : item.id))}
-                      aria-expanded={isOpen}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        active || isOpen
-                          ? 'text-[#7A241D] font-semibold'
-                          : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                      }`}
-                    >
-                      <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />
-                      <span>{item.label}</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-
-                    {isOpen && (
-                      <div className="absolute left-0 top-full pt-1 w-64 z-50">
-                        <div className="bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl shadow-xl p-1.5 space-y-0.5">
-                          {item.linkType !== 'external' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
-                              }
-                              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#F3ECE1]/70 hover:bg-[#F3ECE1] rounded-lg transition-colors cursor-pointer"
-                            >
-                              <span>View All {item.label}</span>
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {subItems.map((sub: MenuSubItemConfig) =>
-                            sub.linkType === 'external' && sub.externalUrl ? (
-                              <a
-                                key={sub.id}
-                                href={sub.externalUrl}
-                                target={sub.openInNewTab ? '_blank' : undefined}
-                                rel={sub.openInNewTab ? 'noopener noreferrer' : undefined}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1F1A16] hover:bg-white rounded-lg transition-colors"
-                              >
-                                <MenuIconGraphic
-                                  iconKey={sub.iconKey}
-                                  iconUrl={sub.iconUrl}
-                                  className="w-4 h-4"
-                                />
-                                <span className="truncate">{sub.label}</span>
-                              </a>
-                            ) : (
-                              <button
-                                key={sub.id}
-                                type="button"
-                                onClick={() =>
-                                  handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
-                                }
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1F1A16] hover:bg-white rounded-lg transition-colors text-left cursor-pointer"
-                              >
-                                <MenuIconGraphic
-                                  iconKey={sub.iconKey}
-                                  iconUrl={sub.iconUrl}
-                                  className="w-4 h-4"
-                                />
-                                <span className="truncate">{sub.label}</span>
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              if (item.linkType === 'admin') {
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavAction('admin')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#1F1A16] text-[#FAF7F2] border-[#1F1A16]'
-                        : 'border-[#E4D9C8] text-[#1F1A16] hover:bg-[#F3ECE1]'
-                    }`}
-                  >
-                    <MenuIconGraphic
-                      iconKey={item.iconKey || 'shield'}
-                      iconUrl={item.iconUrl}
-                      className="w-3.5 h-3.5"
-                    />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              }
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
-                  }
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'text-[#7A241D] font-semibold'
-                      : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                  }`}
-                >
-                  <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+            <nav
+              className="w-full px-3.5 sm:px-5 md:px-4 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 py-1.5"
+              aria-label="Main navigation"
+            >
+              {renderNavItems(isDarkNavBar)}
+            </nav>
+          </div>
+        )}
 
         {/* Expanded Search Bar With Brand Logo & Live Thumbnail + Header Preview */}
         {searchOpen && (
           <div className="border-t border-[#E4D9C8] bg-[#FAF7F2] shadow-xl">
-            <div className="w-full px-0 min-[1501px]:max-w-5xl min-[1501px]:mx-auto min-[1501px]:px-6 py-4 space-y-3">
+            <div className="w-full px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-5xl min-[1501px]:mx-auto py-4 space-y-3">
               <div className="flex items-center gap-3 bg-white border border-[#CDBEAA] rounded-lg px-3.5 py-2.5 focus-within:border-[#7A241D]">
-                <BrandLogoMark logoUrl={brandLogoUrl} alt="Store Logo" size="sm" />
+                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
                 <input
                   ref={searchInputRef}
                   type="search"
@@ -493,11 +659,10 @@ export function Navbar({
                 </button>
               </div>
 
-              {/* Preview List: Small Image + Product Header Name */}
               <div className="bg-white border border-[#E4D9C8] rounded-lg divide-y divide-[#F3ECE1] max-h-80 overflow-y-auto">
                 {searchPreviewItems.length === 0 ? (
                   <div className="p-5 text-center text-xs text-[#6B5E52]">
-                    No sacred offerings matched &ldquo;{searchQuery}&rdquo;. Try Rudraksha, Brass, Mala, or Shivling.
+                    No offerings matched &ldquo;{searchQuery}&rdquo;. Try Rudraksha, Brass, Mala, or Shivling.
                   </div>
                 ) : (
                   searchPreviewItems.map((p) => (
@@ -534,7 +699,7 @@ export function Navbar({
         )}
       </header>
 
-      {/* Full-Height Slide-Out Menu Drawer — Portaled to document.body so sticky backdrop-blur never clips it */}
+      {/* Full-Height Slide-Out Menu Drawer */}
       {mobileMenuOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -550,7 +715,7 @@ export function Navbar({
             <div className="w-80 max-w-[88vw] bg-[#FAF7F2] h-full shadow-2xl border-r border-[#E4D9C8] flex flex-col animate-drawer-left">
               <div className="px-5 py-4 border-b border-[#E4D9C8] bg-[#F3ECE1] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <BrandLogoMark logoUrl={brandLogoUrl} alt={websiteName} size="sm" />
+                  <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
                   <div className="min-w-0">
                     <p className="font-display text-lg font-bold text-[#1F1A16] truncate">
                       {websiteName}

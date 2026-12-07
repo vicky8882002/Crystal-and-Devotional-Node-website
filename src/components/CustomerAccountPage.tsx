@@ -540,7 +540,7 @@ export function CustomerAccountPage({
           : 'Email ID & Password';
 
     return (
-      <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
+      <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">

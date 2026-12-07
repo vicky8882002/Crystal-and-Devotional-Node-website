@@ -531,7 +531,7 @@ export function ProductDetailView({
   }
 
   return (
-    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-8 lg:py-12">
+    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-8 lg:py-12">
       {/* Breadcrumb & Currency Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <nav className="flex items-center gap-2 text-xs text-[#6B5E52]" aria-label="Breadcrumb">

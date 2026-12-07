@@ -1,15 +1,35 @@
-import {ArrowLeft, Calendar, Film, FileText} from 'lucide-react';
+import {ArrowLeft, Calendar, FileText, Film} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import type {CmsPostPage} from '../lib/storeTypes.ts';
+import type {CmsPostPage, CurrencyCode, Product} from '../lib/storeTypes.ts';
 import {ResilientImage} from './ResilientImage.tsx';
+import {
+  ElementorSectionRenderer,
+  InteractiveVideoEmbed,
+  parseAndRenderShortcodes,
+} from './RichContentAndElementor.tsx';
+import {SacredShowcaseHeader} from './SacredArt.tsx';
 
 interface CmsPageViewProps {
   slug: string;
   websiteName: string;
+  products?: Product[];
+  currency?: CurrencyCode;
+  rates?: Record<CurrencyCode, number>;
+  onSelectProduct?: (slug: string) => void;
+  onSelectCategory?: (slug: string) => void;
   onBackHome: () => void;
 }
 
-export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
+export function CmsPageView({
+  slug,
+  websiteName,
+  products = [],
+  currency = 'INR',
+  rates = {INR: 1, USD: 0.0118, EUR: 0.0111, GBP: 0.0093},
+  onSelectProduct = () => {},
+  onSelectCategory = () => {},
+  onBackHome,
+}: CmsPageViewProps) {
   const [page, setPage] = useState<CmsPostPage | null>(null);
   const [allPages, setAllPages] = useState<CmsPostPage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,7 +40,9 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
     setLoading(true);
     setError('');
     Promise.all([
-      slug ? fetch(`/api/pages/${encodeURIComponent(slug)}`).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null),
+      slug
+        ? fetch(`/api/pages/${encodeURIComponent(slug)}`).then((r) => (r.ok ? r.json() : null))
+        : Promise.resolve(null),
       fetch('/api/pages').then((r) => (r.ok ? r.json() : {pages: []})),
     ])
       .then(([singleData, listData]) => {
@@ -47,34 +69,8 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
     };
   }, [slug]);
 
-  function renderVideoEmbed(videoUrl: string, title: string) {
-    if (!videoUrl) return null;
-    const ytMatch = videoUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-    if (ytMatch) {
-      return (
-        <div className="aspect-video w-full rounded-xl overflow-hidden border border-[#E4D9C8] bg-black">
-          <iframe
-            src={`https://www.youtube.com/embed/${ytMatch[1]}`}
-            title={title}
-            className="w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-      );
-    }
-    return (
-      <video
-        src={videoUrl}
-        controls
-        playsInline
-        className="w-full rounded-xl border border-[#E4D9C8] max-h-[540px] bg-black"
-      />
-    );
-  }
-
   return (
-    <main className="w-full px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
+    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4D9C8] pb-4">
         <button
           type="button"
@@ -126,7 +122,7 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
       ) : (
         <article className="bg-white border border-[#E4D9C8] rounded-2xl overflow-hidden shadow-xs">
           {page.featuredImageUrl && (
-            <div className="w-full h-72 sm:h-96 bg-[#F3ECE1] overflow-hidden">
+            <div className="w-full h-64 sm:h-96 bg-[#F3ECE1] overflow-hidden">
               <ResilientImage
                 src={page.featuredImageUrl}
                 alt={page.title}
@@ -135,8 +131,8 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
             </div>
           )}
 
-          <div className="p-6 sm:p-10 lg:p-12 space-y-6">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-[#6B5E52]">
+          <div className="p-5 sm:p-10 lg:p-12 space-y-6">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs text-[#6B5E52]">
               <span className="uppercase tracking-wider font-semibold text-[#9A6F26]">
                 {page.type === 'post' ? 'Sacred Journal Post' : 'Store Page'}
               </span>
@@ -153,29 +149,43 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
               )}
             </div>
 
-            <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-tight">
-              {page.title}
-            </h1>
-
-            {page.excerpt && (
-              <p className="text-base sm:text-lg text-[#4A3F35] font-medium leading-relaxed border-l-4 border-[#B58938] pl-4">
-                {page.excerpt}
-              </p>
-            )}
+            <SacredShowcaseHeader
+              eyebrow={page.type === 'post' ? 'Sacred Editorial' : websiteName}
+              title={page.title}
+              subtitle={page.excerpt || undefined}
+              showSideIcons={page.showSideIcons !== false}
+              leftIconKey={page.leftIconKey || 'default_ornament'}
+              rightIconKey={page.rightIconKey || 'default_ornament'}
+              leftIconUrl={page.leftIconUrl}
+              rightIconUrl={page.rightIconUrl}
+            />
 
             {page.videoUrl && (
               <div className="space-y-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#7A241D]">
                   <Film className="w-4 h-4" />
-                  Featured Video
+                  <span>Featured Video</span>
                 </p>
-                {renderVideoEmbed(page.videoUrl, page.title)}
+                <InteractiveVideoEmbed url={page.videoUrl} title={page.title} />
               </div>
             )}
 
             {page.content && (
-              <div className="prose max-w-none text-sm sm:text-base text-[#3A3027] leading-relaxed whitespace-pre-line">
-                {page.content}
+              <div className="prose max-w-none text-sm sm:text-base text-[#3A3027] leading-relaxed">
+                {parseAndRenderShortcodes(page.content, {onNavigateCategory: onSelectCategory})}
+              </div>
+            )}
+
+            {Array.isArray(page.elementorSections) && page.elementorSections.length > 0 && (
+              <div className="pt-4 border-t border-[#F3ECE1]">
+                <ElementorSectionRenderer
+                  sections={page.elementorSections}
+                  products={products}
+                  currency={currency}
+                  rates={rates}
+                  onSelectProduct={onSelectProduct}
+                  onSelectCategory={onSelectCategory}
+                />
               </div>
             )}
 
@@ -189,9 +199,9 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
                       </h2>
                     )}
                     {block.type === 'text' && block.text && (
-                      <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed whitespace-pre-line">
-                        {block.text}
-                      </p>
+                      <div className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
+                        {parseAndRenderShortcodes(block.text, {onNavigateCategory: onSelectCategory})}
+                      </div>
                     )}
                     {block.type === 'image' && block.mediaUrl && (
                       <figure className="space-y-1.5">
@@ -211,7 +221,10 @@ export function CmsPageView({slug, websiteName, onBackHome}: CmsPageViewProps) {
                     )}
                     {block.type === 'video' && block.mediaUrl && (
                       <div className="space-y-1.5">
-                        {renderVideoEmbed(block.mediaUrl, block.heading || page.title)}
+                        <InteractiveVideoEmbed
+                          url={block.mediaUrl}
+                          title={block.heading || page.title}
+                        />
                         {block.caption && (
                           <p className="text-xs text-[#6B5E52] italic">{block.caption}</p>
                         )}

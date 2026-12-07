@@ -18,8 +18,10 @@ import {useState, type ChangeEvent, type FormEvent} from 'react';
 import {
   formatINR,
   slugify,
+  type CategoryHighlight,
   type CmsContentBlock,
   type CmsPostPage,
+  type InvoicePdfFontFamily,
   type Order,
   type StoreSettings,
   type WebhookConfig,
@@ -27,10 +29,16 @@ import {
 } from '../../lib/storeTypes.ts';
 import {ResilientImage} from '../ResilientImage.tsx';
 import {downloadAuthenticatedBlob} from './AdminOperationsTabs.tsx';
+import {
+  ElementorSectionsBuilder,
+  SacredIconPicker,
+  VideoShortcodeGenerator,
+} from './ElementorAndShortcodeEditors.tsx';
 
 interface CmsPagesAndPostsTabProps {
   token: string;
   pages: CmsPostPage[];
+  categories?: CategoryHighlight[];
   uploadImage: (file: File) => Promise<string | null>;
   onRefreshPages: () => Promise<void>;
   onFeedback: (msg: string) => void;
@@ -48,6 +56,12 @@ const EMPTY_PAGE: Partial<CmsPostPage> = {
   featuredImageUrl: '',
   videoUrl: '',
   blocks: [],
+  elementorSections: [],
+  showSideIcons: true,
+  leftIconKey: 'default_ornament',
+  rightIconKey: 'default_ornament',
+  leftIconUrl: '',
+  rightIconUrl: '',
   seoTitle: '',
   seoDescription: '',
   appSyncEnabled: true,
@@ -56,6 +70,7 @@ const EMPTY_PAGE: Partial<CmsPostPage> = {
 export function CmsPagesAndPostsTab({
   token,
   pages,
+  categories = [],
   uploadImage,
   onRefreshPages,
   onFeedback,
@@ -297,13 +312,88 @@ export function CmsPagesAndPostsTab({
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Main Rich Content</label>
+            <label className="block font-semibold mb-1">Main Rich Content (Supports [video], [youtube], [vimeo], [icon], [cta] shortcodes)</label>
             <textarea
               rows={5}
               value={form.content || ''}
               onChange={(e) => setForm((prev) => ({...prev, content: e.target.value}))}
-              placeholder="Write paragraphs separated by blank lines..."
+              placeholder="Write paragraphs separated by blank lines or insert video shortcodes below..."
               className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+
+          <VideoShortcodeGenerator
+            uploadMedia={uploadImage}
+            onInsert={(code) =>
+              setForm((prev) => ({
+                ...prev,
+                content: prev.content ? `${prev.content}\n\n${code}` : code,
+              }))
+            }
+          />
+
+          {/* Side Icon Ornament Controls (Pages & Blog Posts) */}
+          <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-[#1F1A16]">
+                  Page / Post Title Side Icons (Left &amp; Right)
+                </p>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Toggle left &amp; right sacred/spiritual/festival icons on or off or pick custom icons per page or post.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-[#7A241D] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.showSideIcons !== false}
+                  onChange={(e) => setForm((prev) => ({...prev, showSideIcons: e.target.checked}))}
+                  className="accent-[#7A241D]"
+                />
+                <span>Show Side Icons ({form.showSideIcons !== false ? 'ON' : 'OFF'})</span>
+              </label>
+            </div>
+            {form.showSideIcons !== false && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <SacredIconPicker
+                    label="Left Decorative Icon"
+                    value={form.leftIconKey || 'default_ornament'}
+                    allowDefaultOrnament
+                    onChange={(k) => setForm((prev) => ({...prev, leftIconKey: k}))}
+                  />
+                  <input
+                    value={form.leftIconUrl || ''}
+                    onChange={(e) => setForm((prev) => ({...prev, leftIconUrl: e.target.value}))}
+                    placeholder="Optional Custom Left Icon URL"
+                    className="w-full px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <SacredIconPicker
+                    label="Right Decorative Icon"
+                    value={form.rightIconKey || 'default_ornament'}
+                    allowDefaultOrnament
+                    onChange={(k) => setForm((prev) => ({...prev, rightIconKey: k}))}
+                  />
+                  <input
+                    value={form.rightIconUrl || ''}
+                    onChange={(e) => setForm((prev) => ({...prev, rightIconUrl: e.target.value}))}
+                    placeholder="Optional Custom Right Icon URL"
+                    className="w-full px-2.5 py-1 border border-[#E4D9C8] rounded bg-white text-[11px]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Elementor Multi-Column Visual Sections for Page / Post */}
+          <div className="pt-2 border-t border-[#F3ECE1]">
+            <ElementorSectionsBuilder
+              sections={form.elementorSections || []}
+              categories={categories}
+              uploadMedia={uploadImage}
+              onChange={(nextSecs) => setForm((prev) => ({...prev, elementorSections: nextSecs}))}
             />
           </div>
 
@@ -651,9 +741,107 @@ export function InvoiceSetupTab({
               <input value={inv.socialWhatsapp} onChange={(e) => patchInv('socialWhatsapp', e.target.value)} className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             </div>
           </div>
+
+          {/* PDF Typography & Colors */}
+          <div className="pt-3 border-t border-[#F3ECE1] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-[#1F1A16]">
+                Order PDF Font Style, Auto-Fit Company Heading &amp; Color Palette
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    invoice: {
+                      ...inv,
+                      companyNameFont: 'Helvetica',
+                      companyNameMaxFontSize: 18,
+                      bodyFont: 'Helvetica',
+                      headerBgColor: '#1F1A16',
+                      headerTextColor: '#FAF7F2',
+                      accentColor: '#B58938',
+                      highlightColor: '#7A241D',
+                      bodyTextColor: '#1F1A16',
+                      promoBgColor: '#FFF7E8',
+                    },
+                  })
+                }
+                className="px-2.5 py-1 bg-[#F3ECE1] border border-[#CDBEAA] rounded font-semibold cursor-pointer"
+              >
+                Reset PDF Defaults
+              </button>
+            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Company Name Font</label>
+                  <select
+                    value={inv.companyNameFont || 'Helvetica'}
+                    onChange={(e) => patchInv('companyNameFont', e.target.value as InvoicePdfFontFamily)}
+                    className="w-full px-2.5 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  >
+                    <option value="Helvetica">Helvetica (Clean Sans)</option>
+                    <option value="Times-Roman">Times-Roman (Classic Serif)</option>
+                    <option value="Courier">Courier (Monospace)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Body Content Font</label>
+                  <select
+                    value={inv.bodyFont || 'Helvetica'}
+                    onChange={(e) => patchInv('bodyFont', e.target.value as InvoicePdfFontFamily)}
+                    className="w-full px-2.5 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  >
+                    <option value="Helvetica">Helvetica (Modern Clean)</option>
+                    <option value="Times-Roman">Times-Roman (Editorial Serif)</option>
+                    <option value="Courier">Courier (Ledger Mono)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Max Company Font ({inv.companyNameMaxFontSize ?? 18}px auto-fit)
+                  </label>
+                  <input
+                    type="number"
+                    min={11}
+                    max={28}
+                    value={inv.companyNameMaxFontSize ?? 18}
+                    onChange={(e) => patchInv('companyNameMaxFontSize', Number(e.target.value) || 18)}
+                    className="w-full px-2.5 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Header BG</span>
+                  <input type="color" value={inv.headerBgColor || '#1F1A16'} onChange={(e) => patchInv('headerBgColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Header Text</span>
+                  <input type="color" value={inv.headerTextColor || '#FAF7F2'} onChange={(e) => patchInv('headerTextColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Gold Accent</span>
+                  <input type="color" value={inv.accentColor || '#B58938'} onChange={(e) => patchInv('accentColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Total / Highlight</span>
+                  <input type="color" value={inv.highlightColor || '#7A241D'} onChange={(e) => patchInv('highlightColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Body Text</span>
+                  <input type="color" value={inv.bodyTextColor || '#1F1A16'} onChange={(e) => patchInv('bodyTextColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+                <label className="flex items-center justify-between gap-2 p-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                  <span>Promo Box BG</span>
+                  <input type="color" value={inv.promoBgColor || '#FFF7E8'} onChange={(e) => patchInv('promoBgColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
+                </label>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
   );
 }
 

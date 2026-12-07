@@ -405,6 +405,11 @@ export interface CategoryHighlight {
   subtitle: string;
   imageUrl: string;
   showOnHome: boolean;
+  showSideIcons?: boolean;
+  leftIconKey?: MenuIconKey;
+  rightIconKey?: MenuIconKey;
+  leftIconUrl?: string;
+  rightIconUrl?: string;
   countdownEnabled?: boolean;
   countdownLabel?: string;
   countdownEndsAt?: string;
@@ -427,6 +432,7 @@ export type MenuLinkType =
 
 export type MenuIconKey =
   | 'none'
+  | 'default_ornament'
   | 'home'
   | 'grid'
   | 'sparkles'
@@ -440,7 +446,34 @@ export type MenuIconKey =
   | 'external'
   | 'lotus'
   | 'bell'
-  | 'sun';
+  | 'sun'
+  | 'angel'
+  | 'angel_wings'
+  | 'om'
+  | 'cross'
+  | 'crescent_star'
+  | 'khanda'
+  | 'star_david'
+  | 'dharmachakra'
+  | 'trishul'
+  | 'shankh'
+  | 'tarot_card'
+  | 'crystal_ball'
+  | 'third_eye'
+  | 'moon_phases'
+  | 'pendulum'
+  | 'palm_hand'
+  | 'zodiac_wheel'
+  | 'yoga_pose'
+  | 'chakra_wheel'
+  | 'namaste'
+  | 'mandala'
+  | 'diya'
+  | 'christmas_tree'
+  | 'snowflake'
+  | 'holi_colors'
+  | 'lantern'
+  | 'kalash';
 
 export interface MenuSubItemConfig {
   id: string;
@@ -594,6 +627,9 @@ export interface ElementorWidget {
   videoControls?: boolean;
   shortcodeText?: string;
   heightPx?: number;
+  iconKey?: MenuIconKey;
+  rightIconKey?: MenuIconKey;
+  showSideIcons?: boolean;
 }
 
 export interface ElementorSection {
@@ -671,8 +707,11 @@ export type EcommerceMenuPresetId =
   | 'sephora_bold'
   | 'sticky_split_cta';
 
+export type BrandLogoPreset = 'lotus' | 'angel' | 'om' | 'cross' | 'tarot' | 'custom';
+
 export interface HomepageContent {
   brandLogoUrl?: string;
+  brandLogoPreset?: BrandLogoPreset;
   festivalBackdrop?: FestivalBackdropConfig;
   pageCountdown?: PageCountdownConfig;
   summerBanner: SummerBannerConfig;
@@ -881,6 +920,11 @@ export interface CmsPostPage {
   videoUrl: string;
   blocks: CmsContentBlock[];
   elementorSections?: ElementorSection[];
+  showSideIcons?: boolean;
+  leftIconKey?: MenuIconKey;
+  rightIconKey?: MenuIconKey;
+  leftIconUrl?: string;
+  rightIconUrl?: string;
   seoTitle: string;
   seoDescription: string;
   appSyncEnabled: boolean;
