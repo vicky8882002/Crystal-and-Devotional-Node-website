@@ -22,6 +22,8 @@ import {
   type ProductReview,
   type ProductStatus,
   type StoreSettings,
+  type VendorPayoutRecord,
+  type VendorProfile,
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../src/lib/storeTypes.ts';
@@ -38,6 +40,11 @@ export interface ExtendedCustomerRecord extends CustomerProfile {
   hash: string;
   totpSecret?: string;
   pendingTotpSecret?: string;
+}
+
+export interface VendorAccountRecord extends VendorProfile {
+  salt: string;
+  hash: string;
 }
 
 export interface AdminUserRecord extends AdminUserProfile {
@@ -62,6 +69,9 @@ export interface ExtendedStoreDatabase {
   } | null;
   adminUsers: AdminUserRecord[];
   customers: ExtendedCustomerRecord[];
+  vendors?: VendorAccountRecord[];
+  vendorPayouts?: VendorPayoutRecord[];
+  newsletterEmails?: Array<{id: string; email: string; source: string; createdAt: string}>;
   resetCodes: Array<{
     email: string;
     role: 'admin' | 'customer';

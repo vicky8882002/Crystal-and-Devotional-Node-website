@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Store,
   Trash2,
   User,
 } from 'lucide-react';
@@ -23,12 +24,15 @@ import {
   type Order,
 } from '../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
+import {SellerPortalPanel} from './SellerPortalPanel.tsx';
 
 interface CustomerAccountPageProps {
   token: string;
   user: CustomerProfile | null;
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
+  multiSellerEnabled?: boolean;
+  categories?: string[];
   onAuthSuccess: (token: string, user: CustomerProfile) => void;
   onLogout: () => void;
 }
@@ -62,14 +66,18 @@ export function CustomerAccountPage({
   user,
   currency,
   rates,
+  multiSellerEnabled = false,
+  categories = [],
   onAuthSuccess,
   onLogout,
 }: CustomerAccountPageProps) {
+  const [portalMode, setPortalMode] = useState<'customer' | 'seller'>('customer');
   const [view, setView] = useState<AuthView>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -117,8 +125,14 @@ export function CustomerAccountPage({
   const loadOrders = useCallback(async () => {
     if (!token) return;
     const [meRes, addrRes] = await Promise.all([
-      fetch('/api/auth/me', {headers: {Authorization: `Bearer ${token}`}}),
-      fetch('/api/auth/addresses', {headers: {Authorization: `Bearer ${token}`}}),
+      fetch('/api/auth/me', {
+        credentials: 'include',
+        headers: {Authorization: `Bearer ${token}`},
+      }),
+      fetch('/api/auth/addresses', {
+        credentials: 'include',
+        headers: {Authorization: `Bearer ${token}`},
+      }),
     ]);
     if (meRes.ok) {
       const data = (await meRes.json()) as {user?: CustomerProfile; orders?: Order[]};
@@ -238,8 +252,9 @@ export function CustomerAccountPage({
       if (view === 'login') {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
+          credentials: 'include',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({email, password}),
+          body: JSON.stringify({email, password, rememberMe}),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -265,8 +280,9 @@ export function CustomerAccountPage({
       } else if (view === 'register') {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
+          credentials: 'include',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({name, email, phone, password}),
+          body: JSON.stringify({name, email, phone, password, rememberMe}),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -312,8 +328,9 @@ export function CustomerAccountPage({
       } else if (view === 'totp_challenge') {
         const res = await fetch('/api/auth/totp/verify-login', {
           method: 'POST',
+          credentials: 'include',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({challengeToken, code: totpCode.trim()}),
+          body: JSON.stringify({challengeToken, code: totpCode.trim(), rememberMe}),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -531,6 +548,40 @@ export function CustomerAccountPage({
     }
   }
 
+  const portalSwitcher = multiSellerEnabled ? (
+    <div className="max-w-md mx-auto mb-6 flex border border-[#E4D9C8] rounded-lg p-1 bg-white">
+      <button
+        type="button"
+        onClick={() => setPortalMode('customer')}
+        className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+          portalMode === 'customer' ? 'bg-[#7A241D] text-white' : 'text-[#6B5E52] hover:text-[#1F1A16]'
+        }`}
+      >
+        <User className="w-3.5 h-3.5" />
+        <span>Devotee Account</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setPortalMode('seller')}
+        className={`flex-1 py-2 px-3 text-xs font-semibold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+          portalMode === 'seller' ? 'bg-[#7A241D] text-white' : 'text-[#6B5E52] hover:text-[#1F1A16]'
+        }`}
+      >
+        <Store className="w-3.5 h-3.5" />
+        <span>Seller / Vendor Portal</span>
+      </button>
+    </div>
+  ) : null;
+
+  if (multiSellerEnabled && portalMode === 'seller') {
+    return (
+      <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10">
+        {portalSwitcher}
+        <SellerPortalPanel currency={currency} rates={rates} categories={categories} />
+      </main>
+    );
+  }
+
   if (token && user) {
     const providerLabel =
       user.authProvider === 'google'
@@ -541,6 +592,7 @@ export function CustomerAccountPage({
 
     return (
       <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
+        {portalSwitcher}
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
@@ -865,8 +917,9 @@ export function CustomerAccountPage({
     (providers.googleEnabled || providers.microsoftEnabled);
 
   return (
-    <main className="max-w-md mx-auto px-4 py-12">
-      <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
+    <main className="w-full px-4 py-12">
+      {portalSwitcher}
+      <div className="max-w-md mx-auto bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
         <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-4">
           {view === 'totp_challenge' ? (
             <ShieldCheck className="w-5 h-5" />
@@ -1007,20 +1060,33 @@ export function CustomerAccountPage({
           )}
 
           {(view === 'login' || view === 'register') && (
-            <div>
-              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                Password *
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                  Password *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={view === 'register' ? 6 : 1}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                />
+              </div>
+              <label className="flex items-start gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="mt-0.5 accent-[#7A241D]"
+                />
+                <span>
+                  <strong>Remember me for 1 month</strong> (otherwise browser session cookie stays signed in for 1 week)
+                </span>
               </label>
-              <input
-                required
-                type="password"
-                minLength={view === 'register' ? 6 : 1}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
-              />
-            </div>
+            </>
           )}
 
           {view === 'reset' && (

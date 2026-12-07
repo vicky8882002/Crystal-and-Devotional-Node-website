@@ -56,7 +56,12 @@ import {
   calculateCartTotals,
   validateAntiSpamPhone,
 } from './src/lib/validationAndPricing.ts';
-import {DEFAULT_THEME_CONFIG} from './src/lib/themeAndBuilder.ts';
+import {
+  DEFAULT_FOOTER_BUILDER,
+  DEFAULT_MULTI_SELLER_CONFIG,
+  DEFAULT_THEME_CONFIG,
+  DEFAULT_TOP_HEADER_CMS,
+} from './src/lib/themeAndBuilder.ts';
 import {
   generateConfigurationGuideHtml,
   generateConfigurationManualPdfBuffer,
@@ -69,6 +74,17 @@ import {
   type ExtendedCustomerRecord,
   type ExtendedStoreDatabase,
 } from './server/extendedRoutes.ts';
+import {
+  ADMIN_COOKIE_NAME,
+  applyOrderVendorMetrics,
+  clearAuthSessionCookie,
+  CUSTOMER_COOKIE_NAME,
+  extractBearerOrCookieToken,
+  getSessionDurationMs,
+  isCookieAuthMutationAllowed,
+  registerVendorAndNewsletterRoutes,
+  setAuthSessionCookie,
+} from './server/vendorAndAuthHelpers.ts';
 
 dotenv.config();
 
@@ -649,6 +665,15 @@ const DEFAULT_SETTINGS: StoreSettings = {
   auth: DEFAULT_AUTH_CONFIG,
   homepage: {
     ...DEFAULT_HOMEPAGE_CONTENT,
+    brandLogoPreset: 'lotus',
+    topHeader: DEFAULT_TOP_HEADER_CMS,
+    testimonialConfig: {
+      styleId: 1,
+      eyebrow: 'Verified Devotee Stories',
+      heading: 'Trusted by Homes & Sanctuaries Across India',
+      subtitle: 'Auto-sliding devotee reflections · Hover or swipe to pause',
+    },
+    footer: DEFAULT_FOOTER_BUILDER,
     customization: {
       fullWidthLayout: true,
       onePageCheckout: true,
@@ -759,6 +784,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     mailchimpListId: '',
     mailchimpApiKeyConfigured: Boolean(process.env.MAILCHIMP_API_KEY),
   },
+  multiSeller: DEFAULT_MULTI_SELLER_CONFIG,
 };
 
 const DEFAULT_COUPONS: Coupon[] = [
@@ -1137,6 +1163,11 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     },
     homepage: {
       brandLogoUrl: savedHomepage?.brandLogoUrl ?? DEFAULT_HOMEPAGE_CONTENT.brandLogoUrl ?? '',
+      brandLogoPreset: savedHomepage?.brandLogoPreset || 'lotus',
+      topHeader: {
+        ...DEFAULT_TOP_HEADER_CMS,
+        ...(savedHomepage?.topHeader || {}),
+      },
       festivalBackdrop: {
         mode: savedHomepage?.festivalBackdrop?.mode || 'auto',
         customMessage: savedHomepage?.festivalBackdrop?.customMessage || '',
@@ -1172,6 +1203,13 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         Array.isArray(savedHomepage?.testimonials) && savedHomepage.testimonials.length > 0
           ? savedHomepage.testimonials
           : DEFAULT_HOMEPAGE_CONTENT.testimonials,
+      testimonialConfig: {
+        styleId: 1,
+        eyebrow: 'Verified Devotee Stories',
+        heading: 'Trusted by Homes & Sanctuaries Across India',
+        subtitle: 'Auto-sliding devotee reflections · Hover or swipe to pause',
+        ...(savedHomepage?.testimonialConfig || {}),
+      },
       googleReviews: {
         ...DEFAULT_GOOGLE_REVIEWS,
         ...(savedHomepage?.googleReviews || {}),
@@ -1180,6 +1218,14 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
           savedHomepage.googleReviews.reviews.length > 0
             ? savedHomepage.googleReviews.reviews
             : DEFAULT_GOOGLE_REVIEWS.reviews,
+      },
+      footer: {
+        ...DEFAULT_FOOTER_BUILDER,
+        ...(savedHomepage?.footer || {}),
+        rows:
+          Array.isArray(savedHomepage?.footer?.rows) && savedHomepage.footer.rows.length > 0
+            ? savedHomepage.footer.rows
+            : DEFAULT_FOOTER_BUILDER.rows,
       },
       customization: {
         fullWidthLayout: true,
@@ -1223,6 +1269,10 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       ...DEFAULT_SETTINGS.marketing,
       ...(saved?.marketing || {}),
     },
+    multiSeller: {
+      ...DEFAULT_MULTI_SELLER_CONFIG,
+      ...(saved?.multiSeller || {}),
+    },
   };
 }
 
@@ -1261,6 +1311,9 @@ function loadDatabase(): StoreDatabase {
       adminCredential: null,
       adminUsers: [],
       customers: [],
+      vendors: [],
+      vendorPayouts: [],
+      newsletterEmails: [],
       resetCodes: [],
       inquiries: [],
       settings: DEFAULT_SETTINGS,
@@ -1284,6 +1337,9 @@ function loadDatabase(): StoreDatabase {
     adminCredential: parsed.adminCredential ?? null,
     adminUsers: Array.isArray(parsed.adminUsers) ? parsed.adminUsers : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
+    vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
+    vendorPayouts: Array.isArray(parsed.vendorPayouts) ? parsed.vendorPayouts : [],
+    newsletterEmails: Array.isArray(parsed.newsletterEmails) ? parsed.newsletterEmails : [],
     resetCodes: Array.isArray(parsed.resetCodes) ? parsed.resetCodes : [],
     inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
     settings: mergeSettings(parsed.settings),
@@ -1344,18 +1400,20 @@ function hashOtp(otp: string): string {
 }
 
 function signToken(
-  role: 'admin' | 'customer',
+  role: 'admin' | 'customer' | 'vendor',
   subjectId?: string,
   email?: string,
   adminRole?: AdminRole,
+  rememberMe?: boolean,
 ): string {
+  const ttlMs = getSessionDurationMs(rememberMe);
   const payload = {
     role,
     sub: subjectId || role,
     email: email || '',
     adminRole: adminRole || 'super_admin',
     iat: Date.now(),
-    exp: Date.now() + 12 * 60 * 60 * 1000,
+    exp: Date.now() + ttlMs,
     jti: crypto.randomBytes(8).toString('hex'),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -1365,7 +1423,7 @@ function signToken(
 
 function verifyTokenPayload(
   token: string,
-  expectedRole: 'admin' | 'customer',
+  expectedRole: 'admin' | 'customer' | 'vendor',
 ): {sub: string; email: string; adminRole: AdminRole} | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -1409,12 +1467,15 @@ interface AuthenticatedAdminRequest extends Request {
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
+  const {token, fromCookie} = extractBearerOrCookieToken(req, ADMIN_COOKIE_NAME);
+  if (!token) {
     res.status(401).json({error: 'Admin authentication required.'});
     return;
   }
-  const token = authHeader.slice(7).trim();
+  if (fromCookie && !isCookieAuthMutationAllowed(req)) {
+    res.status(403).json({error: 'Cross-origin cookie mutation blocked.'});
+    return;
+  }
   const payload = verifyTokenPayload(token, 'admin');
   if (!payload) {
     res.status(401).json({error: 'Session expired or invalid. Please sign in again.'});
@@ -2202,6 +2263,7 @@ async function triggerWebhooks(
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({limit: '30mb'}));
 
   ensureDirs();
@@ -2254,6 +2316,7 @@ async function startServer() {
       tax: db.settings.tax,
       invoice: db.settings.invoice,
       marketing: db.settings.marketing,
+      multiSeller: db.settings.multiSeller || DEFAULT_MULTI_SELLER_CONFIG,
       pages: db.pages
         .filter((p) => p.status === 'published')
         .map((p) => ({
@@ -2283,7 +2346,12 @@ async function startServer() {
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
     const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'newest';
 
-    let items = db.products.filter((p) => p.status === 'published');
+    let items = db.products.filter(
+      (p) =>
+        p.status === 'published' &&
+        p.vendorApprovalStatus !== 'pending' &&
+        p.vendorApprovalStatus !== 'rejected',
+    );
     if (db.settings.hideOutOfStock) {
       items = items.filter((p) => {
         const threshold = p.outOfStockThreshold ?? 0;
@@ -2714,7 +2782,13 @@ async function startServer() {
   });
 
   app.post('/api/auth/register', (req, res) => {
-    const body = req.body as {name?: unknown; email?: unknown; password?: unknown; phone?: unknown};
+    const body = req.body as {
+      name?: unknown;
+      email?: unknown;
+      password?: unknown;
+      phone?: unknown;
+      rememberMe?: unknown;
+    };
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
@@ -2764,7 +2838,8 @@ async function startServer() {
     }
     saveDatabase(db);
 
-    const token = signToken('customer', customer.id, customer.email);
+    const token = signToken('customer', customer.id, customer.email, 'super_admin', Boolean(body.rememberMe));
+    setAuthSessionCookie(res, req, CUSTOMER_COOKIE_NAME, token, body.rememberMe);
     res.status(201).json({
       token,
       user: {
@@ -2782,7 +2857,12 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const body = req.body as {email?: unknown; password?: unknown; totpCode?: unknown};
+    const body = req.body as {
+      email?: unknown;
+      password?: unknown;
+      totpCode?: unknown;
+      rememberMe?: unknown;
+    };
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     const totpCode = String(body.totpCode || '').trim();
@@ -2827,7 +2907,8 @@ async function startServer() {
     customer.lastLoginAt = new Date().toISOString();
     saveDatabase(db);
 
-    const token = signToken('customer', customer.id, customer.email);
+    const token = signToken('customer', customer.id, customer.email, 'super_admin', Boolean(body.rememberMe));
+    setAuthSessionCookie(res, req, CUSTOMER_COOKIE_NAME, token, body.rememberMe);
     res.json({
       token,
       user: {
@@ -2844,7 +2925,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/totp/verify-login', (req, res) => {
-    const body = req.body as {challengeToken?: unknown; code?: unknown};
+    const body = req.body as {challengeToken?: unknown; code?: unknown; rememberMe?: unknown};
     const verified = verifyActionToken(String(body.challengeToken || ''), 'totp_challenge');
     const code = String(body.code || '').trim();
     if (!verified || verified.role !== 'customer') {
@@ -2866,8 +2947,10 @@ async function startServer() {
     customer.lastLoginAt = new Date().toISOString();
     saveDatabase(db);
 
+    const token = signToken('customer', customer.id, customer.email, 'super_admin', Boolean(body.rememberMe));
+    setAuthSessionCookie(res, req, CUSTOMER_COOKIE_NAME, token, body.rememberMe);
     res.json({
-      token: signToken('customer', customer.id, customer.email),
+      token,
       user: {
         id: customer.id,
         name: customer.name,
@@ -2881,13 +2964,52 @@ async function startServer() {
     });
   });
 
+  app.get('/api/auth/session', (req, res) => {
+    const {token} = extractBearerOrCookieToken(req, CUSTOMER_COOKIE_NAME);
+    if (!token) {
+      res.status(401).json({authenticated: false});
+      return;
+    }
+    const payload = verifyTokenPayload(token, 'customer');
+    if (!payload) {
+      res.status(401).json({authenticated: false});
+      return;
+    }
+    const db = loadDatabase();
+    const customer = db.customers.find((c) => c.id === payload.sub);
+    if (!customer || customer.disabled) {
+      res.status(401).json({authenticated: false});
+      return;
+    }
+    res.json({
+      authenticated: true,
+      token,
+      user: {
+        id: customer.id,
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        authProvider: customer.authProvider || 'email',
+        totpEnabled: Boolean(customer.totpEnabled),
+        disabled: Boolean(customer.disabled),
+        savedAddresses: customer.savedAddresses || [],
+        createdAt: customer.createdAt,
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    clearAuthSessionCookie(res, req, CUSTOMER_COOKIE_NAME);
+    res.json({ok: true});
+  });
+
   app.get('/api/auth/me', (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
+    const {token} = extractBearerOrCookieToken(req, CUSTOMER_COOKIE_NAME);
+    if (!token) {
       res.status(401).json({error: 'Sign in required.'});
       return;
     }
-    const payload = verifyTokenPayload(authHeader.slice(7).trim(), 'customer');
+    const payload = verifyTokenPayload(token, 'customer');
     if (!payload) {
       res.status(401).json({error: 'Session expired.'});
       return;
@@ -3757,6 +3879,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
 
+    applyOrderVendorMetrics(db, newOrder);
     db.orders.unshift(newOrder);
 
     // Guest Auto-Account Creation on Purchase (creates account by email + saves shipping address)
@@ -3907,7 +4030,9 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     saveDatabase(db);
-    res.json({token: signToken('admin', 'admin', email), email});
+    const adminToken = signToken('admin', 'admin', email, 'super_admin', Boolean((req.body as {rememberMe?: unknown}).rememberMe));
+    setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, (req.body as {rememberMe?: unknown}).rememberMe);
+    res.json({token: adminToken, email});
   });
 
   app.post('/api/admin/login', (req, res) => {
@@ -3916,12 +4041,14 @@ async function startServer() {
       password?: unknown;
       passcode?: unknown;
       totpCode?: unknown;
+      rememberMe?: unknown;
     };
     const email = String(body.email || '')
       .trim()
       .toLowerCase();
     const password = String(body.password ?? body.passcode ?? '').trim();
     const totpCode = String(body.totpCode || '').trim();
+    const rememberMe = Boolean(body.rememberMe);
 
     if (!password) {
       res.status(400).json({error: 'Password is required.'});
@@ -3945,8 +4072,10 @@ async function startServer() {
       }
       subAdmin.lastLoginAt = new Date().toISOString();
       saveDatabase(db);
+      const token = signToken('admin', subAdmin.id, subAdmin.email, subAdmin.role, rememberMe);
+      setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, token, rememberMe);
       res.json({
-        token: signToken('admin', subAdmin.id, subAdmin.email, subAdmin.role),
+        token,
         email: subAdmin.email,
         role: subAdmin.role,
         name: subAdmin.name,
@@ -3960,8 +4089,10 @@ async function startServer() {
         res.status(401).json({error: 'Incorrect admin credentials.'});
         return;
       }
+      const token = signToken('admin', 'admin', email || db.adminCredential?.email || '', 'super_admin', rememberMe);
+      setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, token, rememberMe);
       res.json({
-        token: signToken('admin', 'admin', email || db.adminCredential?.email || '', 'super_admin'),
+        token,
         email: email || db.adminCredential?.email || '',
         role: 'super_admin',
         name: 'Super Admin',
@@ -4008,8 +4139,10 @@ async function startServer() {
       }
     }
 
+    const token = signToken('admin', 'admin', db.adminCredential.email || email, 'super_admin', rememberMe);
+    setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, token, rememberMe);
     res.json({
-      token: signToken('admin', 'admin', db.adminCredential.email || email, 'super_admin'),
+      token,
       email: db.adminCredential.email || email,
       role: 'super_admin',
       name: 'Super Admin',
@@ -4017,7 +4150,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/totp/verify-login', (req, res) => {
-    const body = req.body as {challengeToken?: unknown; code?: unknown};
+    const body = req.body as {challengeToken?: unknown; code?: unknown; rememberMe?: unknown};
     const verified = verifyActionToken(String(body.challengeToken || ''), 'totp_challenge');
     const code = String(body.code || '').trim();
     if (!verified || verified.role !== 'admin') {
@@ -4032,10 +4165,53 @@ async function startServer() {
       res.status(401).json({error: 'Incorrect 6-digit Authenticator App code.'});
       return;
     }
+    const token = signToken('admin', 'admin', db.adminCredential.email || verified.email, 'super_admin', Boolean(body.rememberMe));
+    setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, token, body.rememberMe);
     res.json({
-      token: signToken('admin', 'admin', db.adminCredential.email || verified.email),
+      token,
       email: db.adminCredential.email || verified.email,
     });
+  });
+
+  app.get('/api/admin/session', (req, res) => {
+    const {token} = extractBearerOrCookieToken(req, ADMIN_COOKIE_NAME);
+    if (!token) {
+      res.status(401).json({authenticated: false});
+      return;
+    }
+    const payload = verifyTokenPayload(token, 'admin');
+    if (!payload) {
+      res.status(401).json({authenticated: false});
+      return;
+    }
+    const db = loadDatabase();
+    if (payload.sub !== 'admin') {
+      const subAdmin = db.adminUsers.find((u) => u.id === payload.sub);
+      if (!subAdmin || !subAdmin.active) {
+        res.status(401).json({authenticated: false});
+        return;
+      }
+      res.json({
+        authenticated: true,
+        token,
+        email: subAdmin.email,
+        role: subAdmin.role,
+        name: subAdmin.name,
+      });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      token,
+      email: payload.email || db.adminCredential?.email || '',
+      role: 'super_admin',
+      name: 'Super Admin',
+    });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    clearAuthSessionCookie(res, req, ADMIN_COOKIE_NAME);
+    res.json({ok: true});
   });
 
   app.post('/api/admin/totp/setup', requireAdmin, async (_req, res) => {
@@ -5191,6 +5367,7 @@ async function startServer() {
       tax: body.tax ?? db.settings.tax,
       invoice: body.invoice ?? db.settings.invoice,
       marketing: body.marketing ?? db.settings.marketing,
+      multiSeller: body.multiSeller ?? db.settings.multiSeller,
     });
     saveDatabase(db);
     res.json({settings: db.settings});
@@ -5387,9 +5564,10 @@ async function startServer() {
     requireAdmin,
     requireRoles,
     verifyCustomerToken: (req) => {
-      const authHeader = req.headers.authorization || '';
-      if (!authHeader.startsWith('Bearer ')) return null;
-      const p = verifyTokenPayload(authHeader.slice(7).trim(), 'customer');
+      const {token, fromCookie} = extractBearerOrCookieToken(req, CUSTOMER_COOKIE_NAME);
+      if (!token) return null;
+      if (fromCookie && !isCookieAuthMutationAllowed(req)) return null;
+      const p = verifyTokenPayload(token, 'customer');
       return p ? {sub: p.sub, email: p.email} : null;
     },
     hashPassword,
@@ -5400,6 +5578,20 @@ async function startServer() {
     dispatchEmail,
     triggerWebhooks,
     getBaseAppUrl,
+  });
+
+  registerVendorAndNewsletterRoutes({
+    app,
+    loadDatabase,
+    saveDatabase,
+    requireAdmin,
+    hashPassword,
+    verifyPassword,
+    signToken,
+    verifyTokenPayload,
+    isValidEmail,
+    isSafeImageUrl,
+    sanitizeSlug,
   });
 
   if (process.env.NODE_ENV !== 'production') {

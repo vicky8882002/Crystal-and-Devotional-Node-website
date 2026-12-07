@@ -4,10 +4,17 @@ import type {
   ElementorSection,
   ElementorWidget,
   ElementorWidgetType,
+  FooterBuilderConfig,
+  FooterRowConfig,
+  FooterWidget,
+  FooterWidgetType,
   HomepageContent,
   HomepageSectionItem,
   MenuItemConfig,
+  MultiSellerConfig,
+  SocialPlatform,
   ThemeTypographyAndColorConfig,
+  TopHeaderCmsConfig,
 } from './storeTypes.ts';
 
 export const DEFAULT_THEME_CONFIG: ThemeTypographyAndColorConfig = {
@@ -533,3 +540,213 @@ export function createDefaultElementorSection(columns: 1 | 2 | 3 = 2): Elementor
     widgetColumns,
   };
 }
+
+export const SOCIAL_PLATFORM_OPTIONS: Array<{value: SocialPlatform; label: string}> = [
+  {value: 'instagram', label: 'Instagram'},
+  {value: 'facebook', label: 'Facebook'},
+  {value: 'youtube', label: 'YouTube'},
+  {value: 'whatsapp', label: 'WhatsApp'},
+  {value: 'twitter', label: 'X / Twitter'},
+  {value: 'linkedin', label: 'LinkedIn'},
+  {value: 'pinterest', label: 'Pinterest'},
+  {value: 'telegram', label: 'Telegram'},
+];
+
+export const DEFAULT_TOP_HEADER_CMS: TopHeaderCmsConfig = {
+  enabled: true,
+  announcementText: 'Complimentary',
+  announcementHighlight: '5 Mukhi Nepali Rudraksha',
+  announcementSuffix: 'on prepaid orders',
+  showSparkleIcon: true,
+  announcementIconKey: 'sparkles',
+  showLanguageSelector: true,
+  showCurrencySelector: true,
+  showAccountLink: true,
+  showSellerLink: true,
+  showTrackOrderLink: false,
+  customUtilityText: '',
+  bgColor: '',
+  textColor: '',
+  highlightColor: '#E8C67A',
+};
+
+export const DEFAULT_MULTI_SELLER_CONFIG: MultiSellerConfig = {
+  enabled: false,
+  marketplaceTitle: 'Verified Artisan & Sanctum Sellers',
+  defaultCommissionPercent: 12,
+  allowVendorRegistration: true,
+  autoApproveSellers: false,
+  requireProductApproval: true,
+  payoutScheduleLabel: 'Weekly Bank / UPI Settlement',
+};
+
+export function createDefaultFooterWidget(type: FooterWidgetType): FooterWidget {
+  const id = `fw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  switch (type) {
+    case 'brand_about':
+      return {
+        id,
+        type,
+        title: 'About Our Sanctuary',
+        text: 'Hand-selected Himalayan Rudraksha beads, lost-wax Chola brass idols, and sacred spiritual artifacts shipped worldwide with Kashi lab verification.',
+        iconKey: 'angel',
+      };
+    case 'links':
+      return {
+        id,
+        type,
+        title: 'Quick Links',
+        links: [
+          {id: 'fl-1', label: 'All Offerings', linkType: 'category', categorySlug: 'all'},
+          {id: 'fl-2', label: 'Track Order', linkType: 'track'},
+          {id: 'fl-3', label: 'About Us', linkType: 'about'},
+          {id: 'fl-4', label: 'Contact Us', linkType: 'contact'},
+          {id: 'fl-5', label: 'Policies & Terms', linkType: 'policies'},
+        ],
+      };
+    case 'contact':
+      return {
+        id,
+        type,
+        title: 'Concierge & Temple Desk',
+        contactPhone: '+91 98765 43210',
+        contactEmail: 'orders@advityasanatani.in',
+        contactAddress: 'Dashashwamedh Sanctum Lane, Varanasi, UP 221001',
+        contactHours: 'Mon–Sat · 9:30 AM – 7:00 PM IST',
+      };
+    case 'social':
+      return {
+        id,
+        type,
+        title: 'Connect With Us',
+        text: 'Daily temple darshan updates, lab authenticity guides & seasonal batch releases.',
+        socialLinks: [
+          {id: 'soc-ig', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com'},
+          {id: 'soc-fb', platform: 'facebook', label: 'Facebook', url: 'https://facebook.com'},
+          {id: 'soc-yt', platform: 'youtube', label: 'YouTube', url: 'https://youtube.com'},
+          {id: 'soc-wa', platform: 'whatsapp', label: 'WhatsApp', url: 'https://whatsapp.com'},
+        ],
+      };
+    case 'newsletter':
+      return {
+        id,
+        type,
+        title: 'Sanctum Newsletter',
+        text: 'Receive rare Himalayan batch alerts, festival discounts & spiritual insights.',
+        newsletterPlaceholder: 'Enter your email address',
+        newsletterButtonText: 'Subscribe',
+      };
+    case 'video':
+      return {
+        id,
+        type,
+        title: 'Inside Our Kashi & Kumbakonam Workshops',
+        videoUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+        videoAutoplay: false,
+        videoMuted: false,
+        videoLoop: false,
+        videoControls: true,
+      };
+    case 'image':
+      return {
+        id,
+        type,
+        title: 'Authentic Craftsmanship',
+        imageUrl: '/src/assets/images/banner_heritage_story_1796473100165.jpg',
+        borderRadiusPx: 10,
+      };
+    case 'heading':
+      return {
+        id,
+        type,
+        title: 'Certified Purity · Delivered Worldwide',
+        align: 'left',
+        iconKey: 'om',
+      };
+    case 'text':
+      return {
+        id,
+        type,
+        title: 'Sacred Guarantee',
+        text: 'Every Rudraksha bead includes a botanical X-ray lab certificate and optional Vedic Prana-Pratishtha in your family Gotra.',
+      };
+    case 'button':
+      return {
+        id,
+        type,
+        buttonLabel: 'Explore Sacred Catalog',
+        buttonCategorySlug: 'all',
+        iconKey: 'sparkles',
+      };
+    case 'payment_badges':
+      return {
+        id,
+        type,
+        title: 'Trusted Payments & Global Dispatch',
+        paymentLabels: ['Razorpay', 'UPI / PhonePe', 'Visa / Mastercard', 'Cash on Delivery', 'Shiprocket / DHL'],
+      };
+    case 'shortcode':
+    default:
+      return {
+        id,
+        type: 'shortcode',
+        title: 'Video / Media Shortcode',
+        shortcodeText: '[video url="https://www.youtube.com/watch?v=aqz-KE-bpKQ" autoplay="false" controls="true"]',
+      };
+  }
+}
+
+export function createDefaultFooterRow(columnsCount: 1 | 2 | 3 | 4 | 5 | 6 = 4): FooterRowConfig {
+  const columns: FooterWidget[][] = [];
+  const defaultSequence: FooterWidgetType[] = [
+    'brand_about',
+    'links',
+    'contact',
+    'newsletter',
+    'social',
+    'payment_badges',
+  ];
+  for (let i = 0; i < columnsCount; i++) {
+    const wt = defaultSequence[i % defaultSequence.length];
+    columns.push([createDefaultFooterWidget(wt)]);
+  }
+  return {
+    id: `frow-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    title: `Footer Row (${columnsCount} Columns)`,
+    columnsCount,
+    borderTop: false,
+    paddingY: 36,
+    gapPx: 28,
+    columns,
+  };
+}
+
+export const DEFAULT_FOOTER_BUILDER: FooterBuilderConfig = {
+  styleId: 1,
+  useElementorRows: true,
+  customColorsEnabled: false,
+  bgColor: '#F3ECE1',
+  textColor: '#1F1A16',
+  linkColor: '#4A3F35',
+  accentColor: '#7A241D',
+  borderColor: '#E4D9C8',
+  paddingY: 40,
+  copyrightText: '',
+  rows: [
+    {
+      id: 'frow-main',
+      title: 'Main Directory, Social & Newsletter Row',
+      columnsCount: 4,
+      borderTop: false,
+      paddingY: 36,
+      gapPx: 28,
+      columns: [
+        [createDefaultFooterWidget('brand_about'), createDefaultFooterWidget('social')],
+        [createDefaultFooterWidget('links')],
+        [createDefaultFooterWidget('contact'), createDefaultFooterWidget('payment_badges')],
+        [createDefaultFooterWidget('newsletter')],
+      ],
+    },
+  ],
+};
+

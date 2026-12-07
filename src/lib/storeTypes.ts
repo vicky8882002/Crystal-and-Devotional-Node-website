@@ -521,6 +521,17 @@ export interface TestimonialItem {
   quote: string;
 }
 
+export interface TestimonialConfig {
+  styleId?: number; // 1..100
+  heading?: string;
+  eyebrow?: string;
+  subtitle?: string;
+  bgColor?: string;
+  cardBgColor?: string;
+  textColor?: string;
+  accentColor?: string;
+}
+
 export interface GoogleReviewItem {
   id: string;
   reviewerName: string;
@@ -532,10 +543,15 @@ export interface GoogleReviewItem {
 
 export interface GoogleReviewsConfig {
   enabled: boolean;
+  styleId?: number; // 1..100
   businessName: string;
   rating: number;
   totalReviews: number;
   googleProfileUrl: string;
+  bgColor?: string;
+  cardBgColor?: string;
+  textColor?: string;
+  accentColor?: string;
   reviews: GoogleReviewItem[];
 }
 
@@ -709,9 +725,177 @@ export type EcommerceMenuPresetId =
 
 export type BrandLogoPreset = 'lotus' | 'angel' | 'om' | 'cross' | 'tarot' | 'custom';
 
+export interface TopHeaderCmsConfig {
+  enabled: boolean;
+  announcementText: string;
+  announcementHighlight: string;
+  announcementSuffix: string;
+  showSparkleIcon: boolean;
+  announcementIconKey?: MenuIconKey;
+  showLanguageSelector: boolean;
+  showCurrencySelector: boolean;
+  showAccountLink: boolean;
+  showSellerLink: boolean;
+  showTrackOrderLink: boolean;
+  customUtilityText?: string;
+  bgColor?: string;
+  textColor?: string;
+  highlightColor?: string;
+}
+
+export type FooterWidgetType =
+  | 'brand_about'
+  | 'links'
+  | 'contact'
+  | 'social'
+  | 'newsletter'
+  | 'video'
+  | 'image'
+  | 'heading'
+  | 'text'
+  | 'button'
+  | 'payment_badges'
+  | 'shortcode';
+
+export interface FooterLinkItem {
+  id: string;
+  label: string;
+  linkType: MenuLinkType;
+  categorySlug?: string;
+  pageSlug?: string;
+  externalUrl?: string;
+}
+
+export type SocialPlatform =
+  | 'instagram'
+  | 'facebook'
+  | 'youtube'
+  | 'whatsapp'
+  | 'twitter'
+  | 'linkedin'
+  | 'pinterest'
+  | 'telegram';
+
+export interface FooterSocialItem {
+  id: string;
+  platform: SocialPlatform;
+  label?: string;
+  url: string;
+}
+
+export interface FooterWidget {
+  id: string;
+  type: FooterWidgetType;
+  title?: string;
+  text?: string;
+  align?: 'left' | 'center' | 'right';
+  textColor?: string;
+  bgColor?: string;
+  accentColor?: string;
+  borderRadiusPx?: number;
+  paddingPx?: number;
+  imageUrl?: string;
+  videoUrl?: string;
+  videoAutoplay?: boolean;
+  videoMuted?: boolean;
+  videoLoop?: boolean;
+  videoControls?: boolean;
+  buttonLabel?: string;
+  buttonUrl?: string;
+  buttonCategorySlug?: string;
+  shortcodeText?: string;
+  links?: FooterLinkItem[];
+  socialLinks?: FooterSocialItem[];
+  contactPhone?: string;
+  contactEmail?: string;
+  contactAddress?: string;
+  contactHours?: string;
+  newsletterPlaceholder?: string;
+  newsletterButtonText?: string;
+  paymentLabels?: string[];
+  iconKey?: MenuIconKey;
+}
+
+export interface FooterRowConfig {
+  id: string;
+  title: string;
+  columnsCount: 1 | 2 | 3 | 4 | 5 | 6;
+  bgColor?: string;
+  textColor?: string;
+  linkColor?: string;
+  borderTop?: boolean;
+  paddingY?: number;
+  gapPx?: number;
+  columns: FooterWidget[][];
+}
+
+export interface FooterBuilderConfig {
+  styleId: number; // 1..100
+  useElementorRows: boolean;
+  customColorsEnabled: boolean;
+  bgColor?: string;
+  textColor?: string;
+  linkColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  paddingY?: number;
+  copyrightText?: string;
+  rows: FooterRowConfig[];
+}
+
+export interface MultiSellerConfig {
+  enabled: boolean;
+  marketplaceTitle: string;
+  defaultCommissionPercent: number;
+  allowVendorRegistration: boolean;
+  autoApproveSellers: boolean;
+  requireProductApproval: boolean;
+  payoutScheduleLabel: string;
+}
+
+export interface VendorProfile {
+  id: string;
+  storeName: string;
+  slug: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  description: string;
+  gstNumber?: string;
+  payoutUpiOrBank?: string;
+  commissionPercent?: number;
+  status: 'pending' | 'active' | 'suspended';
+  totalSales: number;
+  totalCommissionEarned: number;
+  totalPaidOut: number;
+  lastLoginAt?: string;
+  createdAt: string;
+}
+
+export interface VendorPayoutRecord {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  amount: number;
+  reference: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface OrderVendorSplit {
+  vendorId: string;
+  vendorName: string;
+  grossAmount: number;
+  commissionPercent: number;
+  commissionAmount: number;
+  netSellerEarnings: number;
+  payoutStatus: 'pending' | 'paid';
+}
+
 export interface HomepageContent {
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
+  topHeader?: TopHeaderCmsConfig;
   festivalBackdrop?: FestivalBackdropConfig;
   pageCountdown?: PageCountdownConfig;
   summerBanner: SummerBannerConfig;
@@ -721,7 +905,9 @@ export interface HomepageContent {
   sectionOrder?: HomepageSectionItem[];
   storyBanner: StoryBannerConfig;
   testimonials: TestimonialItem[];
+  testimonialConfig?: TestimonialConfig;
   googleReviews?: GoogleReviewsConfig;
+  footer?: FooterBuilderConfig;
   customization?: StorefrontCustomizationConfig;
 }
 
@@ -954,6 +1140,7 @@ export interface StoreSettings {
   tax: TaxSettingsConfig;
   invoice: InvoiceSettingsConfig;
   marketing: MarketingIntegrationsConfig;
+  multiSeller?: MultiSellerConfig;
 }
 
 export interface ProductVariant {
@@ -1041,6 +1228,9 @@ export interface Product {
     lastSyncedAt?: string;
     syncStatus?: 'not_synced' | 'synced' | 'queued';
   };
+  vendorId?: string;
+  vendorName?: string;
+  vendorApprovalStatus?: 'approved' | 'pending' | 'rejected';
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;
@@ -1147,6 +1337,8 @@ export interface Order {
   downloadGrants?: DigitalDownloadGrant[];
   reviewVerificationToken?: string;
   reviewVerificationSentAt?: string;
+  vendorSplits?: OrderVendorSplit[];
+  platformCommissionTotal?: number;
   source?: 'storefront' | 'manual' | 'csv_import';
   shipment?: ShipmentInfo;
   status: OrderStatus;
@@ -1215,6 +1407,8 @@ export interface EmailDispatchLog {
     | 'refund'
     | 'admin_alert'
     | 'manual_order_edit'
+    | 'seller_payout'
+    | 'seller_alert'
     | 'test';
   status: 'sent' | 'queued_preview' | 'failed';
   detail: string;

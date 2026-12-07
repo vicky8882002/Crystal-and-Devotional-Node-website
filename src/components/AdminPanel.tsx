@@ -36,6 +36,7 @@ import {
   ShoppingCart,
   Smartphone,
   Star,
+  Store,
   Tag,
   Trash2,
   Truck,
@@ -71,7 +72,6 @@ import {
   type FestivalThemeKey,
   type GoogleReviewItem,
   type HomepageSectionItem,
-  type MenuIconKey,
   type MenuLinkType,
   type MenuSubItemConfig,
   type Order,
@@ -99,6 +99,7 @@ import {
 } from '../lib/themeAndBuilder.ts';
 import {LOCALIZATION_LANGUAGES} from '../lib/validationAndPricing.ts';
 import {BannerMedia} from './BannerMedia.tsx';
+import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {
@@ -116,11 +117,19 @@ import {
   downloadAuthenticatedBlob,
 } from './admin/AdminOperationsTabs.tsx';
 import {
+  FooterStudioAndBuilderTab,
+  MultiSellerAdminTab,
+  ReviewAndTestimonialStylePicker,
+  TopHeaderCmsEditorCard,
+} from './admin/DesignStudioAndMultiSellerTabs.tsx';
+import {
   ElementorSectionsBuilder,
   SacredIconPicker,
 } from './admin/ElementorAndShortcodeEditors.tsx';
 
 interface AdminPanelProps {
+  language?: string;
+  onChangeLanguage?: (lang: string) => void;
   onCatalogUpdated: () => void;
   onViewProduct: (slug: string) => void;
 }
@@ -132,6 +141,7 @@ type AdminTab =
   | 'categories'
   | 'menu'
   | 'homepage'
+  | 'footer_studio'
   | 'orders'
   | 'reviews'
   | 'coupons'
@@ -140,6 +150,7 @@ type AdminTab =
   | 'invoice'
   | 'cms'
   | 'analytics'
+  | 'multi_seller'
   | 'notifications'
   | 'security'
   | 'webhooks_cli'
@@ -153,6 +164,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'categories',
     'menu',
     'homepage',
+    'footer_studio',
     'orders',
     'reviews',
     'coupons',
@@ -161,6 +173,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'invoice',
     'cms',
     'analytics',
+    'multi_seller',
     'notifications',
     'security',
     'webhooks_cli',
@@ -173,6 +186,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'categories',
     'menu',
     'homepage',
+    'footer_studio',
     'reviews',
     'coupons',
     'cms',
@@ -221,24 +235,6 @@ const PRESET_STUDIO_IMAGES = [
     label: 'Sphatik Shivling',
     url: '/src/assets/images/product_sphatik_shivling_1796471963545.jpg',
   },
-];
-
-const MENU_ICON_OPTIONS: Array<{value: MenuIconKey; label: string}> = [
-  {value: 'none', label: 'No Built-in Icon'},
-  {value: 'home', label: 'Home'},
-  {value: 'grid', label: 'Collections Grid'},
-  {value: 'lotus', label: 'Sacred Lotus'},
-  {value: 'flame', label: 'Temple Flame / Diya'},
-  {value: 'sparkles', label: 'Sparkles'},
-  {value: 'gem', label: 'Crystal / Gem'},
-  {value: 'bell', label: 'Temple Bell'},
-  {value: 'sun', label: 'Surya Sun'},
-  {value: 'truck', label: 'Shiprocket Truck'},
-  {value: 'info', label: 'About / Info'},
-  {value: 'phone', label: 'Contact Phone'},
-  {value: 'shield', label: 'Shield / Admin'},
-  {value: 'user', label: 'Devotee Account'},
-  {value: 'external', label: 'External Link'},
 ];
 
 function toDatetimeLocalValue(iso?: string): string {
@@ -343,9 +339,16 @@ const EMPTY_FORM = {
   ] as ProductVariant[],
 };
 
-export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
+export function AdminPanel({
+  language,
+  onChangeLanguage,
+  onCatalogUpdated,
+  onViewProduct,
+}: AdminPanelProps) {
   const [token, setToken] = useState<string>('');
   const [adminRole, setAdminRole] = useState<AdminRole>('super_admin');
+  const [adminLang, setAdminLang] = useState<string>(language || 'en');
+  const [rememberMe, setRememberMe] = useState<boolean>(false);
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authView, setAuthView] = useState<
     | 'login'
@@ -465,6 +468,17 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
 
   useEffect(() => {
     loadAdminAuthStatus();
+    // Auto-restore persistent 1-week / 1-month Admin browser cookie session
+    fetch('/api/admin/session', {credentials: 'include'})
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {authenticated?: boolean; token?: string; role?: AdminRole; email?: string} | null) => {
+        if (data?.authenticated && data.token) {
+          setAdminRole(data.role || 'super_admin');
+          if (data.email) setAdminEmail(data.email);
+          setToken(data.token);
+        }
+      })
+      .catch(() => {});
   }, [loadAdminAuthStatus]);
 
   // Listen for Google / Microsoft OAuth popup callback messages for Admin role
@@ -676,11 +690,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       const endpoint = isBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
+        credentials: 'include',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           email: adminEmail.trim(),
           password: passcodeInput,
           passcode: passcodeInput,
+          rememberMe,
         }),
       });
       const data = (await res.json()) as {
@@ -723,8 +739,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
     try {
       const res = await fetch('/api/admin/totp/verify-login', {
         method: 'POST',
+        credentials: 'include',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({challengeToken: adminChallengeToken, code: adminTotpCode.trim()}),
+        body: JSON.stringify({
+          challengeToken: adminChallengeToken,
+          code: adminTotpCode.trim(),
+          rememberMe,
+        }),
       });
       const data = (await res.json()) as {token?: string; role?: AdminRole; error?: string};
       if (!res.ok || !data.token) {
@@ -1786,9 +1807,20 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 <Lock className="w-5 h-5" />
               )}
             </div>
-            <span className="text-[11px] font-mono-tabular font-semibold px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D]">
-              Dedicated Portal · /login-admin
-            </span>
+            <div className="flex flex-col items-end gap-1.5">
+              <span className="text-[11px] font-mono-tabular font-semibold px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D]">
+                Dedicated Portal · /login-admin
+              </span>
+              <GoogleTranslateControl
+                language={language || adminLang}
+                onChangeLanguage={(lang) => {
+                  setAdminLang(lang);
+                  onChangeLanguage?.(lang);
+                }}
+                variant="header"
+                className="text-[#1F1A16]"
+              />
+            </div>
           </div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16] mb-2">
             {authView === 'forgot'
@@ -1935,6 +1967,18 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
                 />
               </div>
+
+              <label className="flex items-start gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="mt-0.5 accent-[#7A241D]"
+                />
+                <span>
+                  <strong>Remember me for 1 month</strong> (unchecked sessions remain logged in for 1 week via browser cookie)
+                </span>
+              </label>
 
               <button
                 type="submit"
@@ -2236,16 +2280,25 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
       {/* Full-Height Store Admin Sidebar */}
       <aside className="lg:w-68 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex flex-col justify-between">
         <div>
-          <div className="px-5 py-5 border-b border-white/10">
+          <div className="px-5 py-5 border-b border-white/10 space-y-2.5">
             <p className="text-[11px] uppercase tracking-[0.14em] text-[#B58938] font-semibold">
               {settings?.websiteName || 'Store Manager'}
             </p>
             <p className="font-display text-xl font-semibold text-white mt-0.5">
               Admin Console
             </p>
-            <span className="inline-block mt-1.5 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F3ECE1]">
+            <span className="inline-block text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F3ECE1]">
               Role: {adminRole.replace('_', ' ')}
             </span>
+            <GoogleTranslateControl
+              language={language || adminLang}
+              onChangeLanguage={(lang) => {
+                setAdminLang(lang);
+                onChangeLanguage?.(lang);
+              }}
+              variant="admin"
+              className="pt-1"
+            />
           </div>
 
           <nav className="p-3 space-y-1" aria-label="Admin Navigation">
@@ -2260,7 +2313,8 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                   icon: FolderTree,
                 },
                 {id: 'menu', label: 'Menu Builder', icon: ListTree},
-                {id: 'homepage', label: 'Homepage CMS', icon: LayoutTemplate},
+                {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
+                {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
                 {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
                 {id: 'reviews', label: `Reviews (${reviews.length})`, icon: Star},
                 {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
@@ -2269,6 +2323,7 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
                 {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
                 {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
+                {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
                 {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
                 {id: 'security', label: 'Roles, Users & 2FA', icon: Shield},
                 {id: 'webhooks_cli', label: 'HPOS, Webhooks & CLI', icon: Webhook},
@@ -2306,7 +2361,12 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
         <div className="p-4 border-t border-white/10">
           <button
             type="button"
-            onClick={() => setToken('')}
+            onClick={() => {
+              void fetch('/api/admin/logout', {method: 'POST', credentials: 'include'}).catch(
+                () => {},
+              );
+              setToken('');
+            }}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#D6CBB8] hover:text-white border border-white/15 rounded-md cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -4417,6 +4477,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
               </button>
             </div>
 
+            <TopHeaderCmsEditorCard
+              settings={settings}
+              setSettings={setSettings}
+              onSaveSettings={handleSaveSettings}
+              savingSettings={savingSettings}
+            />
+
             {/* 0. Brand Logo & Server-Month Festival Backdrop */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
               <div className="border-b border-[#F3ECE1] pb-3">
@@ -6386,6 +6453,13 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
                 </div>
               </div>
             )}
+
+            <ReviewAndTestimonialStylePicker
+              settings={settings}
+              setSettings={setSettings}
+              onSaveSettings={handleSaveSettings}
+              savingSettings={savingSettings}
+            />
           </div>
         )}
 
@@ -9393,6 +9467,32 @@ export function AdminPanel({onCatalogUpdated, onViewProduct}: AdminPanelProps) {
             onRefreshAnalytics={() => fetchAdminData(token)}
             onFeedback={setFeedbackMsg}
             onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6B2: Footer Studio (100 Styles & Elementor Row/Column Builder) */}
+        {activeTab === 'footer_studio' && settings && (
+          <FooterStudioAndBuilderTab
+            settings={settings}
+            setSettings={setSettings}
+            onSaveSettings={handleSaveSettings}
+            savingSettings={savingSettings}
+            onUploadImage={handleCmsImageUpload}
+            uploadingTarget={uploadingTarget}
+          />
+        )}
+
+        {/* TAB 6J: Multi-Seller Marketplace & Commission Ledger */}
+        {activeTab === 'multi_seller' && settings && (
+          <MultiSellerAdminTab
+            token={token}
+            settings={settings}
+            setSettings={setSettings}
+            onSaveSettings={handleSaveSettings}
+            savingSettings={savingSettings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+            onCatalogUpdated={onCatalogUpdated}
           />
         )}
 

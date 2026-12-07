@@ -13,8 +13,10 @@ import {FestivalBackdrop} from './components/FestivalBackdrop.tsx';
 import {Navbar, type ActiveRoute} from './components/Navbar.tsx';
 import {PoliciesPage} from './components/PoliciesPage.tsx';
 import {ProductDetailView} from './components/ProductDetailView.tsx';
+import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {TrackOrderPage} from './components/TrackOrderPage.tsx';
+import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
 import {
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_SHIPPING_METHODS,
@@ -25,6 +27,7 @@ import {
   type FestivalRuntimeInfo,
   type HomepageContent,
   type MenuItemConfig,
+  type MultiSellerConfig,
   type Product,
   type ReviewsSettingsConfig,
   type ShippingMethodOption,
@@ -328,6 +331,7 @@ export default function App() {
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(DEFAULT_CURRENCY_CONFIG.rates);
   const [language, setLanguage] = useState<string>('en');
   const [gateways, setGateways] = useState<PublicGatewayOption[]>([]);
+  const [multiSellerConfig, setMultiSellerConfig] = useState<MultiSellerConfig | null>(null);
 
   const [activePage, setActivePage] = useState<ActiveRoute['page']>(initialUrl.page);
   const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
@@ -385,6 +389,7 @@ export default function App() {
           homepage?: HomepageContent;
           menu?: MenuItemConfig[];
           reviews?: ReviewsSettingsConfig;
+          multiSeller?: MultiSellerConfig;
           supportEmail?: string;
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
@@ -418,6 +423,7 @@ export default function App() {
         if (cfg.homepage) setHomepage(cfg.homepage);
         if (cfg.menu && cfg.menu.length > 0) setMenuItems(cfg.menu);
         if (cfg.reviews) setReviewsConfig(cfg.reviews);
+        if (cfg.multiSeller) setMultiSellerConfig(cfg.multiSeller);
         if (cfg.supportEmail) setSupportEmail(cfg.supportEmail);
         if (cfg.supportPhone) setSupportPhone(cfg.supportPhone);
         if (cfg.festival) setFestival(cfg.festival);
@@ -429,7 +435,21 @@ export default function App() {
 
   useEffect(() => {
     void loadStoreData();
+    ensureGoogleTranslateMounted();
   }, [loadStoreData]);
+
+  // Restore customer session automatically from 1-week / 1-month persistent browser cookie
+  useEffect(() => {
+    fetch('/api/auth/session', {credentials: 'include'})
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {authenticated?: boolean; token?: string; user?: CustomerProfile} | null) => {
+        if (data?.authenticated && data.token && data.user) {
+          setCustomerToken(data.token);
+          setCustomerUser(data.user);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Geolocation auto-detect when enabled in Admin
   useEffect(() => {
@@ -643,6 +663,8 @@ export default function App() {
         brandLogoPreset={homepage.brandLogoPreset}
         headerPreset={headerPreset}
         theme={theme}
+        topHeader={homepage.topHeader}
+        multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
         menuItems={menuItems}
         products={products}
         festival={festival}
@@ -681,6 +703,7 @@ export default function App() {
             homepage={homepage}
             currency={currency}
             rates={rates}
+            multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
             onSelectProduct={handleSelectProduct}
             onSelectCategory={handleOpenCategory}
             onQuickAdd={(product) => handleAddToCart(product, undefined, 1, false)}
@@ -790,11 +813,16 @@ export default function App() {
             user={customerUser}
             currency={currency}
             rates={rates}
+            multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
+            categories={homepage.categories.map((c) => c.name)}
             onAuthSuccess={(tok, usr) => {
               setCustomerToken(tok);
               setCustomerUser(usr);
             }}
             onLogout={() => {
+              void fetch('/api/auth/logout', {method: 'POST', credentials: 'include'}).catch(
+                () => {},
+              );
               setCustomerToken('');
               setCustomerUser(null);
             }}
@@ -803,6 +831,8 @@ export default function App() {
 
         {activePage === 'admin' && (
           <AdminPanel
+            language={language}
+            onChangeLanguage={setLanguage}
             onCatalogUpdated={() => void loadStoreData()}
             onViewProduct={handleSelectProduct}
           />
@@ -822,79 +852,16 @@ export default function App() {
         onGoToCartPage={() => handleNavigateRoute({page: 'cart'})}
       />
 
-      <footer
-        style={{
-          backgroundColor: theme.footerBgColor,
-          color: theme.footerTextColor,
-        }}
-        className="border-t border-[#E4D9C8] py-10 relative z-20"
-      >
-        <div className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-          <div>
-            <p className="font-display text-xl font-bold" style={{color: theme.footerTextColor}}>
-              {websiteName}
-            </p>
-            <p className="text-xs opacity-80 mt-1">
-              {websiteTagline} · Razorpay, Cashfree, PhonePe, Paytm, PayU &amp; Shiprocket Express
-            </p>
-          </div>
-          <div
-            className="flex flex-wrap items-center gap-5 text-xs font-medium"
-            style={{color: theme.footerLinkColor}}
-          >
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'home'})}
-              className="hover:underline cursor-pointer"
-            >
-              Collection
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'track'})}
-              className="hover:underline cursor-pointer"
-            >
-              Track Order
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'about'})}
-              className="hover:underline cursor-pointer"
-            >
-              About Us
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'contact'})}
-              className="hover:underline cursor-pointer"
-            >
-              Contact Us
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'policies'})}
-              className="hover:underline cursor-pointer"
-            >
-              Policies &amp; Terms
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'account'})}
-              className="hover:underline cursor-pointer"
-            >
-              {customerUser ? 'My Account' : 'Sign In'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigateRoute({page: 'admin'})}
-              className="hover:underline cursor-pointer"
-            >
-              Admin Portal (/login-admin)
-            </button>
-          </div>
-          <p className="text-xs opacity-75">© 2026 {websiteName}</p>
-        </div>
-      </footer>
+      <StorefrontFooter
+        websiteName={websiteName}
+        websiteTagline={websiteTagline}
+        brandLogoUrl={homepage.brandLogoUrl}
+        brandLogoPreset={homepage.brandLogoPreset}
+        footerConfig={homepage.footer}
+        theme={theme}
+        customerSignedIn={Boolean(customerUser)}
+        onNavigate={handleNavigateRoute}
+      />
     </div>
   );
 }

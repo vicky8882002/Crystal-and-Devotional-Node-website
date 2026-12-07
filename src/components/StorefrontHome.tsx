@@ -27,6 +27,7 @@ import {
   type Product,
   type TestimonialItem,
 } from '../lib/storeTypes.ts';
+import {getGoogleReviewStylePreset, getTestimonialStylePreset} from '../lib/designPresets.ts';
 import {buildEffectiveHomepageSections} from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
@@ -39,6 +40,7 @@ interface StorefrontHomeProps {
   homepage: HomepageContent;
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
+  multiSellerEnabled?: boolean;
   onSelectProduct: (slug: string) => void;
   onSelectCategory: (slug: string) => void;
   onQuickAdd: (product: Product) => void;
@@ -210,6 +212,7 @@ export function StorefrontHome({
   homepage,
   currency,
   rates,
+  multiSellerEnabled = false,
   onSelectProduct,
   onSelectCategory,
   onQuickAdd,
@@ -272,7 +275,7 @@ export function StorefrontHome({
         </button>
 
         <div className="p-5 flex-1 flex flex-col">
-          <div className="flex items-center gap-2 text-xs text-[#6B5E52] mb-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B5E52] mb-1.5">
             <span>{product.category}</span>
             <span aria-hidden="true">·</span>
             <span>{product.origin}</span>
@@ -280,6 +283,12 @@ export function StorefrontHome({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#9A6F26] font-medium">{product.badge}</span>
+              </>
+            )}
+            {multiSellerEnabled && product.vendorName && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#7A241D] font-semibold">Sold by {product.vendorName}</span>
               </>
             )}
           </div>
@@ -722,45 +731,148 @@ export function StorefrontHome({
           </section>
         );
 
-      case 'google_reviews':
+      case 'google_reviews': {
         if (!googleReviews || !googleReviews.enabled) return null;
+        const preset = getGoogleReviewStylePreset(googleReviews.styleId);
+        const bgColor = googleReviews.bgColor || preset.bgColor;
+        const cardBgColor = googleReviews.cardBgColor || preset.cardBgColor;
+        const textColor = googleReviews.textColor || preset.textColor;
+        const accentColor = googleReviews.accentColor || preset.accentColor;
+        const mutedColor = preset.mutedColor;
+        const borderColor = preset.borderColor;
+        const arch = preset.archetype;
+
+        const cardBorderStyleObj =
+          arch.cardBorderStyle === 'double_gold'
+            ? {border: `2px double ${accentColor}`, backgroundColor: cardBgColor, color: textColor}
+            : arch.cardBorderStyle === 'top_accent'
+              ? {
+                  border: `1px solid ${borderColor}`,
+                  borderTop: `3px solid ${accentColor}`,
+                  backgroundColor: cardBgColor,
+                  color: textColor,
+                }
+              : arch.cardBorderStyle === 'borderless_tint'
+                ? {border: 'none', backgroundColor: cardBgColor, color: textColor}
+                : {border: `1px solid ${borderColor}`, backgroundColor: cardBgColor, color: textColor};
+        const shadowCls = arch.cardBorderStyle === 'shadow_soft' ? 'shadow-md' : '';
+        const padCls = arch.compactCard ? 'p-4' : 'p-5';
+
+        const renderGoogleCard = (rev: GoogleReviewItem, extraKey?: string) => (
+          <article
+            key={extraKey || rev.id}
+            style={cardBorderStyleObj}
+            className={`w-full ${arch.cardRadius} ${padCls} ${shadowCls} flex flex-col justify-between break-inside-avoid`}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-0.5 text-[#F59E0B]">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star
+                      key={s}
+                      className={`w-3.5 h-3.5 ${s <= rev.rating ? 'fill-current' : 'opacity-25'}`}
+                    />
+                  ))}
+                </div>
+                <span className="text-[11px]" style={{color: mutedColor}}>
+                  {rev.relativeTime}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed mb-4 opacity-90">
+                &ldquo;{rev.reviewText}&rdquo;
+              </p>
+            </div>
+            <div
+              className="pt-3 flex items-center justify-between gap-2"
+              style={{borderTop: `1px solid ${borderColor}`}}
+            >
+              <span className="text-xs font-semibold">{rev.reviewerName}</span>
+              {rev.verifiedPurchase && (
+                <span className="text-[11px] font-medium truncate" style={{color: accentColor}}>
+                  {rev.verifiedPurchase}
+                </span>
+              )}
+            </div>
+          </article>
+        );
+
+        const googleLogoSvg = (
+          <div
+            style={{backgroundColor: cardBgColor, borderColor}}
+            className="w-12 h-12 rounded-xl border flex items-center justify-center shrink-0"
+          >
+            <svg viewBox="0 0 24 24" className="w-7 h-7" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+          </div>
+        );
+
         return (
           <section
             key={sec.id}
             className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
           >
-            <div className="bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-2xl p-5 sm:p-9 space-y-7">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-[#F3ECE1]">
-                <div className="flex items-start sm:items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-center shrink-0">
-                    <svg viewBox="0 0 24 24" className="w-7 h-7" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                      />
-                    </svg>
-                  </div>
+            <div
+              style={{backgroundColor: bgColor, color: textColor, borderColor}}
+              className={`border md:border-x-0 md:border-y min-[1501px]:border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
+            >
+              {arch.headerAlignment === 'top_banner' && (
+                <div
+                  style={{backgroundColor: accentColor, color: preset.isDark ? '#1F1A16' : '#FFFFFF'}}
+                  className="px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs font-semibold"
+                >
+                  <span>Verified Google Business Rating · {googleReviews.rating.toFixed(1)} / 5.0</span>
+                  <span>{googleReviews.totalReviews.toLocaleString('en-IN')} Authenticated Reviews</span>
+                </div>
+              )}
+
+              <div
+                className={`flex flex-col ${
+                  arch.headerAlignment === 'center'
+                    ? 'items-center text-center'
+                    : 'md:flex-row md:items-center justify-between'
+                } gap-5 pb-6`}
+                style={{borderBottom: `1px solid ${borderColor}`}}
+              >
+                <div
+                  className={`flex ${
+                    arch.headerAlignment === 'center'
+                      ? 'flex-col items-center'
+                      : 'items-start sm:items-center'
+                  } gap-4`}
+                >
+                  {googleLogoSvg}
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A6F26]">
+                    <p
+                      className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                      style={{color: accentColor}}
+                    >
                       Google Business Profile
                     </p>
-                    <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16]">
+                    <h2 className="font-display text-2xl sm:text-3xl font-semibold">
                       {googleReviews.businessName}
                     </h2>
-                    <div className="flex flex-wrap items-center gap-2.5 mt-1">
-                      <span className="text-lg font-bold text-[#1F1A16] tabular-nums">
+                    <div
+                      className={`flex flex-wrap items-center gap-2.5 mt-1 ${
+                        arch.headerAlignment === 'center' ? 'justify-center' : ''
+                      }`}
+                    >
+                      <span className="text-lg font-bold tabular-nums">
                         {googleReviews.rating.toFixed(1)}
                       </span>
                       <div
@@ -776,111 +888,251 @@ export function StorefrontHome({
                           />
                         ))}
                       </div>
-                      <span className="text-xs text-[#6B5E52] tabular-nums">
+                      <span className="text-xs tabular-nums" style={{color: mutedColor}}>
                         Based on {googleReviews.totalReviews.toLocaleString('en-IN')} Google reviews
                       </span>
                     </div>
                   </div>
                 </div>
 
+                {arch.showSummaryBars && (
+                  <div className="w-full md:w-64 space-y-1 text-[11px] tabular-nums">
+                    {[
+                      {stars: 5, pct: 88},
+                      {stars: 4, pct: 9},
+                      {stars: 3, pct: 2},
+                    ].map((row) => (
+                      <div key={row.stars} className="flex items-center gap-2">
+                        <span className="w-8 shrink-0 font-semibold">{row.stars}★</span>
+                        <div className="flex-1 h-1.5 rounded-full bg-black/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{width: `${row.pct}%`, backgroundColor: accentColor}}
+                          />
+                        </div>
+                        <span className="w-8 text-right opacity-75">{row.pct}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {googleReviews.googleProfileUrl && (
                   <a
                     href={googleReviews.googleProfileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded-md transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+                    style={{backgroundColor: cardBgColor, color: textColor, borderColor}}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border rounded-md transition-opacity hover:opacity-85 whitespace-nowrap shrink-0 self-start md:self-center"
                   >
                     <span>View All on Google</span>
-                    <ExternalLink className="w-3.5 h-3.5 text-[#7A241D]" />
+                    <ExternalLink className="w-3.5 h-3.5" style={{color: accentColor}} />
                   </a>
                 )}
               </div>
 
-              <SlidingCarousel<GoogleReviewItem>
-                items={googleReviews.reviews}
-                label="Google Business Reviews"
-                intervalMs={4200}
-                renderCard={(rev) => (
-                  <article className="w-full bg-[#FAF7F2]/80 border border-[#E4D9C8] rounded-xl p-5 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <div className="flex items-center gap-0.5 text-[#F59E0B]">
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <Star
-                              key={s}
-                              className={`w-3.5 h-3.5 ${
-                                s <= rev.rating ? 'fill-current' : 'opacity-25'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                        <span className="text-[11px] text-[#8C7E70]">{rev.relativeTime}</span>
-                      </div>
-                      <p className="text-sm text-[#3A3027] leading-relaxed mb-4">
-                        &ldquo;{rev.reviewText}&rdquo;
-                      </p>
-                    </div>
+              {arch.displayMode === 'carousel' && (
+                <SlidingCarousel<GoogleReviewItem>
+                  items={googleReviews.reviews}
+                  label="Google Business Reviews"
+                  intervalMs={4200}
+                  renderCard={(rev) => renderGoogleCard(rev)}
+                />
+              )}
 
-                    <div className="pt-3 border-t border-[#E4D9C8]/70 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#1F1A16]">
-                        {rev.reviewerName}
-                      </span>
-                      {rev.verifiedPurchase && (
-                        <span className="text-[11px] text-[#9A6F26] font-medium truncate">
-                          {rev.verifiedPurchase}
-                        </span>
-                      )}
+              {arch.displayMode === 'grid_3' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {googleReviews.reviews.map((rev) => renderGoogleCard(rev))}
+                </div>
+              )}
+
+              {arch.displayMode === 'grid_2' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {googleReviews.reviews.map((rev) => renderGoogleCard(rev))}
+                </div>
+              )}
+
+              {arch.displayMode === 'masonry' && (
+                <div className="columns-1 md:columns-2 lg:columns-3 gap-5 space-y-5">
+                  {googleReviews.reviews.map((rev) => renderGoogleCard(rev))}
+                </div>
+              )}
+
+              {arch.displayMode === 'list_stack' && (
+                <div className="space-y-3">
+                  {googleReviews.reviews.map((rev) => renderGoogleCard(rev))}
+                </div>
+              )}
+
+              {arch.displayMode === 'split_spotlight' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                  <div
+                    style={{borderColor, backgroundColor: cardBgColor, color: textColor}}
+                    className={`lg:col-span-4 border ${arch.cardRadius} p-6 flex flex-col justify-center space-y-3`}
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-wider" style={{color: accentColor}}>
+                      Overall Devotee Rating
+                    </p>
+                    <p className="font-display text-5xl font-bold tabular-nums">
+                      {googleReviews.rating.toFixed(1)}
+                    </p>
+                    <div className="flex items-center gap-1 text-[#F59E0B]">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <Star key={n} className="w-5 h-5 fill-current" />
+                      ))}
                     </div>
-                  </article>
-                )}
-              />
+                    <p className="text-xs" style={{color: mutedColor}}>
+                      Verified reviews from {googleReviews.totalReviews.toLocaleString('en-IN')} devotees across India &amp; abroad.
+                    </p>
+                  </div>
+                  <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {googleReviews.reviews.slice(0, 4).map((rev) => renderGoogleCard(rev))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         );
+      }
 
-      case 'testimonials':
+      case 'testimonials': {
+        const tCfg = homepage.testimonialConfig;
+        const preset = getTestimonialStylePreset(tCfg?.styleId);
+        const bgColor = tCfg?.bgColor || preset.bgColor;
+        const cardBgColor = tCfg?.cardBgColor || preset.cardBgColor;
+        const textColor = tCfg?.textColor || preset.textColor;
+        const accentColor = tCfg?.accentColor || preset.accentColor;
+        const mutedColor = preset.mutedColor;
+        const borderColor = preset.borderColor;
+        const arch = preset.archetype;
+
+        const eyebrowText = tCfg?.eyebrow || 'Verified Devotee Stories';
+        const headingText = tCfg?.heading || 'Trusted by Homes & Sanctuaries Across India';
+        const subtitleText =
+          tCfg?.subtitle || 'Auto-sliding devotee reflections · Hover or swipe to pause';
+
+        const cardStyleObj =
+          arch.cardBorderStyle === 'double_gold'
+            ? {border: `2px double ${accentColor}`, backgroundColor: cardBgColor, color: textColor}
+            : arch.cardBorderStyle === 'top_accent'
+              ? {
+                  border: `1px solid ${borderColor}`,
+                  borderTop: `3px solid ${accentColor}`,
+                  backgroundColor: cardBgColor,
+                  color: textColor,
+                }
+              : arch.cardBorderStyle === 'borderless_tint'
+                ? {border: 'none', backgroundColor: cardBgColor, color: textColor}
+                : {border: `1px solid ${borderColor}`, backgroundColor: cardBgColor, color: textColor};
+        const shadowCls = arch.cardBorderStyle === 'shadow_soft' ? 'shadow-md' : 'shadow-xs';
+        const padCls = arch.compactCard ? 'p-5' : 'p-6';
+
+        const renderTestimonialCard = (t: TestimonialItem, idxKey?: string) => (
+          <article
+            key={idxKey || t.id}
+            style={cardStyleObj}
+            className={`w-full ${arch.cardRadius} ${padCls} ${shadowCls} flex flex-col justify-between break-inside-avoid`}
+          >
+            <div>
+              <Quote className="w-6 h-6 mb-3 opacity-80" style={{color: accentColor}} />
+              <p className="text-sm leading-relaxed mb-5 italic opacity-90">&ldquo;{t.quote}&rdquo;</p>
+            </div>
+            <div className="pt-4" style={{borderTop: `1px solid ${borderColor}`}}>
+              <p className="text-sm font-semibold">{t.customerName}</p>
+              <p className="text-xs mt-0.5" style={{color: mutedColor}}>
+                {t.locationRole} · <span style={{color: accentColor}}>{t.productPurchased}</span>
+              </p>
+            </div>
+          </article>
+        );
+
         return (
           <section
             key={sec.id}
             className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
           >
-            <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-1">
-                  Verified Devotee Stories
-                </p>
-                <h2 className="font-display text-2xl sm:text-4xl font-semibold text-[#1F1A16]">
-                  Trusted by Homes &amp; Sanctuaries Across India
-                </h2>
-              </div>
-              <span className="text-xs text-[#6B5E52]">
-                Auto-sliding devotee reflections · Hover or swipe to pause
-              </span>
-            </div>
-
-            <SlidingCarousel<TestimonialItem>
-              items={testimonials}
-              label="Devotee Testimonials"
-              intervalMs={4600}
-              renderCard={(t) => (
-                <article className="w-full bg-white border border-[#E4D9C8] rounded-xl p-6 flex flex-col justify-between shadow-xs">
-                  <div>
-                    <Quote className="w-6 h-6 text-[#DFC99B] mb-3" />
-                    <p className="text-sm text-[#3A3027] leading-relaxed mb-5 italic">
-                      &ldquo;{t.quote}&rdquo;
-                    </p>
-                  </div>
-                  <div className="pt-4 border-t border-[#F3ECE1]">
-                    <p className="text-sm font-semibold text-[#1F1A16]">{t.customerName}</p>
-                    <p className="text-xs text-[#6B5E52] mt-0.5">
-                      {t.locationRole} · <span className="text-[#9A6F26]">{t.productPurchased}</span>
-                    </p>
-                  </div>
-                </article>
+            <div
+              style={{backgroundColor: bgColor, color: textColor, borderColor}}
+              className={`border md:border-x-0 md:border-y min-[1501px]:border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
+            >
+              {arch.headerAlignment === 'top_banner' && (
+                <div
+                  style={{backgroundColor: accentColor, color: preset.isDark ? '#1F1A16' : '#FFFFFF'}}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-center uppercase tracking-[0.14em]"
+                >
+                  {eyebrowText}
+                </div>
               )}
-            />
+
+              <div
+                className={`flex flex-col ${
+                  arch.headerAlignment === 'center'
+                    ? 'items-center text-center'
+                    : 'sm:flex-row sm:items-end justify-between'
+                } gap-3`}
+              >
+                <div>
+                  <p
+                    className="text-xs font-semibold tracking-[0.14em] uppercase mb-1"
+                    style={{color: accentColor}}
+                  >
+                    {eyebrowText}
+                  </p>
+                  <h2 className="font-display text-2xl sm:text-4xl font-semibold">{headingText}</h2>
+                </div>
+                <span className="text-xs" style={{color: mutedColor}}>
+                  {subtitleText}
+                </span>
+              </div>
+
+              {arch.displayMode === 'carousel' && (
+                <SlidingCarousel<TestimonialItem>
+                  items={testimonials}
+                  label="Devotee Testimonials"
+                  intervalMs={4600}
+                  renderCard={(t) => renderTestimonialCard(t)}
+                />
+              )}
+
+              {arch.displayMode === 'grid_3' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {testimonials.map((t) => renderTestimonialCard(t))}
+                </div>
+              )}
+
+              {arch.displayMode === 'grid_2' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {testimonials.map((t) => renderTestimonialCard(t))}
+                </div>
+              )}
+
+              {arch.displayMode === 'masonry' && (
+                <div className="columns-1 md:columns-2 lg:columns-3 gap-5 space-y-5">
+                  {testimonials.map((t) => renderTestimonialCard(t))}
+                </div>
+              )}
+
+              {arch.displayMode === 'list_stack' && (
+                <div className="space-y-3">
+                  {testimonials.map((t) => renderTestimonialCard(t))}
+                </div>
+              )}
+
+              {arch.displayMode === 'split_spotlight' && testimonials.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                  <div className="lg:col-span-5 flex">
+                    {renderTestimonialCard(testimonials[0], 'lead-testimonial')}
+                  </div>
+                  <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {(testimonials.length > 1 ? testimonials.slice(1) : testimonials).map((t) =>
+                      renderTestimonialCard(t),
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
         );
+      }
 
       case 'elementor_section':
         if (!sec.elementorSection) return null;

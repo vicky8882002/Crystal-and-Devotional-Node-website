@@ -1,0 +1,1580 @@
+{
+  "products": [
+    {
+      "id": "prod-nirakar-zero-mukhi",
+      "name": "Nirakar (Zero) Mukhi Rudraksha — Nepal",
+      "slug": "nirakar-zero-mukhi-rudraksha",
+      "sku": "ADV-RUD-000",
+      "category": "Rudraksha",
+      "regularPrice": 2879,
+      "salePrice": 1151,
+      "stock": 24,
+      "origin": "Himalayan Nepal",
+      "weightOrSize": "18–22 mm · Natural Bead",
+      "badge": "Flagship Relic",
+      "shortDescription": "Rare formless Nirakar (Zero Mukhi) Nepali Rudraksha symbolizing Parabrahman—boundless stillness, clarity, and protection.",
+      "description": "Sourced ethically from mature Elaeocarpus ganitrus groves in the high Himalayan foothills of Nepal, the Nirakar (Zero Mukhi) Rudraksha carries an uninterrupted organic surface without deep mukhi clefts. Revered in Sanatani tradition as an emblem of Nirguna Shiva—the formless absolute—it is worn by seekers, meditators, and householders for mental equanimity, steady focus, and spiritual grounding. Every bead is individually X-ray inspected and accompanied by an independent laboratory certificate.",
+      "ritualNote": "Cleanse gently with Ganga Jal or pure water on a Monday morning, chant \"Om Namah Shivaya\" 108 times facing East, and wear on a red silk thread or silver/gold-capped chain.",
+      "imageUrl": "/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg",
+      "galleryUrls": [
+        "/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg",
+        "/src/assets/images/hero_rudraksha_sanctum_1796471959526.jpg"
+      ],
+      "variants": [
+        {
+          "id": "var-unenergized",
+          "label": "Natural Bead (Red Silk Thread)",
+          "priceDelta": 0
+        },
+        {
+          "id": "var-energized",
+          "label": "Temple Prana-Pratishtha (+Sankalp Puja)",
+          "priceDelta": 251
+        },
+        {
+          "id": "var-gold-cap",
+          "label": "Antique Gold-Capped Pendant",
+          "priceDelta": 650
+        }
+      ],
+      "prepaidBonusEligible": true,
+      "featured": true,
+      "countdownEnabled": true,
+      "countdownLabel": "60% Off + Free 5 Mukhi Ends In",
+      "countdownEndsAt": "2026-12-11T18:17:58.506Z",
+      "status": "published",
+      "createdAt": "2026-11-15T08:00:00.000Z",
+      "updatedAt": "2026-11-15T08:00:00.000Z",
+      "productType": "simple",
+      "taxMode": "inclusive",
+      "taxClass": "standard",
+      "backorderMode": "deny",
+      "lowStockThreshold": 5,
+      "weightKg": 0.35,
+      "tags": [],
+      "attributes": [],
+      "upsellProductIds": [],
+      "crossSellProductIds": []
+    },
+    {
+      "id": "prod-five-mukhi-rudraksha",
+      "name": "5 Mukhi Nepali Rudraksha — Siddha Bead",
+      "slug": "five-mukhi-nepali-rudraksha",
+      "sku": "ADV-RUD-005",
+      "category": "Rudraksha",
+      "regularPrice": 1499,
+      "salePrice": 841,
+      "stock": 68,
+      "origin": "Nepal",
+      "weightOrSize": "16–19 mm · 5 Distinct Faces",
+      "badge": "Lab Certified",
+      "shortDescription": "Classic Kalagni Rudra five-faced Nepali Rudraksha strung on hand-knotted crimson silk cord for daily japa and calm.",
+      "description": "Representing Lord Kalagni Rudra and the five elements (Pancha Mahabhuta), the 5 Mukhi Nepali Rudraksha is the foundational bead for daily meditation, balanced blood pressure, and peaceful household energy. Hand-selected for deep, well-defined mukhi lines and natural density.",
+      "ritualNote": "Suitable for men, women, and students. Wear daily or keep on your home altar; avoid wearing while sleeping or bathing with harsh soaps.",
+      "imageUrl": "/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg",
+      "galleryUrls": [
+        "/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg"
+      ],
+      "variants": [
+        {
+          "id": "var-silk-cord",
+          "label": "Knotted Crimson Silk Cord",
+          "priceDelta": 0
+        },
+        {
+          "id": "var-silver-wire",
+          "label": "Pure 925 Silver Clasp",
+          "priceDelta": 450
+        }
+      ],
+      "prepaidBonusEligible": false,
+      "featured": true,
+      "status": "published",
+      "createdAt": "2026-11-16T08:00:00.000Z",
+      "updatedAt": "2026-11-16T08:00:00.000Z",
+      "productType": "simple",
+      "taxMode": "inclusive",
+      "taxClass": "standard",
+      "backorderMode": "deny",
+      "lowStockThreshold": 5,
+      "weightKg": 0.35,
+      "tags": [],
+      "attributes": [],
+      "upsellProductIds": [],
+      "crossSellProductIds": [],
+      "countdownEnabled": false
+    },
+    {
+      "id": "prod-chola-brass-ganesha",
+      "name": "Chola Heritage Antique Brass Ganesha Idol",
+      "slug": "chola-heritage-brass-ganesha",
+      "sku": "ADV-BRS-101",
+      "category": "Brass Idols",
+      "regularPrice": 6400,
+      "salePrice": 4850,
+      "stock": 9,
+      "origin": "Kumbakonam, Tamil Nadu",
+      "weightOrSize": "18 cm Height · 2.1 kg Solid Brass",
+      "badge": "Handcrafted Lost-Wax",
+      "shortDescription": "Museum-grade solid brass Vighnaharta Ganesha cast using traditional Madhuchista Vidhana lost-wax craftsmanship.",
+      "description": "Hand-cast by fourth-generation sthapatis in Kumbakonam, this antique-finished Ganesha idol depicts Chaturbhuja Ganapati seated gracefully on a double-petal lotus pedestal. Finished with hand-burnished temple patina that deepens beautifully over decades of worship.",
+      "ritualNote": "Wipe dry with a soft cotton cloth after abhishekam. Apply a tiny trace of natural sesame oil twice a year to preserve the antique brass luster.",
+      "imageUrl": "/src/assets/images/product_brass_ganesha_1796471961255.jpg",
+      "galleryUrls": [
+        "/src/assets/images/product_brass_ganesha_1796471961255.jpg"
+      ],
+      "variants": [
+        {
+          "id": "var-7inch",
+          "label": "7 Inch (2.1 kg) Altar Size",
+          "priceDelta": 0
+        },
+        {
+          "id": "var-9inch",
+          "label": "9 Inch (3.4 kg) Sanctum Size",
+          "priceDelta": 2400
+        }
+      ],
+      "prepaidBonusEligible": true,
+      "featured": true,
+      "countdownEnabled": true,
+      "countdownLabel": "Foundry Casting Batch Ends In",
+      "countdownEndsAt": "2026-12-10T18:17:58.506Z",
+      "status": "published",
+      "createdAt": "2026-11-17T08:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "productType": "simple",
+      "taxMode": "inclusive",
+      "taxClass": "standard",
+      "backorderMode": "deny",
+      "lowStockThreshold": 5,
+      "weightKg": 0.35,
+      "tags": [],
+      "attributes": [],
+      "upsellProductIds": [],
+      "crossSellProductIds": []
+    },
+    {
+      "id": "prod-karungali-malai",
+      "name": "Authentic Karungali Malai (108 Beads)",
+      "slug": "authentic-karungali-malai-108",
+      "sku": "ADV-MAL-108",
+      "category": "Sacred Malas",
+      "regularPrice": 2199,
+      "salePrice": 1299,
+      "stock": 41,
+      "origin": "Southern India",
+      "weightOrSize": "8 mm · 108 + 1 Guru Bead",
+      "badge": "Unpolished Natural Wood",
+      "shortDescription": "Genuine black ebony Karungali 108-bead japa mala crafted from dense heartwood without artificial dye or polish.",
+      "description": "Carved from naturally aged heartwood of Diospyros ebenum (Karungali), this 108-bead mala is finished with an antique brass meru tassel. Celebrated across Siddha and Agamic traditions for shielding aura clarity, grounding scattered thoughts, and enhancing mantra japa.",
+      "ritualNote": "Wash briefly with rose water or raw milk before first use, dry thoroughly, and store in a cotton pouch when not worn.",
+      "imageUrl": "/src/assets/images/product_karungali_mala_1796471962038.jpg",
+      "galleryUrls": [
+        "/src/assets/images/product_karungali_mala_1796471962038.jpg"
+      ],
+      "variants": [
+        {
+          "id": "var-6mm",
+          "label": "6 mm Beads (Lightweight)",
+          "priceDelta": -200
+        },
+        {
+          "id": "var-8mm",
+          "label": "8 mm Beads (Standard)",
+          "priceDelta": 0
+        }
+      ],
+      "prepaidBonusEligible": true,
+      "featured": false,
+      "status": "published",
+      "createdAt": "2026-11-18T08:00:00.000Z",
+      "updatedAt": "2026-11-18T08:00:00.000Z",
+      "productType": "simple",
+      "taxMode": "inclusive",
+      "taxClass": "standard",
+      "backorderMode": "deny",
+      "lowStockThreshold": 5,
+      "weightKg": 0.35,
+      "tags": [],
+      "attributes": [],
+      "upsellProductIds": [],
+      "crossSellProductIds": [],
+      "countdownEnabled": false
+    },
+    {
+      "id": "prod-sphatik-shivling",
+      "name": "Pure Crystal Sphatik Shivling on Brass Yoni",
+      "slug": "pure-crystal-sphatik-shivling",
+      "sku": "ADV-SHV-001",
+      "category": "Shivlings & Yantras",
+      "regularPrice": 4500,
+      "salePrice": 3190,
+      "stock": 14,
+      "origin": "Himalayan Quartz",
+      "weightOrSize": "3.5 Inch Total Height · 420 g",
+      "badge": "Natural Quartz",
+      "shortDescription": "Hand-carved clear Himalayan quartz Sphatik Shivling paired with an engraved antique brass Jaladhari base.",
+      "description": "Unlike glass imitations, natural Sphatik (rock crystal) remains cool to the touch and exhibits subtle internal mineral veils under sunlight. Paired with a custom-fitted antique brass yoni base, this sacred centerpiece radiates quiet serenity in any home puja mandir.",
+      "ritualNote": "Perform daily jal-abhishekam with cool clean water and Bilva leaves. Face the Jaladhari spout toward the North direction.",
+      "imageUrl": "/src/assets/images/product_sphatik_shivling_1796471963545.jpg",
+      "galleryUrls": [
+        "/src/assets/images/product_sphatik_shivling_1796471963545.jpg"
+      ],
+      "variants": [
+        {
+          "id": "var-3inch",
+          "label": "3.5 Inch + Engraved Brass Base",
+          "priceDelta": 0
+        },
+        {
+          "id": "var-4inch",
+          "label": "4.5 Inch + Engraved Brass Base",
+          "priceDelta": 1100
+        }
+      ],
+      "prepaidBonusEligible": true,
+      "featured": false,
+      "countdownEnabled": true,
+      "countdownLabel": "Sanctum Quartz Batch Ends In",
+      "countdownEndsAt": "2026-12-13T18:17:58.506Z",
+      "status": "published",
+      "createdAt": "2026-11-19T08:00:00.000Z",
+      "updatedAt": "2026-11-19T08:00:00.000Z",
+      "productType": "simple",
+      "taxMode": "inclusive",
+      "taxClass": "standard",
+      "backorderMode": "deny",
+      "lowStockThreshold": 5,
+      "weightKg": 0.35,
+      "tags": [],
+      "attributes": [],
+      "upsellProductIds": [],
+      "crossSellProductIds": []
+    }
+  ],
+  "orders": [],
+  "nextOrderSeq": 1001,
+  "adminCredential": {
+    "email": "vicky_8882002@yahoo.com",
+    "salt": "145cc5bb1c2ff4de8655e716a1adb36a",
+    "hash": "ee2733946afa245cca1ebb2060ea52dacdaddfd552ee461747aca88df5dc1432541afaf580a9899edb0d52d33c19b5b86716a3c598c94a8d7a8d094151c72a5c",
+    "totpEnabled": false,
+    "createdAt": "2026-12-07T18:28:53.988Z"
+  },
+  "adminUsers": [],
+  "customers": [
+    {
+      "id": "cust-eb9a5352",
+      "name": "Smoke Tester",
+      "email": "smoketest_1796669801955@example.com",
+      "phone": "9876543210",
+      "authProvider": "email",
+      "totpEnabled": false,
+      "disabled": false,
+      "savedAddresses": [],
+      "lastLoginAt": "2026-12-07T18:56:42.123Z",
+      "salt": "7899ac314b60036c0b9c622c710770ef",
+      "hash": "8725fdb6d5dee8e04ae110001ac6cedfc6ceaf5a7852da28f0aacbe2b55de209aa9c9513e2a1145ddd8f434c32d28a032e14bdfe9349fe098266cbd8381f6c99",
+      "createdAt": "2026-12-07T18:56:42.043Z"
+    }
+  ],
+  "vendors": [],
+  "vendorPayouts": [],
+  "newsletterEmails": [
+    {
+      "id": "nl-781f1e75",
+      "email": "smoketest_1796669801955@example.com",
+      "source": "footer_test",
+      "createdAt": "2026-12-07T18:56:42.143Z"
+    }
+  ],
+  "resetCodes": [],
+  "inquiries": [],
+  "settings": {
+    "websiteName": "Advitya Sanatani Store",
+    "websiteTagline": "Sacred Relics & Brass",
+    "headerPreset": "sanctum_classic",
+    "theme": {
+      "headerBgColor": "#FAF7F2",
+      "headerTextColor": "#1F1A16",
+      "headerAccentColor": "#7A241D",
+      "headerBorderColor": "#E4D9C8",
+      "announcementBgColor": "#1F1A16",
+      "announcementTextColor": "#FAF7F2",
+      "footerBgColor": "#F3ECE1",
+      "footerTextColor": "#1F1A16",
+      "footerLinkColor": "#4A3F35",
+      "pageBgColor": "#FAF7F2",
+      "surfaceBgColor": "#FFFFFF",
+      "primaryAccentColor": "#7A241D",
+      "h1Font": "Cormorant Garamond",
+      "h1Color": "#1F1A16",
+      "h1SizePx": 44,
+      "h2Font": "Cormorant Garamond",
+      "h2Color": "#1F1A16",
+      "h2SizePx": 30,
+      "bodyFont": "Plus Jakarta Sans",
+      "bodyColor": "#1F1A16",
+      "bodySizePx": 15
+    },
+    "geolocationEnabled": true,
+    "hideOutOfStock": false,
+    "currency": {
+      "defaultCurrency": "INR",
+      "enabledCurrencies": [
+        "INR",
+        "USD",
+        "EUR",
+        "GBP"
+      ],
+      "rates": {
+        "INR": 1,
+        "USD": 0.0118,
+        "EUR": 0.0111,
+        "GBP": 0.0093
+      },
+      "decimalPlaces": 2,
+      "weightUnit": "kg",
+      "dimensionUnit": "cm",
+      "defaultLanguage": "en"
+    },
+    "gateways": [
+      {
+        "id": "razorpay",
+        "name": "Razorpay",
+        "subtitle": "UPI, Cards, NetBanking & Wallets (Recommended)",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "cashfree",
+        "name": "Cashfree Payments",
+        "subtitle": "Instant UPI Intent, RuPay, Credit/Debit Cards",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "phonepe",
+        "name": "PhonePe PG",
+        "subtitle": "PhonePe Wallet, UPI & Cards",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "paytm",
+        "name": "Paytm Payment Gateway",
+        "subtitle": "Paytm UPI, Postpaid & Bank Transfer",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "payu",
+        "name": "PayU India",
+        "subtitle": "Cards, EMI & 50+ Indian NetBanking Banks",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "instamojo",
+        "name": "Instamojo",
+        "subtitle": "UPI, Wallets & NEFT/IMPS Checkout",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "test"
+      },
+      {
+        "id": "upi_direct",
+        "name": "Direct UPI (GPay / BHIM / QR)",
+        "subtitle": "Zero-fee instant UPI transfer",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "live"
+      },
+      {
+        "id": "cod",
+        "name": "Cash on Delivery (COD)",
+        "subtitle": "Pay cash or UPI at your doorstep",
+        "enabled": true,
+        "publicKeyOrMerchantId": "",
+        "mode": "live",
+        "isCod": true
+      }
+    ],
+    "shiprocket": {
+      "enabled": true,
+      "pickupLocation": "Primary",
+      "originPinCode": "221001",
+      "defaultWeightKg": 0.35,
+      "defaultLengthCm": 15,
+      "defaultBreadthCm": 12,
+      "defaultHeightCm": 8,
+      "liveRatesEnabled": true,
+      "autoSyncProducts": true,
+      "autoShippingRateSync": true,
+      "localPickupEnabled": true,
+      "localPickupAddress": "Dashashwamedh Road Sanctum Desk, Varanasi, UP - 221001"
+    },
+    "shippingMethods": [
+      {
+        "id": "ship-india-standard",
+        "name": "India Standard Surface (Shiprocket / Delhivery)",
+        "type": "live_carrier",
+        "carrierId": "shiprocket",
+        "region": "india",
+        "price": 79,
+        "freeOverAmount": 999,
+        "estimatedDays": "3–5 business days",
+        "addressOrNote": "Tracked surface courier across all Indian PIN codes",
+        "enabled": true
+      },
+      {
+        "id": "ship-india-express",
+        "name": "India Express Air (Blue Dart / Shiprocket Priority)",
+        "type": "live_carrier",
+        "carrierId": "bluedart",
+        "region": "india",
+        "price": 149,
+        "freeOverAmount": 2499,
+        "estimatedDays": "1–3 business days",
+        "addressOrNote": "Priority air dispatch for metros & tier-1 cities",
+        "enabled": true
+      },
+      {
+        "id": "ship-global-dhl",
+        "name": "Worldwide Express Air (DHL / FedEx / UPS)",
+        "type": "live_carrier",
+        "carrierId": "dhl",
+        "region": "global",
+        "price": 1450,
+        "freeOverAmount": 15000,
+        "estimatedDays": "5–9 business days",
+        "addressOrNote": "International door-to-door customs cleared air freight",
+        "enabled": true
+      },
+      {
+        "id": "pickup-kashi-sanctum",
+        "name": "Local Pickup — Varanasi Sanctum Counter",
+        "type": "local_pickup",
+        "carrierId": "local_pickup",
+        "region": "india",
+        "price": 0,
+        "freeOverAmount": 0,
+        "estimatedDays": "Ready in 2 hours",
+        "addressOrNote": "Dashashwamedh Road Sanctum Desk, Varanasi, UP - 221001",
+        "enabled": true
+      }
+    ],
+    "courierPartners": [
+      {
+        "id": "shiprocket",
+        "name": "Shiprocket Aggregator (India + International)",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": true,
+        "autoSyncOrders": true,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://apiv2.shiprocket.in/v1/external",
+        "trackingUrlTemplate": "https://shiprocket.co/tracking/{{awb}}",
+        "mode": "live",
+        "notes": "Auto-syncs catalog SKU, weight, HSN, and live PIN serviceability rates."
+      },
+      {
+        "id": "delhivery",
+        "name": "Delhivery Direct",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://track.delhivery.com/api",
+        "trackingUrlTemplate": "https://www.delhivery.com/track/package/{{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "bluedart",
+        "name": "Blue Dart Express",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://apigateway.bluedart.com/in/transportation",
+        "trackingUrlTemplate": "https://www.bluedart.com/tracking?trackFor=0&trackNo={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "dtdc",
+        "name": "DTDC Courier & Cargo",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://dtdcapi.shipsy.io/api/customer/integration",
+        "trackingUrlTemplate": "https://www.dtdc.in/tracking/shipment-tracking.asp?strCnno={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "xpressbees",
+        "name": "Xpressbees Logistics",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://shipment.xpressbees.com/api",
+        "trackingUrlTemplate": "https://www.xpressbees.com/track?isawb=Yes&trackid={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "ecom_express",
+        "name": "Ecom Express",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://api.ecomexpress.in/apiv2",
+        "trackingUrlTemplate": "https://ecomexpress.in/tracking/?awb_field={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "shadowfax",
+        "name": "Shadowfax Surface & Hyperlocal",
+        "region": "india",
+        "enabled": false,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://dale.shadowfax.in/api/v3",
+        "trackingUrlTemplate": "https://tracker.shadowfax.in/#/track/{{awb}}",
+        "mode": "test"
+      },
+      {
+        "id": "india_post",
+        "name": "India Post / Speed Post Business Parcel",
+        "region": "india",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://www.indiapost.gov.in",
+        "trackingUrlTemplate": "https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx",
+        "mode": "live"
+      },
+      {
+        "id": "ekart",
+        "name": "Ekart Logistics",
+        "region": "india",
+        "enabled": false,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://api.ekartlogistics.com",
+        "trackingUrlTemplate": "https://ekartlogistics.com/shipmenttrack/{{awb}}",
+        "mode": "test"
+      },
+      {
+        "id": "dhl",
+        "name": "DHL Express Worldwide",
+        "region": "global",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://express.api.dhl.com/mydhlapi",
+        "trackingUrlTemplate": "https://www.dhl.com/global-en/home/tracking.html?tracking-id={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "fedex",
+        "name": "FedEx International Priority",
+        "region": "global",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://apis.fedex.com",
+        "trackingUrlTemplate": "https://www.fedex.com/fedextrack/?trknbr={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "ups",
+        "name": "UPS Worldwide Express",
+        "region": "global",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://onlinetools.ups.com/api",
+        "trackingUrlTemplate": "https://www.ups.com/track?tracknum={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "aramex",
+        "name": "Aramex Global Logistics",
+        "region": "global",
+        "enabled": true,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://ws.aramex.net/ShippingAPI.V2",
+        "trackingUrlTemplate": "https://www.aramex.com/track/results?ShipmentNumber={{awb}}",
+        "mode": "live"
+      },
+      {
+        "id": "usps",
+        "name": "USPS Global Partner",
+        "region": "global",
+        "enabled": false,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://apis.usps.com",
+        "trackingUrlTemplate": "https://tools.usps.com/go/TrackConfirmAction?tLabels={{awb}}",
+        "mode": "test"
+      },
+      {
+        "id": "royal_mail",
+        "name": "Royal Mail International",
+        "region": "global",
+        "enabled": false,
+        "autoSyncProducts": false,
+        "autoSyncOrders": false,
+        "accountKeyOrId": "",
+        "apiEndpoint": "https://api.royalmail.net",
+        "trackingUrlTemplate": "https://www.royalmail.com/track-your-item#/tracking-results/{{awb}}",
+        "mode": "test"
+      }
+    ],
+    "email": {
+      "enabled": true,
+      "fromName": "Advitya Sanatani Store",
+      "fromEmail": "orders@advityasanatani.in",
+      "smtpHost": "",
+      "smtpPort": 587,
+      "smtpUser": "",
+      "sendOrderConfirmation": true,
+      "sendDispatchAlert": true,
+      "sendReviewRequestOnDelivery": true,
+      "adminAlertEmail": "",
+      "notifyAdminOnNewOrder": true,
+      "notifyAdminOnPaymentFailed": true,
+      "notifyAdminOnAbandonedCheckout": true,
+      "templates": {
+        "newOrderSubject": "Order {{orderNumber}} Confirmed — {{storeName}}",
+        "newOrderBody": "Namaste {{customerName}}, thank you for your sacred order {{orderNumber}} totaling ₹{{totalAmount}}.",
+        "processingSubject": "Order {{orderNumber}} is Being Prepared — {{storeName}}",
+        "processingBody": "Namaste {{customerName}}, your sacred items for order {{orderNumber}} are undergoing quality inspection & Prana-Pratishtha.",
+        "completedSubject": "Order {{orderNumber}} Delivered — {{storeName}}",
+        "completedBody": "Namaste {{customerName}}, your parcel {{orderNumber}} has been delivered. We would be honored by your verified review.",
+        "refundSubject": "Refund Processed for {{orderNumber}} — {{storeName}}",
+        "refundBody": "Namaste {{customerName}}, a refund has been processed for order {{orderNumber}}.",
+        "manualEditSubject": "Important Update on Order {{orderNumber}} — {{storeName}}",
+        "manualEditBody": "Namaste {{customerName}}, our team updated order {{orderNumber}} regarding item availability or shipping."
+      }
+    },
+    "auth": {
+      "googleLoginEnabled": true,
+      "microsoftLoginEnabled": true,
+      "allowAdminSso": true,
+      "allowedAdminEmails": [],
+      "authenticatorAppEnabled": true,
+      "requireAuthenticatorForAdmin": false,
+      "otpTemplate": {
+        "subject": "Your Verification OTP ({{otp}}) — {{storeName}}",
+        "heading": "Online Email Verification & Authenticator Recovery",
+        "introText": "Namaste {{name}}, use the one-time verification code below for {{purpose}}. Once verified, you can register a new Authenticator App immediately if your mobile device was lost.",
+        "footerText": "Never share this OTP with anyone. If you did not initiate this verification, please update your account password right away.",
+        "accentColor": "#7A241D",
+        "expiryMinutes": 10
+      }
+    },
+    "homepage": {
+      "brandLogoUrl": "",
+      "brandLogoPreset": "lotus",
+      "topHeader": {
+        "enabled": true,
+        "announcementText": "Complimentary",
+        "announcementHighlight": "5 Mukhi Nepali Rudraksha",
+        "announcementSuffix": "on prepaid orders",
+        "showSparkleIcon": true,
+        "announcementIconKey": "sparkles",
+        "showLanguageSelector": true,
+        "showCurrencySelector": true,
+        "showAccountLink": true,
+        "showSellerLink": true,
+        "showTrackOrderLink": false,
+        "customUtilityText": "",
+        "bgColor": "",
+        "textColor": "",
+        "highlightColor": "#E8C67A"
+      },
+      "festivalBackdrop": {
+        "mode": "auto",
+        "customMessage": ""
+      },
+      "pageCountdown": {
+        "enabled": true,
+        "label": "Sacred Sanctum & Free 5 Mukhi Prepaid Gift Offer Ends In",
+        "endsAt": "2026-12-12T18:17:58.505Z",
+        "pages": [
+          "home",
+          "category",
+          "product",
+          "cart",
+          "track",
+          "about",
+          "contact",
+          "policies"
+        ]
+      },
+      "summerBanner": {
+        "enabled": true,
+        "eyebrow": "Summer Sanctum Collection 2026",
+        "title": "Cool Crystal Sphatik & Morning Jasmine Offerings",
+        "subtitle": "Handpicked Himalayan quartz Shivlings, breathable Rudraksha beads, and antique brass idols curated for serene summer morning worship.",
+        "ctaLabel": "Explore Summer Collection",
+        "targetCategory": "All",
+        "mediaType": "image",
+        "imageUrl": "/src/assets/images/banner_summer_sanctum_1796473100604.jpg",
+        "videoUrl": ""
+      },
+      "allSplitLeftBanner": {
+        "eyebrow": "Himalayan & Chola Classics",
+        "title": "Certified Nepali Rudraksha & Japa Malas",
+        "subtitle": "X-ray tested beads strung on natural crimson silk and raw ebony wood.",
+        "ctaLabel": "Shop Rudraksha",
+        "targetCategory": "Rudraksha",
+        "mediaType": "image",
+        "imageUrl": "/src/assets/images/banner_rudraksha_japa_1796473734777.jpg",
+        "videoUrl": ""
+      },
+      "allSplitRightBanner": {
+        "eyebrow": "Kumbakonam Sanctum Castings",
+        "title": "Lost-Wax Solid Antique Brass Idols",
+        "subtitle": "Hand-sculpted Chola bronzes & brass murtis with warm temple patina.",
+        "ctaLabel": "Shop Brass Idols",
+        "targetCategory": "Brass Idols",
+        "mediaType": "image",
+        "imageUrl": "/src/assets/images/banner_temple_brass_1796473734125.jpg",
+        "videoUrl": ""
+      },
+      "categories": [
+        {
+          "id": "cat-rudraksha",
+          "name": "Rudraksha",
+          "slug": "rudraksha",
+          "subtitle": "X-Ray Certified Nepali Beads",
+          "imageUrl": "/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg",
+          "showOnHome": true,
+          "countdownEnabled": true,
+          "countdownLabel": "Sacred Kartik & Winter Sanctum Offer",
+          "countdownEndsAt": "2026-12-14T18:17:58.505Z",
+          "splitLeftBanner": {
+            "eyebrow": "Rudraksha Showcase",
+            "title": "Handcrafted Rudraksha Series",
+            "subtitle": "Lab-verified authenticity and traditional craft in every Rudraksha piece.",
+            "ctaLabel": "Explore Rudraksha",
+            "targetCategory": "Rudraksha",
+            "imageUrl": "/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg"
+          },
+          "splitRightBanner": {
+            "eyebrow": "Complimentary Prepaid Gift",
+            "title": "Free 5 Mukhi Nepali Rudraksha",
+            "subtitle": "Automatically added on prepaid orders across all sacred categories.",
+            "ctaLabel": "Shop Rudraksha",
+            "targetCategory": "Rudraksha",
+            "imageUrl": "/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg"
+          },
+          "fullBanner": {
+            "eyebrow": "Rudraksha Sanctum Feature",
+            "title": "Bring Home Authentic Rudraksha for Daily Sadhana",
+            "subtitle": "Each artifact ships in protective heirloom packaging with optional Kashi Prana-Pratishtha in your family Gotra.",
+            "ctaLabel": "Browse All Rudraksha",
+            "targetCategory": "Rudraksha",
+            "imageUrl": "/src/assets/images/hero_rudraksha_sanctum_1796471959526.jpg"
+          }
+        },
+        {
+          "id": "cat-brass",
+          "name": "Brass Idols",
+          "slug": "brass-idols",
+          "subtitle": "Kumbakonam Lost-Wax Statues",
+          "imageUrl": "/src/assets/images/product_brass_ganesha_1796471961255.jpg",
+          "showOnHome": true,
+          "countdownEnabled": true,
+          "countdownLabel": "Limited Kumbakonam Foundry Batch Ends In",
+          "countdownEndsAt": "2026-12-11T18:17:58.505Z",
+          "splitLeftBanner": {
+            "eyebrow": "Brass Idols Showcase",
+            "title": "Handcrafted Brass Idols Series",
+            "subtitle": "Lab-verified authenticity and traditional craft in every Brass Idols piece.",
+            "ctaLabel": "Explore Brass Idols",
+            "targetCategory": "Brass Idols",
+            "imageUrl": "/src/assets/images/product_brass_ganesha_1796471961255.jpg"
+          },
+          "splitRightBanner": {
+            "eyebrow": "Complimentary Prepaid Gift",
+            "title": "Free 5 Mukhi Nepali Rudraksha",
+            "subtitle": "Automatically added on prepaid orders across all sacred categories.",
+            "ctaLabel": "Shop Brass Idols",
+            "targetCategory": "Brass Idols",
+            "imageUrl": "/src/assets/images/banner_heritage_story_1796473100165.jpg"
+          },
+          "fullBanner": {
+            "eyebrow": "Brass Idols Sanctum Feature",
+            "title": "Bring Home Authentic Brass Idols for Daily Sadhana",
+            "subtitle": "Each artifact ships in protective heirloom packaging with optional Kashi Prana-Pratishtha in your family Gotra.",
+            "ctaLabel": "Browse All Brass Idols",
+            "targetCategory": "Brass Idols",
+            "imageUrl": "/src/assets/images/banner_temple_brass_1796473734125.jpg"
+          }
+        },
+        {
+          "id": "cat-malas",
+          "name": "Sacred Malas",
+          "slug": "sacred-malas",
+          "subtitle": "Natural Karungali & Japa Strands",
+          "imageUrl": "/src/assets/images/product_karungali_mala_1796471962038.jpg",
+          "showOnHome": true,
+          "countdownEnabled": true,
+          "countdownLabel": "Japa Batch Blessing Offer Ends In",
+          "countdownEndsAt": "2026-12-13T18:17:58.505Z",
+          "splitLeftBanner": {
+            "eyebrow": "Sacred Malas Showcase",
+            "title": "Handcrafted Sacred Malas Series",
+            "subtitle": "Lab-verified authenticity and traditional craft in every Sacred Malas piece.",
+            "ctaLabel": "Explore Sacred Malas",
+            "targetCategory": "Sacred Malas",
+            "imageUrl": "/src/assets/images/product_karungali_mala_1796471962038.jpg"
+          },
+          "splitRightBanner": {
+            "eyebrow": "Complimentary Prepaid Gift",
+            "title": "Free 5 Mukhi Nepali Rudraksha",
+            "subtitle": "Automatically added on prepaid orders across all sacred categories.",
+            "ctaLabel": "Shop Sacred Malas",
+            "targetCategory": "Sacred Malas",
+            "imageUrl": "/src/assets/images/banner_rudraksha_japa_1796473734777.jpg"
+          },
+          "fullBanner": {
+            "eyebrow": "Sacred Malas Sanctum Feature",
+            "title": "Bring Home Authentic Sacred Malas for Daily Sadhana",
+            "subtitle": "Each artifact ships in protective heirloom packaging with optional Kashi Prana-Pratishtha in your family Gotra.",
+            "ctaLabel": "Browse All Sacred Malas",
+            "targetCategory": "Sacred Malas",
+            "imageUrl": "/src/assets/images/banner_summer_sanctum_1796473100604.jpg"
+          }
+        },
+        {
+          "id": "cat-shivling",
+          "name": "Shivlings & Yantras",
+          "slug": "shivlings-yantras",
+          "subtitle": "Pure Himalayan Quartz & Brass",
+          "imageUrl": "/src/assets/images/product_sphatik_shivling_1796471963545.jpg",
+          "showOnHome": true,
+          "countdownEnabled": true,
+          "countdownLabel": "Abhishekam Sanctum Offer Ends In",
+          "countdownEndsAt": "2026-12-10T18:17:58.505Z",
+          "splitLeftBanner": {
+            "eyebrow": "Shivlings & Yantras Showcase",
+            "title": "Handcrafted Shivlings & Yantras Series",
+            "subtitle": "Lab-verified authenticity and traditional craft in every Shivlings & Yantras piece.",
+            "ctaLabel": "Explore Shivlings & Yantras",
+            "targetCategory": "Shivlings & Yantras",
+            "imageUrl": "/src/assets/images/product_sphatik_shivling_1796471963545.jpg"
+          },
+          "splitRightBanner": {
+            "eyebrow": "Complimentary Prepaid Gift",
+            "title": "Free 5 Mukhi Nepali Rudraksha",
+            "subtitle": "Automatically added on prepaid orders across all sacred categories.",
+            "ctaLabel": "Shop Shivlings & Yantras",
+            "targetCategory": "Shivlings & Yantras",
+            "imageUrl": "/src/assets/images/banner_sphatik_puja_1796473734080.jpg"
+          },
+          "fullBanner": {
+            "eyebrow": "Shivlings & Yantras Sanctum Feature",
+            "title": "Bring Home Authentic Shivlings & Yantras for Daily Sadhana",
+            "subtitle": "Each artifact ships in protective heirloom packaging with optional Kashi Prana-Pratishtha in your family Gotra.",
+            "ctaLabel": "Browse All Shivlings & Yantras",
+            "targetCategory": "Shivlings & Yantras",
+            "imageUrl": "/src/assets/images/banner_sphatik_puja_1796473734080.jpg"
+          }
+        }
+      ],
+      "storyBanner": {
+        "eyebrow": "Our Roots & Artisan Lineage",
+        "title": "Forty Years of Sacred Brass & Himalayan Craftsmanship",
+        "body": "Born from four decades of collaboration with master sthapatis in Kumbakonam and ethical Rudraksha growers in Nepal, Advitya Sanatani Store brings temple-grade authenticity directly into modern homes.",
+        "secondaryBody": "Every idol is hand-finished over days with natural antique patina, and every Rudraksha bead undergoes individual laboratory verification before optional Prana-Pratishtha puja.",
+        "founderNote": "Curated with devotion by traditional artisans & Vedic scholars",
+        "mediaType": "image",
+        "imageUrl": "/src/assets/images/banner_heritage_story_1796473100165.jpg",
+        "videoUrl": ""
+      },
+      "testimonials": [
+        {
+          "id": "test-1",
+          "customerName": "Raghavendra Kulkarni",
+          "locationRole": "Architect · Pune, Maharashtra",
+          "productPurchased": "Chola Heritage Antique Brass Ganesha Idol",
+          "quote": "The chisel work and solid weight of the 7-inch Ganesha idol look straight out of a centuries-old sanctum. Arrived via Shiprocket in double-cushioned wooden packaging."
+        },
+        {
+          "id": "test-2",
+          "customerName": "Meenakshi Iyer",
+          "locationRole": "Classical Vocalist · Chennai",
+          "productPurchased": "Nirakar (Zero) Mukhi Rudraksha — Nepal",
+          "quote": "Received the lab certificate inside the velvet box along with the complimentary 5 Mukhi Nepali Rudraksha on my prepaid order. Truly authentic energy and warm guidance."
+        },
+        {
+          "id": "test-3",
+          "customerName": "Siddharth Malhotra",
+          "locationRole": "Founder · New Delhi",
+          "productPurchased": "Pure Crystal Sphatik Shivling on Brass Yoni",
+          "quote": "Genuinely cool natural quartz with subtle mineral veils—not glass. The engraved brass Jaladhari fits cleanly and elevates our daily morning abhishekam."
+        },
+        {
+          "id": "test-4",
+          "customerName": "Devika Rajagopal",
+          "locationRole": "Yoga Acharya · Rishikesh",
+          "productPurchased": "Authentic Karungali Malai (108 Beads)",
+          "quote": "Each 8 mm Karungali bead glides smoothly during Sandhya japa. You immediately feel the weight and natural warmth of real unpolished ebony heartwood."
+        },
+        {
+          "id": "test-5",
+          "customerName": "Harshvardhan Tiwari",
+          "locationRole": "Chartered Accountant · Jaipur",
+          "productPurchased": "5 Mukhi Nepali Rudraksha — Siddha Bead",
+          "quote": "Ordered 5 Mukhi beads with silver clasp for my parents. Timely email dispatch updates, neat wooden box presentation, and verified Nepali origin."
+        },
+        {
+          "id": "test-6",
+          "customerName": "Nandini Deshpande",
+          "locationRole": "Interior Designer · Mumbai",
+          "productPurchased": "Chola Heritage Antique Brass Ganesha Idol",
+          "quote": "Placed the Chola Ganesha in our entrance niche—everyone asks which heritage gallery crafted it. True temple proportions and serene facial expression."
+        }
+      ],
+      "testimonialConfig": {
+        "styleId": 1,
+        "eyebrow": "Verified Devotee Stories",
+        "heading": "Trusted by Homes & Sanctuaries Across India",
+        "subtitle": "Auto-sliding devotee reflections · Hover or swipe to pause"
+      },
+      "googleReviews": {
+        "enabled": true,
+        "businessName": "Advitya Sanatani Store — Kashi & Kumbakonam Sanctum",
+        "rating": 4.9,
+        "totalReviews": 1284,
+        "googleProfileUrl": "https://www.google.com/maps",
+        "reviews": [
+          {
+            "id": "gr-1",
+            "reviewerName": "Ananya Deshmukh",
+            "rating": 5,
+            "relativeTime": "2 weeks ago",
+            "reviewText": "Ordered the Nirakar Zero Mukhi Rudraksha with Temple Prana-Pratishtha. Arrived with official lab X-ray certificate and the complimentary 5 Mukhi Nepali bead.",
+            "verifiedPurchase": "Nirakar Rudraksha"
+          },
+          {
+            "id": "gr-2",
+            "reviewerName": "Karthik Subramanian",
+            "rating": 5,
+            "relativeTime": "1 month ago",
+            "reviewText": "Exceptional solid brass Chola Ganesha idol from Kumbakonam. Heavy heirloom feel, quick Shiprocket delivery to Bengaluru, and courteous support.",
+            "verifiedPurchase": "Chola Brass Ganesha"
+          },
+          {
+            "id": "gr-3",
+            "reviewerName": "Priya Chatterjee",
+            "rating": 5,
+            "relativeTime": "1 month ago",
+            "reviewText": "Authentic Sphatik Shivling and Karungali Malai 108 beads. Packaging is respectful and protective for home puja altars.",
+            "verifiedPurchase": "Sphatik Shivling Set"
+          },
+          {
+            "id": "gr-4",
+            "reviewerName": "Vikramaditya Joshi",
+            "rating": 5,
+            "relativeTime": "3 weeks ago",
+            "reviewText": "Checked the 5 Mukhi Nepal Rudraksha under magnifying glass—sharp natural clefts and unbleached sheen. Shiprocket parcel reached Pune in 48 hours.",
+            "verifiedPurchase": "5 Mukhi Nepali Rudraksha"
+          },
+          {
+            "id": "gr-5",
+            "reviewerName": "Dr. Kavita Nambiar",
+            "rating": 5,
+            "relativeTime": "2 months ago",
+            "reviewText": "Bought the Karungali 108 Mala for daily morning sadhana. Real dense ebony heartwood with zero chemical dye transfer even after milk wash.",
+            "verifiedPurchase": "Karungali Malai 108"
+          },
+          {
+            "id": "gr-6",
+            "reviewerName": "Sureshwar Iyer",
+            "rating": 5,
+            "relativeTime": "5 days ago",
+            "reviewText": "Genuine Kashi Sankalp performed in our family Gotra before dispatch. Everything from brass casket to X-ray report felt deeply devotional.",
+            "verifiedPurchase": "Nirakar Zero Mukhi"
+          }
+        ]
+      },
+      "footer": {
+        "styleId": 1,
+        "useElementorRows": true,
+        "customColorsEnabled": false,
+        "bgColor": "#F3ECE1",
+        "textColor": "#1F1A16",
+        "linkColor": "#4A3F35",
+        "accentColor": "#7A241D",
+        "borderColor": "#E4D9C8",
+        "paddingY": 40,
+        "copyrightText": "",
+        "rows": [
+          {
+            "id": "frow-main",
+            "title": "Main Directory, Social & Newsletter Row",
+            "columnsCount": 4,
+            "borderTop": false,
+            "paddingY": 36,
+            "gapPx": 28,
+            "columns": [
+              [
+                {
+                  "id": "fw-mxdmt518-yvbx",
+                  "type": "brand_about",
+                  "title": "About Our Sanctuary",
+                  "text": "Hand-selected Himalayan Rudraksha beads, lost-wax Chola brass idols, and sacred spiritual artifacts shipped worldwide with Kashi lab verification.",
+                  "iconKey": "angel"
+                },
+                {
+                  "id": "fw-mxdmt518-3da5",
+                  "type": "social",
+                  "title": "Connect With Us",
+                  "text": "Daily temple darshan updates, lab authenticity guides & seasonal batch releases.",
+                  "socialLinks": [
+                    {
+                      "id": "soc-ig",
+                      "platform": "instagram",
+                      "label": "Instagram",
+                      "url": "https://instagram.com"
+                    },
+                    {
+                      "id": "soc-fb",
+                      "platform": "facebook",
+                      "label": "Facebook",
+                      "url": "https://facebook.com"
+                    },
+                    {
+                      "id": "soc-yt",
+                      "platform": "youtube",
+                      "label": "YouTube",
+                      "url": "https://youtube.com"
+                    },
+                    {
+                      "id": "soc-wa",
+                      "platform": "whatsapp",
+                      "label": "WhatsApp",
+                      "url": "https://whatsapp.com"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "id": "fw-mxdmt518-rtzw",
+                  "type": "links",
+                  "title": "Quick Links",
+                  "links": [
+                    {
+                      "id": "fl-1",
+                      "label": "All Offerings",
+                      "linkType": "category",
+                      "categorySlug": "all"
+                    },
+                    {
+                      "id": "fl-2",
+                      "label": "Track Order",
+                      "linkType": "track"
+                    },
+                    {
+                      "id": "fl-3",
+                      "label": "About Us",
+                      "linkType": "about"
+                    },
+                    {
+                      "id": "fl-4",
+                      "label": "Contact Us",
+                      "linkType": "contact"
+                    },
+                    {
+                      "id": "fl-5",
+                      "label": "Policies & Terms",
+                      "linkType": "policies"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "id": "fw-mxdmt518-6vdc",
+                  "type": "contact",
+                  "title": "Concierge & Temple Desk",
+                  "contactPhone": "+91 98765 43210",
+                  "contactEmail": "orders@advityasanatani.in",
+                  "contactAddress": "Dashashwamedh Sanctum Lane, Varanasi, UP 221001",
+                  "contactHours": "Mon–Sat · 9:30 AM – 7:00 PM IST"
+                },
+                {
+                  "id": "fw-mxdmt518-9mbg",
+                  "type": "payment_badges",
+                  "title": "Trusted Payments & Global Dispatch",
+                  "paymentLabels": [
+                    "Razorpay",
+                    "UPI / PhonePe",
+                    "Visa / Mastercard",
+                    "Cash on Delivery",
+                    "Shiprocket / DHL"
+                  ]
+                }
+              ],
+              [
+                {
+                  "id": "fw-mxdmt518-phxm",
+                  "type": "newsletter",
+                  "title": "Sanctum Newsletter",
+                  "text": "Receive rare Himalayan batch alerts, festival discounts & spiritual insights.",
+                  "newsletterPlaceholder": "Enter your email address",
+                  "newsletterButtonText": "Subscribe"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "customization": {
+        "fullWidthLayout": true,
+        "onePageCheckout": true,
+        "showTestimonials": true,
+        "showGoogleReviews": true,
+        "showHeritageStory": true,
+        "accentColor": "#7A241D"
+      }
+    },
+    "menu": [
+      {
+        "id": "menu-home",
+        "label": "Home",
+        "linkType": "home",
+        "iconKey": "home",
+        "enabled": true,
+        "children": []
+      },
+      {
+        "id": "menu-all-categories",
+        "label": "Sacred Collections",
+        "linkType": "category",
+        "categorySlug": "all",
+        "iconKey": "grid",
+        "enabled": true,
+        "children": [
+          {
+            "id": "sub-all",
+            "label": "All Sacred Offerings",
+            "linkType": "category",
+            "categorySlug": "all",
+            "iconKey": "sparkles",
+            "enabled": true
+          },
+          {
+            "id": "sub-rudraksha",
+            "label": "Nepali Rudraksha Beads",
+            "linkType": "category",
+            "categorySlug": "rudraksha",
+            "iconKey": "lotus",
+            "enabled": true
+          },
+          {
+            "id": "sub-brass",
+            "label": "Chola Brass Idols",
+            "linkType": "category",
+            "categorySlug": "brass-idols",
+            "iconKey": "flame",
+            "enabled": true
+          },
+          {
+            "id": "sub-malas",
+            "label": "Karungali & Japa Malas",
+            "linkType": "category",
+            "categorySlug": "sacred-malas",
+            "iconKey": "bell",
+            "enabled": true
+          },
+          {
+            "id": "sub-shivlings",
+            "label": "Sphatik Shivlings & Yantras",
+            "linkType": "category",
+            "categorySlug": "shivlings-yantras",
+            "iconKey": "gem",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "menu-rudraksha",
+        "label": "Rudraksha",
+        "linkType": "category",
+        "categorySlug": "rudraksha",
+        "iconKey": "lotus",
+        "enabled": true,
+        "children": []
+      },
+      {
+        "id": "menu-brass",
+        "label": "Brass Idols",
+        "linkType": "category",
+        "categorySlug": "brass-idols",
+        "iconKey": "flame",
+        "enabled": true,
+        "children": []
+      },
+      {
+        "id": "menu-track",
+        "label": "Track Order",
+        "linkType": "track",
+        "iconKey": "truck",
+        "enabled": true,
+        "children": []
+      },
+      {
+        "id": "menu-about",
+        "label": "About & Support",
+        "linkType": "about",
+        "iconKey": "info",
+        "enabled": true,
+        "children": [
+          {
+            "id": "sub-about",
+            "label": "Our Artisan Lineage",
+            "linkType": "about",
+            "iconKey": "info",
+            "enabled": true
+          },
+          {
+            "id": "sub-contact",
+            "label": "Contact Sanctuary Desk",
+            "linkType": "contact",
+            "iconKey": "phone",
+            "enabled": true
+          },
+          {
+            "id": "sub-policies",
+            "label": "Shipping, Returns & Terms",
+            "linkType": "policies",
+            "iconKey": "shield",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "menu-admin",
+        "label": "Admin",
+        "linkType": "admin",
+        "iconKey": "shield",
+        "enabled": true,
+        "children": []
+      }
+    ],
+    "reviews": {
+      "enabled": true,
+      "verifiedBuyersOnly": true,
+      "requireAdminApproval": true
+    },
+    "shippingZones": [
+      {
+        "id": "zone-india-metro",
+        "name": "India Metro & North/Central (Shiprocket Priority)",
+        "countries": [
+          "India"
+        ],
+        "states": [
+          "Delhi",
+          "Maharashtra",
+          "Karnataka",
+          "Tamil Nadu",
+          "Uttar Pradesh",
+          "Gujarat",
+          "West Bengal",
+          "Telangana"
+        ],
+        "pinPrefixes": [
+          "11",
+          "22",
+          "40",
+          "56",
+          "60",
+          "70",
+          "38",
+          "50"
+        ],
+        "flatRate": 0,
+        "freeShippingThreshold": 499,
+        "perKgRate": 0,
+        "carrierOptions": [
+          "Shiprocket Air",
+          "Shiprocket Surface",
+          "Local Pickup"
+        ],
+        "estimatedDays": "2–4 business days",
+        "enabled": true
+      },
+      {
+        "id": "zone-india-rest",
+        "name": "Rest of India (Standard Courier)",
+        "countries": [
+          "India"
+        ],
+        "states": [],
+        "pinPrefixes": [],
+        "flatRate": 79,
+        "freeShippingThreshold": 999,
+        "perKgRate": 40,
+        "carrierOptions": [
+          "Shiprocket Surface",
+          "India Post / USPS Partner",
+          "Local Pickup"
+        ],
+        "estimatedDays": "4–6 business days",
+        "enabled": true
+      },
+      {
+        "id": "zone-intl",
+        "name": "International Worldwide (FedEx / DHL / UPS)",
+        "countries": [
+          "*"
+        ],
+        "states": [],
+        "pinPrefixes": [],
+        "flatRate": 1450,
+        "freeShippingThreshold": 12000,
+        "perKgRate": 650,
+        "carrierOptions": [
+          "FedEx International",
+          "UPS Worldwide",
+          "USPS Partner"
+        ],
+        "estimatedDays": "6–10 business days",
+        "enabled": true
+      }
+    ],
+    "shippingClasses": [
+      {
+        "id": "cls-std",
+        "slug": "standard",
+        "name": "Standard Sacred Parcel",
+        "surcharge": 0,
+        "description": "Lightweight cushioned packaging"
+      },
+      {
+        "id": "cls-heavy",
+        "slug": "heavy_brass",
+        "name": "Heavy Brass Idol Crate",
+        "surcharge": 120,
+        "description": "Double-walled foam & timber protection"
+      },
+      {
+        "id": "cls-fragile",
+        "slug": "fragile_quartz",
+        "name": "Fragile Sphatik Quartz",
+        "surcharge": 60,
+        "description": "Shock-absorbent velvet casing"
+      }
+    ],
+    "tax": {
+      "automationEnabled": true,
+      "priceDisplayMode": "inclusive",
+      "calculateBasedOn": "shipping",
+      "defaultTaxMode": "inclusive",
+      "shopState": "Uttar Pradesh",
+      "shopCountry": "India",
+      "classes": [
+        {
+          "id": "tax-std",
+          "slug": "standard",
+          "name": "Standard GST (12%)",
+          "ratePercent": 12,
+          "country": "India"
+        },
+        {
+          "id": "tax-red",
+          "slug": "reduced",
+          "name": "Reduced Sacred Handicraft GST (5%)",
+          "ratePercent": 5,
+          "country": "India"
+        },
+        {
+          "id": "tax-brass",
+          "slug": "gst_18",
+          "name": "Artisanal Metalware GST (18%)",
+          "ratePercent": 18,
+          "country": "India"
+        },
+        {
+          "id": "tax-zero",
+          "slug": "zero",
+          "name": "Zero Rated / Exempt (0%)",
+          "ratePercent": 0
+        }
+      ]
+    },
+    "invoice": {
+      "invoicePrefix": "INV-",
+      "invoiceSuffix": "",
+      "companyNameFont": "Helvetica",
+      "companyNameMaxFontSize": 18,
+      "bodyFont": "Helvetica",
+      "headerBgColor": "#1F1A16",
+      "headerTextColor": "#FAF7F2",
+      "accentColor": "#7A241D",
+      "highlightColor": "#E8C67A",
+      "bodyTextColor": "#1F1A16",
+      "promoBgColor": "#F8F2E6",
+      "storeLegalName": "Advitya Sanatani Heritage Pvt. Ltd.",
+      "storeAddress": "Plot 42, Dashashwamedh Sanctum Lane, Varanasi, Uttar Pradesh - 221001, India",
+      "gstNumber": "09AABCA1234F1Z5",
+      "panNumber": "AABCA1234F",
+      "signatureImageUrl": "",
+      "signatureText": "Advitya Sanctum",
+      "signatoryName": "Authorized Signatory",
+      "invoiceComments": "All Rudraksha beads are 100% natural and lab inspected. Thank you for preserving traditional Sanatani craft.",
+      "promotionalOfferTitle": "Prepaid Sanctuary Privilege",
+      "promotionalOfferDetails": "Use code FIRSTORDER10 on your next order or enjoy a complimentary 5 Mukhi Nepali Rudraksha on prepaid bookings.",
+      "supportEmail": "orders@advityasanatani.in",
+      "supportPhone": "+91 98765 43210",
+      "socialInstagram": "@advityasanatani",
+      "socialFacebook": "fb.com/advityasanatani",
+      "socialYoutube": "youtube.com/@advityasanatani",
+      "socialWhatsapp": "+91 98765 43210"
+    },
+    "marketing": {
+      "googleShoppingEnabled": true,
+      "facebookCatalogEnabled": true,
+      "mailchimpListId": "",
+      "mailchimpApiKeyConfigured": false
+    },
+    "multiSeller": {
+      "enabled": false,
+      "marketplaceTitle": "Verified Artisan & Sanctum Sellers",
+      "defaultCommissionPercent": 12,
+      "allowVendorRegistration": true,
+      "autoApproveSellers": false,
+      "requireProductApproval": true,
+      "payoutScheduleLabel": "Weekly Bank / UPI Settlement"
+    }
+  },
+  "subscribers": [
+    {
+      "id": "sub-40cc8ba7",
+      "email": "smoketest_1796669801955@example.com",
+      "productId": "newsletter",
+      "productName": "Sanctum Newsletter",
+      "type": "new_arrival",
+      "createdAt": "2026-12-07T18:56:42.143Z"
+    }
+  ],
+  "emailLogs": [],
+  "reviews": [],
+  "coupons": [
+    {
+      "id": "cpn-first-1",
+      "code": "WELCOME10",
+      "description": "10% off strictly on your very first order",
+      "discountType": "percentage",
+      "amount": 10,
+      "eligibility": "first_order",
+      "eligibilityOrderCount": 1,
+      "maxUses": 500,
+      "usedCount": 0,
+      "minSpend": 499,
+      "freeShipping": false,
+      "applicableProductIds": [],
+      "expiresAt": "",
+      "enabled": true,
+      "createdAt": "2026-12-07T18:17:58.506Z"
+    },
+    {
+      "id": "cpn-first-3",
+      "code": "TRIDEV150",
+      "description": "Flat ₹150 off valid across your first 3 orders + Free Shipping",
+      "discountType": "fixed_cart",
+      "amount": 150,
+      "eligibility": "first_n_orders",
+      "eligibilityOrderCount": 3,
+      "maxUses": 500,
+      "usedCount": 0,
+      "minSpend": 999,
+      "freeShipping": true,
+      "applicableProductIds": [],
+      "expiresAt": "",
+      "enabled": true,
+      "createdAt": "2026-12-07T18:17:58.506Z"
+    },
+    {
+      "id": "cpn-loyal",
+      "code": "LOYAL15",
+      "description": "15% loyalty blessing exclusively for returning devotees (1+ past orders)",
+      "discountType": "percentage",
+      "amount": 15,
+      "eligibility": "old_customer",
+      "eligibilityOrderCount": 1,
+      "maxUses": 500,
+      "usedCount": 0,
+      "minSpend": 1200,
+      "freeShipping": true,
+      "applicableProductIds": [],
+      "expiresAt": "",
+      "enabled": true,
+      "createdAt": "2026-12-07T18:17:58.506Z"
+    }
+  ],
+  "pages": [
+    {
+      "id": "pg-rudraksha-guide",
+      "title": "How to Verify Authentic Nepali Rudraksha by X-Ray",
+      "slug": "rudraksha-xray-guide",
+      "type": "post",
+      "status": "published",
+      "excerpt": "Learn how natural botanical chambers distinguish Himalayan Elaeocarpus ganitrus beads from glued or carved imitations.",
+      "content": "Every genuine Nepali Rudraksha grows naturally with internal seed compartments (locules) matching its external mukhi lines. Before any bead leaves our Kashi sanctum, it undergoes non-destructive X-ray imaging and density verification.",
+      "featuredImageUrl": "/src/assets/images/banner_rudraksha_japa_1796473734777.jpg",
+      "videoUrl": "",
+      "blocks": [
+        {
+          "id": "blk-1",
+          "type": "text",
+          "heading": "1. Natural Cleft Geometry & Locule Count",
+          "text": "Carved fakes show uniform machine grooves on the surface while lacking continuous internal partitions under X-ray inspection."
+        },
+        {
+          "id": "blk-2",
+          "type": "image",
+          "mediaUrl": "/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg",
+          "caption": "Nirakar (Zero Mukhi) Himalayan bead inspected before silk-thread strapping."
+        }
+      ],
+      "seoTitle": "Rudraksha X-Ray Authentication Guide",
+      "seoDescription": "Verify real Nepali Rudraksha beads using botanical locule X-rays and water density checks.",
+      "appSyncEnabled": true,
+      "createdAt": "2026-12-07T18:17:58.506Z",
+      "updatedAt": "2026-12-07T18:17:58.506Z"
+    }
+  ],
+  "webhooks": [],
+  "webhookLogs": []
+}

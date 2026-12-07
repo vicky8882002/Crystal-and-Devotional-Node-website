@@ -170,3 +170,18 @@
     animation: none !important;
   }
 }
+
+/* Keep sticky header flush when Google Translate DOM translation runs */
+.goog-te-banner-frame,
+iframe.goog-te-banner-frame,
+.skiptranslate > iframe.skiptranslate {
+  display: none !important;
+}
+body {
+  top: 0px !important;
+}
+.goog-logo-link,
+.goog-te-gadget span {
+  display: none !important;
+}
+

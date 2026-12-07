@@ -23,9 +23,15 @@ import {
   type MenuSubItemConfig,
   type Product,
   type ThemeTypographyAndColorConfig,
+  type TopHeaderCmsConfig,
 } from '../lib/storeTypes.ts';
-import {DEFAULT_THEME_CONFIG, getMenuPresetSpec} from '../lib/themeAndBuilder.ts';
-import {LOCALIZATION_LANGUAGES, tUi} from '../lib/validationAndPricing.ts';
+import {
+  DEFAULT_THEME_CONFIG,
+  DEFAULT_TOP_HEADER_CMS,
+  getMenuPresetSpec,
+} from '../lib/themeAndBuilder.ts';
+import {tUi} from '../lib/validationAndPricing.ts';
+import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 
@@ -56,6 +62,8 @@ interface NavbarProps {
   brandLogoPreset?: BrandLogoPreset;
   headerPreset?: EcommerceMenuPresetId;
   theme?: ThemeTypographyAndColorConfig;
+  topHeader?: TopHeaderCmsConfig;
+  multiSellerEnabled?: boolean;
   menuItems: MenuItemConfig[];
   products: Product[];
   festival?: FestivalRuntimeInfo;
@@ -80,6 +88,8 @@ export function Navbar({
   brandLogoPreset = 'lotus',
   headerPreset = 'sanctum_classic',
   theme,
+  topHeader,
+  multiSellerEnabled = false,
   menuItems,
   products,
   festival,
@@ -99,6 +109,7 @@ export function Navbar({
 
   const preset = getMenuPresetSpec(headerPreset);
   const activeTheme = theme || DEFAULT_THEME_CONFIG;
+  const activeTopHeader = {...DEFAULT_TOP_HEADER_CMS, ...(topHeader || {})};
   const activeCurrencies: CurrencyCode[] =
     enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
   const visibleMenu = menuItems.filter((item) => item.enabled !== false);
@@ -365,73 +376,117 @@ export function Navbar({
         }}
         className="sticky top-0 z-40 backdrop-blur-md border-b"
       >
-        {/* Top Announcement & Quick Utility Bar */}
-        <div
-          style={{
-            backgroundColor: activeTheme.announcementBgColor,
-            color: activeTheme.announcementTextColor,
-          }}
-          className="text-xs py-2 px-3.5 sm:px-5 md:px-4 min-[1501px]:px-8"
-        >
-          <div className="w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 tracking-wide min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#E8C67A] shrink-0" />
-              <span className="truncate sm:whitespace-normal">
-                {festival && festival.activeTheme !== 'off'
-                  ? `${festival.festivalTitle} · `
-                  : ''}
-                Complimentary{' '}
-                <strong className="text-[#E8C67A] font-semibold">
-                  5 Mukhi Nepali Rudraksha
-                </strong>{' '}
-                on prepaid orders
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-3 ml-auto">
-              {onChangeLanguage && (
-                <select
-                  aria-label="Language selector"
-                  value={language}
-                  onChange={(e) => onChangeLanguage(e.target.value)}
-                  className="bg-[#2D251F] text-[#E4D9C8] border border-[#4A3F35] rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer max-w-[110px] sm:max-w-[130px]"
-                >
-                  {LOCALIZATION_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.name} ({lang.nativeName})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <div className="flex items-center gap-1" role="group" aria-label="Currency selector">
-                {activeCurrencies.map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => onChangeCurrency(code)}
-                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
-                      currency === code
-                        ? 'bg-[#B58938] text-[#1F1A16]'
-                        : 'text-[#CDBEAA] hover:text-white'
-                    }`}
-                  >
-                    {code}
-                  </button>
-                ))}
+        {/* Top Announcement & Quick Utility Bar (Editable in Admin Homepage CMS) */}
+        {activeTopHeader.enabled !== false && (
+          <div
+            style={{
+              backgroundColor: activeTopHeader.bgColor || activeTheme.announcementBgColor,
+              color: activeTopHeader.textColor || activeTheme.announcementTextColor,
+            }}
+            className="text-xs py-2 px-3.5 sm:px-5 md:px-4 min-[1501px]:px-8"
+          >
+            <div className="w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 tracking-wide min-w-0">
+                {activeTopHeader.showSparkleIcon !== false && (
+                  activeTopHeader.announcementIconKey && activeTopHeader.announcementIconKey !== 'sparkles' ? (
+                    <MenuIconGraphic
+                      iconKey={activeTopHeader.announcementIconKey}
+                      className="w-3.5 h-3.5 shrink-0"
+                    />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-[#E8C67A] shrink-0" />
+                  )
+                )}
+                <span className="truncate sm:whitespace-normal">
+                  {festival && festival.activeTheme !== 'off'
+                    ? `${festival.festivalTitle} · `
+                    : ''}
+                  {activeTopHeader.announcementText}{' '}
+                  {activeTopHeader.announcementHighlight && (
+                    <strong
+                      style={{color: activeTopHeader.highlightColor || '#E8C67A'}}
+                      className="font-semibold"
+                    >
+                      {activeTopHeader.announcementHighlight}
+                    </strong>
+                  )}{' '}
+                  {activeTopHeader.announcementSuffix}
+                </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleNavAction('account')}
-                className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <User className="w-3 h-3" />
-                <span>{customerName ? customerName.split(' ')[0] : tUi(language, 'signIn')}</span>
-              </button>
+              <div className="flex items-center gap-2 sm:gap-3 ml-auto flex-wrap">
+                {activeTopHeader.customUtilityText && (
+                  <span className="hidden xl:inline text-[11px] opacity-85 whitespace-nowrap">
+                    {activeTopHeader.customUtilityText}
+                  </span>
+                )}
+
+                {activeTopHeader.showLanguageSelector !== false && onChangeLanguage && (
+                  <GoogleTranslateControl
+                    language={language}
+                    onChangeLanguage={onChangeLanguage}
+                    variant="header"
+                  />
+                )}
+
+                {activeTopHeader.showCurrencySelector !== false && (
+                  <div
+                    className="flex items-center gap-1 notranslate"
+                    translate="no"
+                    role="group"
+                    aria-label="Currency selector"
+                  >
+                    {activeCurrencies.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onChangeCurrency(code)}
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                          currency === code
+                            ? 'bg-[#B58938] text-[#1F1A16]'
+                            : 'text-[#CDBEAA] hover:text-white'
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeTopHeader.showTrackOrderLink && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavAction('track')}
+                    className="hidden md:inline-flex items-center text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Track Order
+                  </button>
+                )}
+
+                {multiSellerEnabled && activeTopHeader.showSellerLink !== false && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavAction('account')}
+                    className="hidden md:inline-flex items-center text-[11px] font-semibold text-[#E8C67A] hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Seller Portal
+                  </button>
+                )}
+
+                {activeTopHeader.showAccountLink !== false && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavAction('account')}
+                    className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <User className="w-3 h-3" />
+                    <span>{customerName ? customerName.split(' ')[0] : tUi(language, 'signIn')}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Main Top Row — Adapts dynamically across 15 E-Commerce Menu Presets */}
         <div
