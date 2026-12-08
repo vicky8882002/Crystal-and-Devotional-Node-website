@@ -50,7 +50,7 @@ export function ContactUsPage({
   }
 
   return (
-    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12">
+    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12">
       <div className="mb-10">
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
           {websiteName} Support Desk

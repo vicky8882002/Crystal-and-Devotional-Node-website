@@ -13,6 +13,7 @@ import {FestivalBackdrop} from './components/FestivalBackdrop.tsx';
 import {Navbar, type ActiveRoute} from './components/Navbar.tsx';
 import {PoliciesPage} from './components/PoliciesPage.tsx';
 import {ProductDetailView} from './components/ProductDetailView.tsx';
+import {SideMenuPanel} from './components/SideMenuPanel.tsx';
 import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {TrackOrderPage} from './components/TrackOrderPage.tsx';
@@ -305,6 +306,10 @@ export default function App() {
   const [websiteName, setWebsiteName] = useState<string>('Advitya Sanatani Store');
   const [websiteTagline, setWebsiteTagline] = useState<string>('Sacred Relics & Brass');
   const [headerPreset, setHeaderPreset] = useState<EcommerceMenuPresetId>('sanctum_classic');
+  const [menuStyleId, setMenuStyleId] = useState<number>(1);
+  const [sideMenuStyleId, setSideMenuStyleId] = useState<number>(1);
+  const [desktopSideMenuEnabled, setDesktopSideMenuEnabled] = useState<boolean>(false);
+  const [desktopSideMenuPosition, setDesktopSideMenuPosition] = useState<'left' | 'right'>('left');
   const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
@@ -394,6 +399,11 @@ export default function App() {
           websiteName?: string;
           websiteTagline?: string;
           headerPreset?: EcommerceMenuPresetId;
+          menuStyleId?: number;
+          sideMenuStyleId?: number;
+          desktopSideMenuEnabled?: boolean;
+          desktopSideMenuPosition?: 'left' | 'right';
+          storeThemePresetId?: number;
           theme?: ThemeTypographyAndColorConfig;
           geolocationEnabled?: boolean;
           currency?: {
@@ -417,6 +427,14 @@ export default function App() {
         if (cfg.websiteName) setWebsiteName(cfg.websiteName);
         if (cfg.websiteTagline) setWebsiteTagline(cfg.websiteTagline);
         if (cfg.headerPreset) setHeaderPreset(cfg.headerPreset);
+        if (typeof cfg.menuStyleId === 'number') setMenuStyleId(cfg.menuStyleId);
+        if (typeof cfg.sideMenuStyleId === 'number') setSideMenuStyleId(cfg.sideMenuStyleId);
+        if (typeof cfg.desktopSideMenuEnabled === 'boolean') {
+          setDesktopSideMenuEnabled(cfg.desktopSideMenuEnabled);
+        }
+        if (cfg.desktopSideMenuPosition === 'right' || cfg.desktopSideMenuPosition === 'left') {
+          setDesktopSideMenuPosition(cfg.desktopSideMenuPosition);
+        }
         if (cfg.theme) setTheme({...DEFAULT_THEME_CONFIG, ...cfg.theme});
         if (typeof cfg.geolocationEnabled === 'boolean') {
           setGeolocationEnabled(cfg.geolocationEnabled);
@@ -679,6 +697,15 @@ export default function App() {
           ? {page: 'page', slug: activeCmsSlug}
           : {page: activePage};
 
+  const isHexDark = (hex?: string) => {
+    const clean = (hex || '').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 < 145;
+  };
+
   const themeCssVars =
     activePage === 'admin'
       ? undefined
@@ -686,6 +713,9 @@ export default function App() {
           '--theme-page-bg': theme.pageBgColor,
           '--theme-surface-bg': theme.surfaceBgColor,
           '--theme-accent': theme.primaryAccentColor,
+          '--theme-accent-fg': isHexDark(theme.primaryAccentColor) ? '#FFFFFF' : '#18181B',
+          '--theme-border-color': theme.headerBorderColor || '#E4D9C8',
+          '--theme-muted-color': isHexDark(theme.surfaceBgColor) ? '#B6C0CE' : '#6B5E52',
           '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
           '--theme-h1-color': theme.h1Color,
           '--theme-h1-size': `${theme.h1SizePx}px`,
@@ -695,7 +725,10 @@ export default function App() {
           '--theme-body-font': resolveFontStack(theme.bodyFont, "'Plus Jakarta Sans', sans-serif"),
           '--theme-body-color': theme.bodyColor,
           '--theme-body-size': `${theme.bodySizePx}px`,
+          '--store-page-px': `${Math.max(8, Math.min(140, homepage.layoutSpacing?.pageSidePaddingPx ?? 15))}px`,
         } as Record<string, string>);
+
+  const showDesktopSideMenu = desktopSideMenuEnabled && activePage !== 'admin';
 
   return (
     <div
@@ -718,7 +751,11 @@ export default function App() {
         customerName={customerUser?.name}
         brandLogoUrl={homepage.brandLogoUrl}
         brandLogoPreset={homepage.brandLogoPreset}
+        brandLogoStyle={homepage.brandLogoStyle}
         headerPreset={headerPreset}
+        menuStyleId={menuStyleId}
+        sideMenuStyleId={sideMenuStyleId}
+        supportPhone={supportPhone}
         theme={theme}
         topHeader={homepage.topHeader}
         multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
@@ -740,7 +777,35 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 relative z-20">
+      <div
+        className={`flex-1 relative z-20 ${
+          showDesktopSideMenu
+            ? `lg:flex lg:items-start ${desktopSideMenuPosition === 'right' ? 'lg:flex-row-reverse' : 'lg:flex-row'}`
+            : ''
+        }`}
+      >
+        {showDesktopSideMenu && (
+          <SideMenuPanel
+            sideMenuStyleId={sideMenuStyleId}
+            position={desktopSideMenuPosition}
+            websiteName={websiteName}
+            websiteTagline={websiteTagline}
+            brandLogoUrl={homepage.brandLogoUrl}
+            brandLogoPreset={homepage.brandLogoPreset}
+            brandLogoStyle={homepage.brandLogoStyle}
+            menuItems={menuItems}
+            activeRoute={navbarRoute}
+            cartCount={totalBagCount}
+            currency={currency}
+            enabledCurrencies={enabledCurrencies}
+            customerName={customerUser?.name}
+            supportPhone={supportPhone}
+            onChangeCurrency={setCurrency}
+            onOpenCart={() => setDrawerOpen(true)}
+            onNavigate={handleNavigateRoute}
+          />
+        )}
+        <div className="flex-1 min-w-0">
         {activePage !== 'admin' &&
           activePage !== 'home' &&
           homepage.pageCountdown?.enabled &&
@@ -896,6 +961,7 @@ export default function App() {
             onViewProduct={handleSelectProduct}
           />
         )}
+        </div>
       </div>
 
       <CartDrawer
@@ -916,6 +982,7 @@ export default function App() {
         websiteTagline={websiteTagline}
         brandLogoUrl={homepage.brandLogoUrl}
         brandLogoPreset={homepage.brandLogoPreset}
+        brandLogoStyle={homepage.brandLogoStyle}
         footerConfig={homepage.footer}
         theme={theme}
         customerSignedIn={Boolean(customerUser)}

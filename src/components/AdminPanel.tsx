@@ -59,7 +59,10 @@ import {
   type BackorderMode,
   type BannerBlock,
   type BannerMediaType,
+  type BannerWidthMode,
+  type BrandLogoDisplayMode,
   type BrandLogoPreset,
+  type BrandLogoStyleConfig,
   type CategoryHighlight,
   type CmsPostPage,
   type ContactInquiry,
@@ -72,6 +75,8 @@ import {
   type FestivalThemeKey,
   type GoogleReviewItem,
   type HomepageSectionItem,
+  type LayoutSpacingConfig,
+  type MenuItemKind,
   type MenuLinkType,
   type MenuSubItemConfig,
   type OAuthProviderId,
@@ -87,6 +92,7 @@ import {
   type ProductType,
   type ProductVariant,
   type StoreSettings,
+  type SummerBannerSlide,
   type TaxMode,
   type ThemeTypographyAndColorConfig,
   type WebhookConfig,
@@ -99,17 +105,36 @@ import {
 } from '../lib/oauthMeta.ts';
 import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 import {
+  DEFAULT_BRAND_LOGO_STYLE,
+  DEFAULT_FOOTER_BUILDER,
+  DEFAULT_LAYOUT_SPACING,
   DEFAULT_THEME_CONFIG,
+  DEFAULT_TOP_HEADER_CMS,
   ECOMMERCE_MENU_PRESETS,
   THEME_FONT_OPTIONS,
   buildEffectiveHomepageSections,
   createDefaultElementorSection,
 } from '../lib/themeAndBuilder.ts';
+import {
+  MENU_ARCHETYPES_10,
+  MENU_STYLES_100,
+  SIDE_MENU_ARCHETYPES_10,
+  SIDE_MENU_STYLES_100,
+  getMenuStylePreset,
+  getSideMenuStylePreset,
+} from '../lib/designPresets.ts';
+import {
+  ECOMMERCE_THEME_SHIFTS_200,
+  THEME_INDUSTRY_FILTERS,
+  getEcommerceThemeShift,
+  type StoreIndustryKey,
+} from '../lib/ecommerceThemes200.ts';
 import {LOCALIZATION_LANGUAGES} from '../lib/validationAndPricing.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
+import {MENU_SHORTCODE_TEMPLATES} from './MenuShortcodeRenderer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
-import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
+import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {
   AnalyticsAndFeedsTab,
   CmsPagesAndPostsTab,
@@ -431,6 +456,7 @@ export function AdminPanel({
   const [form, setForm] = useState(EMPTY_FORM);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string>('');
+  const [activeHeroSlideIdx, setActiveHeroSlideIdx] = useState(0);
   const [savingProduct, setSavingProduct] = useState(false);
   const [syncingShiprocketProd, setSyncingShiprocketProd] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -443,11 +469,24 @@ export function AdminPanel({
   );
   const [newCatShowOnHome, setNewCatShowOnHome] = useState(true);
   const [newMenuLabel, setNewMenuLabel] = useState('');
+  const [newMenuKind, setNewMenuKind] = useState<MenuItemKind>('link');
   const [newMenuType, setNewMenuType] = useState<MenuLinkType>('category');
   const [newMenuCatSlug, setNewMenuCatSlug] = useState('all');
   const [newMenuPageSlug, setNewMenuPageSlug] = useState('');
   const [newMenuExtUrl, setNewMenuExtUrl] = useState('https://');
   const [newMenuNewTab, setNewMenuNewTab] = useState(true);
+  const [newMenuShortcode, setNewMenuShortcode] = useState('[cart_count label="Bag"]');
+  const [newMenuButtonBg, setNewMenuButtonBg] = useState('#7A241D');
+  const [newMenuButtonText, setNewMenuButtonText] = useState('#FFFFFF');
+  const [newMenuButtonVariant, setNewMenuButtonVariant] = useState<'solid' | 'outline' | 'pill'>('pill');
+  const [themeIndustryFilter, setThemeIndustryFilter] = useState<'all' | StoreIndustryKey>('all');
+  const [themeSearchQuery, setThemeSearchQuery] = useState('');
+  const [applyThemeIdentity, setApplyThemeIdentity] = useState(false);
+  const [menuStyleArchFilter, setMenuStyleArchFilter] = useState('all');
+  const [menuStyleSearch, setMenuStyleSearch] = useState('');
+  const [sideMenuArchFilter, setSideMenuArchFilter] = useState('all');
+  const [sideMenuStyleSearch, setSideMenuStyleSearch] = useState('');
+  const [dragOverMenuIdx, setDragOverMenuIdx] = useState<number | null>(null);
   const [dispatchingOrderId, setDispatchingOrderId] = useState<string>('');
   const [testEmailTo, setTestEmailTo] = useState('');
   const [broadcastSubject, setBroadcastSubject] = useState(
@@ -1546,20 +1585,37 @@ export function AdminPanel({
 
   function handleAddMenuItem(e: FormEvent) {
     e.preventDefault();
-    if (!settings || !newMenuLabel.trim()) return;
-    if (newMenuType === 'external' && !/^https?:\/\//i.test(newMenuExtUrl.trim())) {
+    if (!settings) return;
+    if (newMenuKind !== 'shortcode' && !newMenuLabel.trim()) {
+      setErrorMsg('Please enter a menu label.');
+      return;
+    }
+    if (newMenuKind === 'shortcode' && !newMenuShortcode.trim()) {
+      setErrorMsg('Please enter a shortcode string such as [cart_count label="Bag"].');
+      return;
+    }
+    if (
+      newMenuKind !== 'shortcode' &&
+      newMenuType === 'external' &&
+      !/^https?:\/\//i.test(newMenuExtUrl.trim())
+    ) {
       setErrorMsg('External link URL must begin with https:// or http://');
       return;
     }
     setErrorMsg('');
     const nextItem = {
       id: `menu-${Date.now().toString().slice(-6)}`,
-      label: newMenuLabel.trim(),
+      label: newMenuLabel.trim() || (newMenuKind === 'shortcode' ? 'Shortcode Action' : 'Menu Item'),
+      itemKind: newMenuKind,
       linkType: newMenuType,
       categorySlug: newMenuType === 'category' ? newMenuCatSlug || 'all' : undefined,
       pageSlug: newMenuType === 'page' ? newMenuPageSlug || cmsPages[0]?.slug || '' : undefined,
       externalUrl: newMenuType === 'external' ? newMenuExtUrl.trim() : undefined,
       openInNewTab: newMenuType === 'external' ? newMenuNewTab : undefined,
+      shortcode: newMenuKind === 'shortcode' ? newMenuShortcode.trim() : undefined,
+      buttonBgColor: newMenuKind === 'button' ? newMenuButtonBg : undefined,
+      buttonTextColor: newMenuKind === 'button' ? newMenuButtonText : undefined,
+      buttonVariant: newMenuKind === 'button' ? newMenuButtonVariant : undefined,
       enabled: true,
     };
     const nextSettings = {...settings, menu: [...settings.menu, nextItem]};
@@ -4472,173 +4528,622 @@ export function AdminPanel({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-6 space-y-3">
-                  <label className="block text-xs font-semibold text-[#4A3F35]">
-                    Store Brand Logo Preset (Lotus, Angel Logo, Om, Cross, Tarot, or Custom Upload)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['lotus', 'Sacred Lotus'],
-                        ['angel', 'Angel Logo'],
-                        ['om', 'Om (ॐ)'],
-                        ['cross', 'Cross'],
-                        ['tarot', 'Tarot Arcana'],
-                        ['custom', 'Custom Image URL'],
-                      ] as Array<[BrandLogoPreset, string]>
-                    ).map(([presetKey, presetLabel]) => (
-                      <button
-                        key={presetKey}
-                        type="button"
-                        onClick={() =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              brandLogoPreset: presetKey,
-                              ...(presetKey !== 'custom' ? {brandLogoUrl: ''} : {}),
-                            },
-                          })
-                        }
-                        className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                          (settings.homepage.brandLogoPreset || 'lotus') === presetKey
-                            ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                            : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#B58938]'
-                        }`}
-                      >
-                        {presetLabel}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-14 h-14 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] flex items-center justify-center overflow-hidden shrink-0">
-                      <BrandLogoMark
-                        logoUrl={settings.homepage.brandLogoUrl}
-                        logoPreset={settings.homepage.brandLogoPreset || 'lotus'}
-                        alt={settings.websiteName}
+                <div className="lg:col-span-7 space-y-4">
+                  {/* Live Header Logo Preview */}
+                  <div className="p-4 rounded-xl border border-[#DFC99B] bg-[#FAF7F2] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#9A6F26]">
+                        Live Header Brand Lockup Preview
+                      </span>
+                      <span className="text-[10px] text-[#6B5E52]">
+                        {settings.homepage.brandLogoStyle?.displayMode || 'icon_with_text'}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: settings.theme?.headerBgColor || '#FAF7F2',
+                        borderColor: settings.theme?.headerBorderColor || '#E4D9C8',
+                      }}
+                      className="p-3.5 rounded-lg border flex items-center justify-center min-h-[72px] overflow-x-auto"
+                    >
+                      <BrandLockup
+                        websiteName={settings.websiteName}
+                        websiteTagline={settings.websiteTagline}
+                        brandLogoUrl={settings.homepage.brandLogoUrl}
+                        brandLogoPreset={settings.homepage.brandLogoPreset || 'lotus'}
+                        logoStyle={settings.homepage.brandLogoStyle}
+                        defaultTitleColor={settings.theme?.headerTextColor}
+                        defaultSubtextColor={settings.theme?.headerAccentColor}
                       />
                     </div>
-                    <div className="flex-1 space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <label className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
-                          {uploadingTarget === 'brand-logo' ? 'Uploading...' : 'Upload Logo (PNG/JPG)'}
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            onChange={(e) =>
-                              handleCmsImageUpload('brand-logo', e, (url) =>
-                                setSettings((prev) =>
-                                  prev
-                                    ? {
-                                        ...prev,
-                                        homepage: {
-                                          ...prev.homepage,
-                                          brandLogoPreset: 'custom',
-                                          brandLogoUrl: url,
-                                        },
+                  </div>
+
+                  {/* Brand Display Mode Selector */}
+                  {(() => {
+                    const activeLogoStyle: BrandLogoStyleConfig = {
+                      ...DEFAULT_BRAND_LOGO_STYLE,
+                      ...(settings.homepage.brandLogoStyle || {}),
+                    };
+                    const patchLogoStyle = (patch: Partial<BrandLogoStyleConfig>) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          brandLogoStyle: {
+                            ...activeLogoStyle,
+                            ...patch,
+                          },
+                        },
+                      });
+
+                    return (
+                      <div className="space-y-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                            Header Logo &amp; Text Display Layout
+                          </label>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            {(
+                              [
+                                ['icon_with_text', 'Logo + Text'],
+                                ['image_only', 'Logo / Image Only'],
+                                ['split_horizontal', '1/2 Logo | 1/2 Text'],
+                                ['split_vertical', 'Vertical Stack'],
+                              ] as Array<[BrandLogoDisplayMode, string]>
+                            ).map(([modeKey, modeLabel]) => (
+                              <button
+                                key={modeKey}
+                                type="button"
+                                onClick={() => patchLogoStyle({displayMode: modeKey})}
+                                className={`px-2.5 py-2 rounded text-[11px] font-semibold border text-center cursor-pointer transition-colors ${
+                                  activeLogoStyle.displayMode === modeKey
+                                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                    : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#B58938]'
+                                }`}
+                              >
+                                {modeLabel}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Image & Icon Size Sliders */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              <span>Custom Logo Image Size</span>
+                              <span className="font-mono-tabular text-[#7A241D]">
+                                {activeLogoStyle.logoImageSizePx}px
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="range"
+                                min={24}
+                                max={160}
+                                value={activeLogoStyle.logoImageSizePx}
+                                onChange={(e) =>
+                                  patchLogoStyle({logoImageSizePx: Number(e.target.value) || 40})
+                                }
+                                className="flex-1 accent-[#7A241D] cursor-pointer"
+                              />
+                              <input
+                                type="number"
+                                min={20}
+                                max={180}
+                                value={activeLogoStyle.logoImageSizePx}
+                                onChange={(e) =>
+                                  patchLogoStyle({
+                                    logoImageSizePx: Math.max(
+                                      20,
+                                      Math.min(180, Number(e.target.value) || 40),
+                                    ),
+                                  })
+                                }
+                                className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              <span>Sacred Icon Emblem Size</span>
+                              <span className="font-mono-tabular text-[#7A241D]">
+                                {activeLogoStyle.logoIconSizePx}px
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="range"
+                                min={16}
+                                max={96}
+                                value={activeLogoStyle.logoIconSizePx}
+                                onChange={(e) =>
+                                  patchLogoStyle({logoIconSizePx: Number(e.target.value) || 24})
+                                }
+                                className="flex-1 accent-[#7A241D] cursor-pointer"
+                              />
+                              <input
+                                type="number"
+                                min={14}
+                                max={110}
+                                value={activeLogoStyle.logoIconSizePx}
+                                onChange={(e) =>
+                                  patchLogoStyle({
+                                    logoIconSizePx: Math.max(
+                                      14,
+                                      Math.min(110, Number(e.target.value) || 24),
+                                    ),
+                                  })
+                                }
+                                className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Text Editor Style Controls for Brand Title & Subtext Below Logo */}
+                        {activeLogoStyle.displayMode !== 'image_only' && (
+                          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3 text-xs">
+                            <div className="flex items-center justify-between border-b border-[#E4D9C8] pb-2">
+                              <span className="font-semibold text-[#7A241D]">
+                                Logo Title &amp; Subtext Typography Editor
+                              </span>
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1F1A16] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={activeLogoStyle.showSubtext !== false}
+                                  onChange={(e) => patchLogoStyle({showSubtext: e.target.checked})}
+                                  className="accent-[#7A241D]"
+                                />
+                                <span>Show Subtext Below Logo</span>
+                              </label>
+                            </div>
+
+                            {/* Primary Brand Text Controls */}
+                            <div className="p-2.5 rounded bg-white border border-[#E4D9C8] space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-[#4A3F35]">
+                                  Primary Logo Title Text
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      patchLogoStyle({titleBold: activeLogoStyle.titleBold === false})
+                                    }
+                                    title="Bold"
+                                    className={`w-7 h-6 rounded text-[11px] font-bold border cursor-pointer ${
+                                      activeLogoStyle.titleBold !== false
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    B
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      patchLogoStyle({titleItalic: !activeLogoStyle.titleItalic})
+                                    }
+                                    title="Italic"
+                                    className={`w-7 h-6 rounded text-[11px] italic font-serif border cursor-pointer ${
+                                      activeLogoStyle.titleItalic
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    I
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      patchLogoStyle({
+                                        titleUnderline: !activeLogoStyle.titleUnderline,
+                                      })
+                                    }
+                                    title="Underline"
+                                    className={`w-7 h-6 rounded text-[11px] underline border cursor-pointer ${
+                                      activeLogoStyle.titleUnderline
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    U
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      patchLogoStyle({
+                                        titleUppercase: !activeLogoStyle.titleUppercase,
+                                      })
+                                    }
+                                    title="Uppercase"
+                                    className={`px-1.5 h-6 rounded text-[10px] font-bold border cursor-pointer ${
+                                      activeLogoStyle.titleUppercase
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    AA
+                                  </button>
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                value={activeLogoStyle.titleTextOverride || ''}
+                                onChange={(e) =>
+                                  patchLogoStyle({titleTextOverride: e.target.value})
+                                }
+                                placeholder={`Default: ${settings.websiteName} (or type custom logo text)`}
+                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              />
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                  value={activeLogoStyle.titleFont || 'Cormorant Garamond'}
+                                  onChange={(e) => patchLogoStyle({titleFont: e.target.value})}
+                                  className="px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                >
+                                  {THEME_FONT_OPTIONS.map((f) => (
+                                    <option key={f.name} value={f.name}>
+                                      {f.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <label className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
+                                  <span>Size</span>
+                                  <input
+                                    type="number"
+                                    min={12}
+                                    max={60}
+                                    value={activeLogoStyle.titleSizePx ?? 24}
+                                    onChange={(e) =>
+                                      patchLogoStyle({
+                                        titleSizePx: Math.max(
+                                          12,
+                                          Math.min(60, Number(e.target.value) || 24),
+                                        ),
+                                      })
+                                    }
+                                    className="w-12 text-right font-mono-tabular bg-transparent"
+                                  />
+                                  <span className="text-[10px] text-[#6B5E52]">px</span>
+                                </label>
+                                <div className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
+                                  <span>Color</span>
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="color"
+                                      value={
+                                        activeLogoStyle.titleColor ||
+                                        settings.theme?.headerTextColor ||
+                                        '#1F1A16'
                                       }
-                                    : prev,
-                                ),
-                              )
-                            }
-                            className="sr-only"
-                          />
-                        </label>
-                        {settings.homepage.brandLogoUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSettings({
-                                ...settings,
-                                homepage: {
-                                  ...settings.homepage,
-                                  brandLogoPreset: 'lotus',
-                                  brandLogoUrl: '',
-                                },
-                              })
-                            }
-                            className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
-                          >
-                            Reset Default
-                          </button>
+                                      onChange={(e) => patchLogoStyle({titleColor: e.target.value})}
+                                      className="w-6 h-5 cursor-pointer rounded"
+                                    />
+                                    {activeLogoStyle.titleColor && (
+                                      <button
+                                        type="button"
+                                        onClick={() => patchLogoStyle({titleColor: ''})}
+                                        className="text-[10px] text-[#7A241D] hover:underline cursor-pointer"
+                                      >
+                                        Auto
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Subtext Below Logo Controls */}
+                            {activeLogoStyle.showSubtext !== false && (
+                              <div className="p-2.5 rounded bg-white border border-[#E4D9C8] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-[#4A3F35]">
+                                    Subtext Below Logo
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        patchLogoStyle({
+                                          subtextBold: activeLogoStyle.subtextBold === false,
+                                        })
+                                      }
+                                      title="Bold"
+                                      className={`w-7 h-6 rounded text-[11px] font-bold border cursor-pointer ${
+                                        activeLogoStyle.subtextBold !== false
+                                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                      }`}
+                                    >
+                                      B
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        patchLogoStyle({subtextItalic: !activeLogoStyle.subtextItalic})
+                                      }
+                                      title="Italic"
+                                      className={`w-7 h-6 rounded text-[11px] italic font-serif border cursor-pointer ${
+                                        activeLogoStyle.subtextItalic
+                                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                      }`}
+                                    >
+                                      I
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        patchLogoStyle({
+                                          subtextUnderline: !activeLogoStyle.subtextUnderline,
+                                        })
+                                      }
+                                      title="Underline"
+                                      className={`w-7 h-6 rounded text-[11px] underline border cursor-pointer ${
+                                        activeLogoStyle.subtextUnderline
+                                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                      }`}
+                                    >
+                                      U
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        patchLogoStyle({
+                                          subtextUppercase: activeLogoStyle.subtextUppercase === false,
+                                        })
+                                      }
+                                      title="Uppercase"
+                                      className={`px-1.5 h-6 rounded text-[10px] font-bold border cursor-pointer ${
+                                        activeLogoStyle.subtextUppercase !== false
+                                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                      }`}
+                                    >
+                                      AA
+                                    </button>
+                                  </div>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={activeLogoStyle.subtitleTextOverride || ''}
+                                  onChange={(e) =>
+                                    patchLogoStyle({subtitleTextOverride: e.target.value})
+                                  }
+                                  placeholder={`Default: ${settings.websiteTagline} (or type custom subtext)`}
+                                  className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <select
+                                    value={activeLogoStyle.subtextFont || 'Plus Jakarta Sans'}
+                                    onChange={(e) => patchLogoStyle({subtextFont: e.target.value})}
+                                    className="px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  >
+                                    {THEME_FONT_OPTIONS.map((f) => (
+                                      <option key={f.name} value={f.name}>
+                                        {f.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <label className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
+                                    <span>Size</span>
+                                    <input
+                                      type="number"
+                                      min={8}
+                                      max={28}
+                                      value={activeLogoStyle.subtextSizePx ?? 10}
+                                      onChange={(e) =>
+                                        patchLogoStyle({
+                                          subtextSizePx: Math.max(
+                                            8,
+                                            Math.min(28, Number(e.target.value) || 10),
+                                          ),
+                                        })
+                                      }
+                                      className="w-12 text-right font-mono-tabular bg-transparent"
+                                    />
+                                    <span className="text-[10px] text-[#6B5E52]">px</span>
+                                  </label>
+                                  <div className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
+                                    <span>Color</span>
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="color"
+                                        value={
+                                          activeLogoStyle.subtextColor ||
+                                          settings.theme?.headerAccentColor ||
+                                          '#7A241D'
+                                        }
+                                        onChange={(e) =>
+                                          patchLogoStyle({subtextColor: e.target.value})
+                                        }
+                                        className="w-6 h-5 cursor-pointer rounded"
+                                      />
+                                      {activeLogoStyle.subtextColor && (
+                                        <button
+                                          type="button"
+                                          onClick={() => patchLogoStyle({subtextColor: ''})}
+                                          className="text-[10px] text-[#7A241D] hover:underline cursor-pointer"
+                                        >
+                                          Auto
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-                      <input
-                        type="text"
-                        value={settings.homepage.brandLogoUrl || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              brandLogoPreset: e.target.value.trim() ? 'custom' : (settings.homepage.brandLogoPreset || 'lotus'),
-                              brandLogoUrl: e.target.value,
-                            },
-                          })
-                        }
-                        placeholder="Optional custom logo URL or /uploads/..."
-                        className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
 
-                <div className="lg:col-span-6 space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Festival Ambient Background Theme
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="space-y-2.5 p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8]">
+                    <label className="block text-xs font-semibold text-[#4A3F35]">
+                      Store Brand Icon Preset or Custom Image Upload
                     </label>
-                    <select
-                      value={settings.homepage.festivalBackdrop?.mode || 'auto'}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            festivalBackdrop: {
-                              ...(settings.homepage.festivalBackdrop || {mode: 'auto'}),
-                              mode: e.target.value as FestivalThemeKey,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    >
-                      <option value="auto">
-                        Auto — Match Server Month (Dec: Snow/Ice, Oct-Nov: Diwali Diyas, etc.)
-                      </option>
-                      <option value="christmas">Christmas &amp; Winter — Falling Snow / Ice</option>
-                      <option value="diwali">Diwali Deepotsav — Earthen Clay Diyas &amp; Lights</option>
-                      <option value="holi">Holi &amp; Vasanta — Floating Gulal Petals</option>
-                      <option value="navratri">Navratri — Marigold Temple Blooms</option>
-                      <option value="shivaratri">Maha Shivaratri — Bilva &amp; Winter Mist</option>
-                      <option value="summer">Summer Sanctum — Lotus Gold Petals</option>
-                      <option value="off">Disabled (Plain Warm Parchment)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Optional Top Festival Greeting Override
-                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          ['lotus', 'Sacred Lotus'],
+                          ['angel', 'Angel Logo'],
+                          ['om', 'Om (ॐ)'],
+                          ['cross', 'Cross'],
+                          ['tarot', 'Tarot Arcana'],
+                          ['custom', 'Custom Image URL'],
+                        ] as Array<[BrandLogoPreset, string]>
+                      ).map(([presetKey, presetLabel]) => (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                brandLogoPreset: presetKey,
+                                ...(presetKey !== 'custom' ? {brandLogoUrl: ''} : {}),
+                              },
+                            })
+                          }
+                          className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                            (settings.homepage.brandLogoPreset || 'lotus') === presetKey
+                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                              : 'bg-white text-[#1F1A16] border-[#E4D9C8] hover:border-[#B58938]'
+                          }`}
+                        >
+                          {presetLabel}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <label className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                        {uploadingTarget === 'brand-logo' ? 'Uploading...' : 'Upload Logo (PNG/JPG/WebP)'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) =>
+                            handleCmsImageUpload('brand-logo', e, (url) =>
+                              setSettings((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      homepage: {
+                                        ...prev.homepage,
+                                        brandLogoPreset: 'custom',
+                                        brandLogoUrl: url,
+                                      },
+                                    }
+                                  : prev,
+                              ),
+                            )
+                          }
+                          className="sr-only"
+                        />
+                      </label>
+                      {settings.homepage.brandLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                brandLogoPreset: 'lotus',
+                                brandLogoUrl: '',
+                              },
+                            })
+                          }
+                          className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded bg-white cursor-pointer"
+                        >
+                          Reset Default
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
-                      value={settings.homepage.festivalBackdrop?.customMessage || ''}
+                      value={settings.homepage.brandLogoUrl || ''}
                       onChange={(e) =>
                         setSettings({
                           ...settings,
                           homepage: {
                             ...settings.homepage,
-                            festivalBackdrop: {
-                              mode: settings.homepage.festivalBackdrop?.mode || 'auto',
-                              customMessage: e.target.value,
-                            },
+                            brandLogoPreset: e.target.value.trim()
+                              ? 'custom'
+                              : settings.homepage.brandLogoPreset || 'lotus',
+                            brandLogoUrl: e.target.value,
                           },
                         })
                       }
-                      placeholder="Leave blank to use automatic server-month festival title"
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      placeholder="Optional custom logo URL or /uploads/..."
+                      className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
                     />
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#F3ECE1]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Festival Ambient Background Theme
+                  </label>
+                  <select
+                    value={settings.homepage.festivalBackdrop?.mode || 'auto'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          festivalBackdrop: {
+                            ...(settings.homepage.festivalBackdrop || {mode: 'auto'}),
+                            mode: e.target.value as FestivalThemeKey,
+                          },
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  >
+                    <option value="auto">
+                      Auto — Match Server Month (Dec: Snow/Ice, Oct-Nov: Diwali Diyas, etc.)
+                    </option>
+                    <option value="christmas">Christmas &amp; Winter — Falling Snow / Ice</option>
+                    <option value="diwali">Diwali Deepotsav — Earthen Clay Diyas &amp; Lights</option>
+                    <option value="holi">Holi &amp; Vasanta — Floating Gulal Petals</option>
+                    <option value="navratri">Navratri — Marigold Temple Blooms</option>
+                    <option value="shivaratri">Maha Shivaratri — Bilva &amp; Winter Mist</option>
+                    <option value="summer">Summer Sanctum — Lotus Gold Petals</option>
+                    <option value="off">Disabled (Plain Warm Parchment)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                    Optional Top Festival Greeting Override
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.homepage.festivalBackdrop?.customMessage || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          festivalBackdrop: {
+                            mode: settings.homepage.festivalBackdrop?.mode || 'auto',
+                            customMessage: e.target.value,
+                          },
+                        },
+                      })
+                    }
+                    placeholder="Leave blank to use automatic server-month festival title"
+                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
                 </div>
               </div>
             </div>
@@ -4976,6 +5481,239 @@ export function AdminPanel({
                     </div>
                   </div>
 
+                  {/* 200 Total E-Commerce Theme Shifts Studio (20 Industries x 10 Variants) */}
+                  {(() => {
+                    const activeShift = getEcommerceThemeShift(settings.storeThemePresetId);
+                    const q = themeSearchQuery.trim().toLowerCase();
+                    const filteredThemes = ECOMMERCE_THEME_SHIFTS_200.filter((t) => {
+                      const matchesInd = themeIndustryFilter === 'all' || t.industry === themeIndustryFilter;
+                      const matchesSearch =
+                        !q ||
+                        t.name.toLowerCase().includes(q) ||
+                        t.industryLabel.toLowerCase().includes(q) ||
+                        t.variantName.toLowerCase().includes(q) ||
+                        t.sampleStoreName.toLowerCase().includes(q) ||
+                        t.code.toLowerCase().includes(q);
+                      return matchesInd && matchesSearch;
+                    });
+
+                    const applyThemeShift = (presetId: number) => {
+                      const preset = getEcommerceThemeShift(presetId);
+                      const nextSettings: StoreSettings = {
+                        ...settings,
+                        storeThemePresetId: preset.id,
+                        headerPreset: preset.headerPreset,
+                        menuStyleId: preset.menuStyleId,
+                        sideMenuStyleId: preset.sideMenuStyleId,
+                        theme: {...preset.theme},
+                        ...(applyThemeIdentity
+                          ? {
+                              websiteName: preset.sampleStoreName,
+                              websiteTagline: preset.sampleTagline,
+                            }
+                          : {}),
+                        homepage: {
+                          ...settings.homepage,
+                          ...(applyThemeIdentity
+                            ? {
+                                brandLogoPreset: preset.brandLogoPreset,
+                                topHeader: {
+                                  ...DEFAULT_TOP_HEADER_CMS,
+                                  ...(settings.homepage.topHeader || {}),
+                                  announcementHighlight: preset.sampleAnnouncement,
+                                },
+                              }
+                            : {}),
+                          footer: {
+                            ...DEFAULT_FOOTER_BUILDER,
+                            ...(settings.homepage.footer || {}),
+                            styleId: preset.footerStyleId,
+                          },
+                          googleReviews: {
+                            enabled: settings.homepage.googleReviews?.enabled ?? true,
+                            businessName:
+                              settings.homepage.googleReviews?.businessName ||
+                              settings.websiteName ||
+                              'Store Reviews',
+                            rating: settings.homepage.googleReviews?.rating ?? 4.9,
+                            totalReviews: settings.homepage.googleReviews?.totalReviews ?? 120,
+                            googleProfileUrl:
+                              settings.homepage.googleReviews?.googleProfileUrl || '',
+                            reviews: settings.homepage.googleReviews?.reviews || [],
+                            ...(settings.homepage.googleReviews || {}),
+                            styleId: preset.googleReviewStyleId,
+                          },
+                          testimonialConfig: {
+                            ...(settings.homepage.testimonialConfig || {}),
+                            styleId: preset.testimonialStyleId,
+                          },
+                        },
+                      };
+                      setSettings(nextSettings);
+                      setFeedbackMsg(
+                        `Applied Theme Shift #${preset.id} (${preset.industryLabel} · ${preset.variantName}). Click Save Homepage CMS Changes to publish.`,
+                      );
+                    };
+
+                    return (
+                      <div
+                        id="theme-shifts-200-studio"
+                        className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                          <div>
+                            <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                              200 E-Commerce Industry Theme Shifts (T-Shirt, Mechanical, Doctor &amp; More)
+                            </h2>
+                            <p className="text-xs text-[#6B5E52]">
+                              1-Click complete store transformation across 20 industries × 10 design shifts (colors, Google fonts, header layout, menu style, side rail, footer &amp; review cards).
+                              Active Shift:{' '}
+                              <strong className="text-[#7A241D]">{activeShift.name}</strong>
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] cursor-pointer text-[11px] font-medium">
+                              <input
+                                type="checkbox"
+                                checked={applyThemeIdentity}
+                                onChange={(e) => setApplyThemeIdentity(e.target.checked)}
+                                className="accent-[#7A241D]"
+                              />
+                              <span>Also switch Store Name &amp; Tagline to industry sample</span>
+                            </label>
+                            <button
+                              type="button"
+                              disabled={savingSettings}
+                              onClick={() => handleSaveSettings(settings)}
+                              className="px-4 py-1.5 rounded-lg bg-[#7A241D] text-white font-semibold cursor-pointer"
+                            >
+                              {savingSettings ? 'Saving...' : 'Save Theme Shift'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Search & Industry Chips */}
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={themeSearchQuery}
+                              onChange={(e) => setThemeSearchQuery(e.target.value)}
+                              placeholder="Search 200 themes (e.g. T-Shirt, Mechanical, Doctor, Pharmacy, Coffee, Dark Pro)..."
+                              className="flex-1 min-w-[240px] px-3 py-2 border border-[#E4D9C8] rounded-lg bg-[#FAF7F2] text-xs"
+                            />
+                            <span className="text-[11px] text-[#6B5E52] font-semibold">
+                              Showing {filteredThemes.length} / 200 themes
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setThemeIndustryFilter('all')}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                themeIndustryFilter === 'all'
+                                  ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                  : 'bg-[#FAF7F2] text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                              }`}
+                            >
+                              All 200 Themes
+                            </button>
+                            {THEME_INDUSTRY_FILTERS.map((ind) => (
+                              <button
+                                key={ind.key}
+                                type="button"
+                                onClick={() => setThemeIndustryFilter(ind.key)}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                  themeIndustryFilter === ind.key
+                                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                    : 'bg-[#FAF7F2] text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                                }`}
+                              >
+                                {ind.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto pr-1">
+                          {filteredThemes.map((preset) => {
+                            const isActive = Number(settings.storeThemePresetId || 191) === preset.id;
+                            return (
+                              <div
+                                key={preset.id}
+                                className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
+                                  isActive
+                                    ? 'border-[#7A241D] ring-2 ring-[#7A241D]/25 bg-[#FFFDF8]'
+                                    : 'border-[#E4D9C8] bg-[#FAF7F2] hover:border-[#B58938]'
+                                }`}
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-[#E4D9C8] text-[#4A3F35]">
+                                      {preset.code}
+                                    </span>
+                                    {isActive && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#7A241D] text-white text-[10px] font-bold">
+                                        Active
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-semibold text-[#1F1A16] leading-snug">
+                                    {preset.industryLabel}
+                                  </p>
+                                  <p className="text-[11px] font-medium text-[#7A241D]">
+                                    {preset.variantName}
+                                  </p>
+                                  <p className="text-[10px] text-[#6B5E52] truncate">
+                                    Sample: {preset.sampleStoreName}
+                                  </p>
+                                  {/* Palette & Font Preview Strip */}
+                                  <div className="flex items-center gap-1 pt-1">
+                                    <span
+                                      className="w-5 h-5 rounded border border-black/15"
+                                      style={{backgroundColor: preset.theme.pageBgColor}}
+                                      title="Page BG"
+                                    />
+                                    <span
+                                      className="w-5 h-5 rounded border border-black/15"
+                                      style={{backgroundColor: preset.theme.headerBgColor}}
+                                      title="Header BG"
+                                    />
+                                    <span
+                                      className="w-5 h-5 rounded border border-black/15"
+                                      style={{backgroundColor: preset.theme.primaryAccentColor}}
+                                      title="Primary Accent"
+                                    />
+                                    <span
+                                      className="w-5 h-5 rounded border border-black/15"
+                                      style={{backgroundColor: preset.theme.footerBgColor}}
+                                      title="Footer BG"
+                                    />
+                                    <span className="ml-auto text-[10px] text-[#6B5E52] truncate max-w-[90px]">
+                                      {preset.theme.h1Font}
+                                    </span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => applyThemeShift(preset.id)}
+                                  className={`w-full py-1.5 rounded font-semibold cursor-pointer ${
+                                    isActive
+                                      ? 'bg-[#7A241D] text-white'
+                                      : 'bg-white border border-[#CDBEAA] text-[#1F1A16] hover:border-[#7A241D]'
+                                  }`}
+                                >
+                                  {isActive ? 'Selected Theme Shift' : 'Apply Theme Shift'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* Theme Colors & Typography Customizer (Header, Footer, H1, H2, Paragraph Fonts & Colors) */}
                   <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
@@ -5277,272 +6015,733 @@ export function AdminPanel({
               </div>
             </div>
 
-            {/* 1. Summer Banner CMS (Image OR Video) */}
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
-              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
-                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                  Summer Season Banner (Image or Video)
-                </h2>
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.homepage.summerBanner.enabled}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        homepage: {
-                          ...settings.homepage,
-                          summerBanner: {
-                            ...settings.homepage.summerBanner,
-                            enabled: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="accent-[#7A241D]"
-                  />
-                  <span>Display on Homepage</span>
-                </label>
-              </div>
+            {/* 0C. Storefront Page Left/Right Whitespace & Banner Width Rules */}
+            {(() => {
+              const spacingCfg: LayoutSpacingConfig = {
+                ...DEFAULT_LAYOUT_SPACING,
+                ...(settings.homepage.layoutSpacing || {}),
+              };
+              const patchSpacing = (patch: Partial<LayoutSpacingConfig>) =>
+                setSettings({
+                  ...settings,
+                  homepage: {
+                    ...settings.homepage,
+                    layoutSpacing: {
+                      ...spacingCfg,
+                      ...patch,
+                    },
+                  },
+                });
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-7 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        Eyebrow Tag
-                      </label>
-                      <input
-                        type="text"
-                        value={settings.homepage.summerBanner.eyebrow}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              summerBanner: {
-                                ...settings.homepage.summerBanner,
-                                eyebrow: e.target.value,
-                              },
-                            },
-                          })
-                        }
-                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
+                      <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                        Page Left/Right Whitespace &amp; Banner Full-Screen Width Controls
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Keep clean left and right whitespace across all storefront pages, categories,
+                        and product grids while letting banners run Full-Screen edge-to-edge or with
+                        custom px left/right space.
+                      </p>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        CTA Target Category
-                      </label>
+                    <button
+                      type="button"
+                      onClick={() => patchSpacing(DEFAULT_LAYOUT_SPACING)}
+                      className="px-3 py-1.5 rounded text-xs font-semibold border border-[#CDBEAA] bg-[#FAF7F2] hover:bg-[#F3ECE1] cursor-pointer"
+                    >
+                      Reset Default Spacing
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    {/* Global Page / Category Products Side Space */}
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[#7A241D]">
+                          Pages &amp; Category Products Side Space
+                        </span>
+                        <span className="font-mono-tabular font-bold text-[#1F1A16]">
+                          {spacingCfg.pageSidePaddingPx}px
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6B5E52]">
+                        Applies clean left &amp; right whitespace to Home shelves, Category pages, Product
+                        details, Cart, About, Policies &amp; CMS pages.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="range"
+                          min={8}
+                          max={120}
+                          value={spacingCfg.pageSidePaddingPx}
+                          onChange={(e) =>
+                            patchSpacing({pageSidePaddingPx: Number(e.target.value) || 15})
+                          }
+                          className="flex-1 accent-[#7A241D] cursor-pointer"
+                        />
+                        <input
+                          type="number"
+                          min={8}
+                          max={140}
+                          value={spacingCfg.pageSidePaddingPx}
+                          onChange={(e) =>
+                            patchSpacing({
+                              pageSidePaddingPx: Math.max(
+                                8,
+                                Math.min(140, Number(e.target.value) || 15),
+                              ),
+                            })
+                          }
+                          className="w-16 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                        />
+                      </div>
+                    </div>
+
+                    {/* First Hero Banner Width Mode */}
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
+                      <span className="block font-semibold text-[#7A241D]">
+                        First Hero Banner / Slider Width
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => patchSpacing({heroBannerWidthMode: 'full'})}
+                          className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                            spacingCfg.heroBannerWidthMode === 'full'
+                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                              : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                          }`}
+                        >
+                          Full-Screen (0px)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patchSpacing({heroBannerWidthMode: 'custom'})}
+                          className={`px-2.5 py-1.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                            spacingCfg.heroBannerWidthMode !== 'full'
+                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                              : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                          }`}
+                        >
+                          Custom Side px
+                        </button>
+                      </div>
+                      {spacingCfg.heroBannerWidthMode !== 'full' && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <span className="text-[11px] text-[#6B5E52] shrink-0">Left/Right:</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={180}
+                            value={spacingCfg.heroBannerSidePaddingPx}
+                            onChange={(e) =>
+                              patchSpacing({
+                                heroBannerSidePaddingPx: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="flex-1 accent-[#7A241D] cursor-pointer"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={spacingCfg.heroBannerSidePaddingPx}
+                            onChange={(e) =>
+                              patchSpacing({
+                                heroBannerSidePaddingPx: Math.max(
+                                  0,
+                                  Math.min(200, Number(e.target.value) || 0),
+                                ),
+                              })
+                            }
+                            className="w-16 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Category & Section Banners Width Mode */}
+                    <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
+                      <span className="block font-semibold text-[#7A241D]">
+                        Category &amp; Section Banners Width
+                      </span>
                       <select
-                        value={settings.homepage.summerBanner.targetCategory}
+                        value={spacingCfg.sectionBannersWidthMode}
                         onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              summerBanner: {
-                                ...settings.homepage.summerBanner,
-                                targetCategory: e.target.value,
-                              },
-                            },
+                          patchSpacing({
+                            sectionBannersWidthMode: e.target.value as
+                              | 'match_page'
+                              | 'full'
+                              | 'custom',
                           })
                         }
-                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
                       >
-                        <option value="All">All Offerings</option>
-                        {settings.homepage.categories.map((cat) => (
-                          <option key={cat.id} value={cat.name}>
-                            {cat.name}
-                          </option>
-                        ))}
+                        <option value="match_page">Match Page Whitespace</option>
+                        <option value="full">Full-Screen Edge-to-Edge (0px)</option>
+                        <option value="custom">Custom Left/Right Space (px)</option>
                       </select>
+                      {spacingCfg.sectionBannersWidthMode === 'custom' && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <span className="text-[11px] text-[#6B5E52] shrink-0">Left/Right:</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={180}
+                            value={spacingCfg.sectionBannersSidePaddingPx}
+                            onChange={(e) =>
+                              patchSpacing({
+                                sectionBannersSidePaddingPx: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="flex-1 accent-[#7A241D] cursor-pointer"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={spacingCfg.sectionBannersSidePaddingPx}
+                            onChange={(e) =>
+                              patchSpacing({
+                                sectionBannersSidePaddingPx: Math.max(
+                                  0,
+                                  Math.min(200, Number(e.target.value) || 0),
+                                ),
+                              })
+                            }
+                            className="w-16 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                          />
+                        </div>
+                      )}
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Summer Banner Headline
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.homepage.summerBanner.title}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            summerBanner: {
-                              ...settings.homepage.summerBanner,
-                              title: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Subtitle Copy
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={settings.homepage.summerBanner.subtitle}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            summerBanner: {
-                              ...settings.homepage.summerBanner,
-                              subtitle: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Button Label
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.homepage.summerBanner.ctaLabel}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            summerBanner: {
-                              ...settings.homepage.summerBanner,
-                              ctaLabel: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
                   </div>
                 </div>
+              );
+            })()}
 
-                <div className="lg:col-span-5 space-y-3">
-                  <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
-                    <BannerMedia
-                      mediaType={settings.homepage.summerBanner.mediaType}
-                      imageUrl={settings.homepage.summerBanner.imageUrl}
-                      videoUrl={settings.homepage.summerBanner.videoUrl}
-                      alt="Summer Banner Preview"
-                      className="w-full h-full object-cover"
-                    />
+            {/* 1. First Homepage Hero Banner & Multi-Slide Carousel CMS (Image OR Video) */}
+            {(() => {
+              const sb = settings.homepage.summerBanner;
+              const isSliderOn = Boolean(sb.sliderEnabled);
+              const existingSlides: SummerBannerSlide[] =
+                Array.isArray(sb.slides) && sb.slides.length > 0
+                  ? sb.slides
+                  : [
+                      {
+                        id: 'hero-slide-1',
+                        eyebrow: sb.eyebrow,
+                        title: sb.title,
+                        subtitle: sb.subtitle,
+                        ctaLabel: sb.ctaLabel,
+                        targetCategory: sb.targetCategory,
+                        mediaType: sb.mediaType || 'image',
+                        imageUrl: sb.imageUrl,
+                        videoUrl: sb.videoUrl || '',
+                      },
+                    ];
+
+              const safeSlideIdx =
+                activeHeroSlideIdx >= existingSlides.length ? 0 : activeHeroSlideIdx;
+              const editedSlide = existingSlides[safeSlideIdx];
+
+              const updateSlides = (nextSlides: SummerBannerSlide[]) => {
+                const first = nextSlides[0];
+                setSettings({
+                  ...settings,
+                  homepage: {
+                    ...settings.homepage,
+                    summerBanner: {
+                      ...sb,
+                      slides: nextSlides,
+                      ...(first
+                        ? {
+                            eyebrow: first.eyebrow,
+                            title: first.title,
+                            subtitle: first.subtitle,
+                            ctaLabel: first.ctaLabel,
+                            targetCategory: first.targetCategory,
+                            mediaType: first.mediaType,
+                            imageUrl: first.imageUrl,
+                            videoUrl: first.videoUrl,
+                          }
+                        : {}),
+                    },
+                  },
+                });
+              };
+
+              const patchEditedSlide = (patch: Partial<SummerBannerSlide>) => {
+                if (!isSliderOn) {
+                  setSettings({
+                    ...settings,
+                    homepage: {
+                      ...settings.homepage,
+                      summerBanner: {
+                        ...sb,
+                        ...patch,
+                      },
+                    },
+                  });
+                  return;
+                }
+                const next = existingSlides.map((s, idx) =>
+                  idx === safeSlideIdx ? {...s, ...patch} : s,
+                );
+                updateSlides(next);
+              };
+
+              const currentSlideView = isSliderOn
+                ? editedSlide
+                : {
+                    id: 'hero-single',
+                    eyebrow: sb.eyebrow,
+                    title: sb.title,
+                    subtitle: sb.subtitle,
+                    ctaLabel: sb.ctaLabel,
+                    targetCategory: sb.targetCategory,
+                    mediaType: sb.mediaType || 'image',
+                    imageUrl: sb.imageUrl,
+                    videoUrl: sb.videoUrl || '',
+                  };
+
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                        First Homepage Hero Banner / Slider (Image or Video)
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Run a single statement banner or switch on Multi-Slide Hero Carousel with
+                        per-slide photos/videos and Full-Screen or Custom px side width.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isSliderOn}
+                          onChange={(e) => {
+                            const enabling = e.target.checked;
+                            if (enabling && (!sb.slides || sb.slides.length === 0)) {
+                              setSettings({
+                                ...settings,
+                                homepage: {
+                                  ...settings.homepage,
+                                  summerBanner: {
+                                    ...sb,
+                                    sliderEnabled: true,
+                                    sliderAutoplaySeconds: sb.sliderAutoplaySeconds ?? 5,
+                                    slides: [
+                                      {
+                                        id: 'hero-slide-1',
+                                        eyebrow: sb.eyebrow,
+                                        title: sb.title,
+                                        subtitle: sb.subtitle,
+                                        ctaLabel: sb.ctaLabel,
+                                        targetCategory: sb.targetCategory,
+                                        mediaType: sb.mediaType || 'image',
+                                        imageUrl: sb.imageUrl,
+                                        videoUrl: sb.videoUrl || '',
+                                      },
+                                      {
+                                        id: 'hero-slide-2',
+                                        eyebrow: 'Kumbakonam Artisans',
+                                        title: 'Hand-Cast Chola Brass & Consecrated Rudraksha',
+                                        subtitle:
+                                          'Authentic lab-tested Himalayan Rudraksha and temple-grade Panchaloha idols crafted for lifelong worship.',
+                                        ctaLabel: 'Browse Catalog',
+                                        targetCategory: 'Brass Idols',
+                                        mediaType: 'image',
+                                        imageUrl:
+                                          '/src/assets/images/banner_temple_brass_1796473734125.jpg',
+                                        videoUrl: '',
+                                      },
+                                    ],
+                                  },
+                                },
+                              });
+                              setActiveHeroSlideIdx(0);
+                            } else {
+                              setSettings({
+                                ...settings,
+                                homepage: {
+                                  ...settings.homepage,
+                                  summerBanner: {
+                                    ...sb,
+                                    sliderEnabled: enabling,
+                                  },
+                                },
+                              });
+                            }
+                          }}
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Enable Multi-Slide Hero Slider ({isSliderOn ? 'ON' : 'OFF'})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sb.enabled}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                summerBanner: {
+                                  ...sb,
+                                  enabled: e.target.checked,
+                                },
+                              },
+                            })
+                          }
+                          className="accent-[#7A241D]"
+                        />
+                        <span>Display on Homepage</span>
+                      </label>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            summerBanner: {...settings.homepage.summerBanner, mediaType: 'image'},
-                          },
-                        })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
-                        (settings.homepage.summerBanner.mediaType || 'image') === 'image'
-                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
-                      }`}
-                    >
-                      Photo Mode
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            summerBanner: {...settings.homepage.summerBanner, mediaType: 'video'},
-                          },
-                        })
-                      }
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
-                        settings.homepage.summerBanner.mediaType === 'video'
-                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                          : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
-                      }`}
-                    >
-                      Video Mode
-                    </button>
+
+                  {/* Hero Slider Slides Bar & Width Override */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] text-xs">
+                    {isSliderOn ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-[#4A3F35]">Slides:</span>
+                        {existingSlides.map((sl, idx) => (
+                          <button
+                            key={sl.id || idx}
+                            type="button"
+                            onClick={() => setActiveHeroSlideIdx(idx)}
+                            className={`px-2.5 py-1 rounded font-semibold border cursor-pointer ${
+                              safeSlideIdx === idx
+                                ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                            }`}
+                          >
+                            Slide {idx + 1}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newSlide: SummerBannerSlide = {
+                              id: `hero-slide-${Date.now()}`,
+                              eyebrow: 'New Sacred Highlight',
+                              title: `Featured Sanctum Offer #${existingSlides.length + 1}`,
+                              subtitle:
+                                'Handcrafted temple relics and lab-certified Rudraksha with tracked courier dispatch.',
+                              ctaLabel: 'Explore Collection',
+                              targetCategory: 'All',
+                              mediaType: 'image',
+                              imageUrl: sb.imageUrl,
+                              videoUrl: '',
+                            };
+                            const next = [...existingSlides, newSlide];
+                            updateSlides(next);
+                            setActiveHeroSlideIdx(next.length - 1);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FFF8EC] text-[#7A241D] border border-[#DFC48C] font-semibold cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Slide</span>
+                        </button>
+                        {existingSlides.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = existingSlides.filter((_, idx) => idx !== safeSlideIdx);
+                              updateSlides(next);
+                              setActiveHeroSlideIdx(Math.max(0, safeSlideIdx - 1));
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white text-[#7A241D] border border-[#E4D9C8] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete Slide</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[#6B5E52]">
+                        Single Hero Banner mode active. Toggle &ldquo;Enable Multi-Slide Hero Slider&rdquo; to add multiple slides.
+                      </span>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      {isSliderOn && (
+                        <label className="inline-flex items-center gap-1.5">
+                          <span className="font-semibold text-[#4A3F35]">Autoplay (sec):</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={30}
+                            value={sb.sliderAutoplaySeconds ?? 5}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                homepage: {
+                                  ...settings.homepage,
+                                  summerBanner: {
+                                    ...sb,
+                                    sliderAutoplaySeconds: Math.max(
+                                      0,
+                                      Math.min(30, Number(e.target.value) || 0),
+                                    ),
+                                  },
+                                },
+                              })
+                            }
+                            className="w-14 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                          />
+                        </label>
+                      )}
+                      <label className="inline-flex items-center gap-1.5">
+                        <span className="font-semibold text-[#4A3F35]">Banner Width:</span>
+                        <select
+                          value={sb.widthMode || 'inherit'}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              homepage: {
+                                ...settings.homepage,
+                                summerBanner: {
+                                  ...sb,
+                                  widthMode: e.target.value as BannerWidthMode,
+                                },
+                              },
+                            })
+                          }
+                          className="px-2 py-1 border border-[#E4D9C8] rounded bg-white font-semibold"
+                        >
+                          <option value="inherit">Use Global Hero Setting</option>
+                          <option value="full">Full-Screen (0px)</option>
+                          <option value="custom">Custom Side px</option>
+                        </select>
+                      </label>
+                      {sb.widthMode === 'custom' && (
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={sb.sidePaddingPx ?? 24}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                homepage: {
+                                  ...settings.homepage,
+                                  summerBanner: {
+                                    ...sb,
+                                    sidePaddingPx: Math.max(
+                                      0,
+                                      Math.min(200, Number(e.target.value) || 0),
+                                    ),
+                                  },
+                                },
+                              })
+                            }
+                            className="w-16 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                          />
+                          <span>px</span>
+                        </label>
+                      )}
+                    </div>
                   </div>
-                  <label className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
-                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
-                    <span>
-                      {uploadingTarget === 'summer'
-                        ? 'Uploading...'
-                        : 'Upload Banner Photo OR Video (MP4/WebM)'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                      onChange={(e) =>
-                        handleCmsMediaUpload('summer', e, (url, mediaType) =>
-                          setSettings((prev) =>
-                            prev
-                              ? {
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div className="lg:col-span-7 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            {isSliderOn ? `Slide ${safeSlideIdx + 1} Eyebrow Tag` : 'Eyebrow Tag'}
+                          </label>
+                          <input
+                            type="text"
+                            value={currentSlideView.eyebrow}
+                            onChange={(e) => patchEditedSlide({eyebrow: e.target.value})}
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            CTA Target Category
+                          </label>
+                          <select
+                            value={currentSlideView.targetCategory}
+                            onChange={(e) => patchEditedSlide({targetCategory: e.target.value})}
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          >
+                            <option value="All">All Offerings</option>
+                            {settings.homepage.categories.map((cat) => (
+                              <option key={cat.id} value={cat.name}>
+                                {cat.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          {isSliderOn ? `Slide ${safeSlideIdx + 1} Headline` : 'Hero Banner Headline'}
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlideView.title}
+                          onChange={(e) => patchEditedSlide({title: e.target.value})}
+                          className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Subtitle Copy
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={currentSlideView.subtitle}
+                          onChange={(e) => patchEditedSlide({subtitle: e.target.value})}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Button Label
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlideView.ctaLabel}
+                          onChange={(e) => patchEditedSlide({ctaLabel: e.target.value})}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-5 space-y-3">
+                      <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                        <BannerMedia
+                          mediaType={currentSlideView.mediaType}
+                          imageUrl={currentSlideView.imageUrl}
+                          videoUrl={currentSlideView.videoUrl}
+                          alt="Hero Slide Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => patchEditedSlide({mediaType: 'image'})}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                            (currentSlideView.mediaType || 'image') === 'image'
+                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                              : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                          }`}
+                        >
+                          Photo Mode
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patchEditedSlide({mediaType: 'video'})}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                            currentSlideView.mediaType === 'video'
+                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                              : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                          }`}
+                        >
+                          Video Mode
+                        </button>
+                      </div>
+                      <label className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
+                        <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                        <span>
+                          {uploadingTarget === 'summer'
+                            ? 'Uploading...'
+                            : `Upload ${isSliderOn ? `Slide ${safeSlideIdx + 1}` : 'Banner'} Photo OR Video (MP4/WebM)`}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                          onChange={(e) =>
+                            handleCmsMediaUpload('summer', e, (url, mediaType) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const currSb = prev.homepage.summerBanner;
+                                if (currSb.sliderEnabled && Array.isArray(currSb.slides) && currSb.slides.length > 0) {
+                                  const idxToPatch =
+                                    activeHeroSlideIdx >= currSb.slides.length ? 0 : activeHeroSlideIdx;
+                                  const nextSlides = currSb.slides.map((sl, idx) =>
+                                    idx === idxToPatch
+                                      ? {
+                                          ...sl,
+                                          mediaType,
+                                          ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
+                                        }
+                                      : sl,
+                                  );
+                                  const first = nextSlides[0];
+                                  return {
+                                    ...prev,
+                                    homepage: {
+                                      ...prev.homepage,
+                                      summerBanner: {
+                                        ...currSb,
+                                        slides: nextSlides,
+                                        ...(first
+                                          ? {
+                                              mediaType: first.mediaType,
+                                              imageUrl: first.imageUrl,
+                                              videoUrl: first.videoUrl,
+                                            }
+                                          : {}),
+                                      },
+                                    },
+                                  };
+                                }
+                                return {
                                   ...prev,
                                   homepage: {
                                     ...prev.homepage,
                                     summerBanner: {
-                                      ...prev.homepage.summerBanner,
+                                      ...currSb,
                                       mediaType,
                                       ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
                                     },
                                   },
-                                }
-                              : prev,
-                          ),
-                        )
-                      }
-                      className="sr-only"
-                    />
-                  </label>
-                  <input
-                    type="text"
-                    value={
-                      settings.homepage.summerBanner.mediaType === 'video'
-                        ? settings.homepage.summerBanner.videoUrl || ''
-                        : settings.homepage.summerBanner.imageUrl
-                    }
-                    placeholder={
-                      settings.homepage.summerBanner.mediaType === 'video'
-                        ? '/uploads/banner.mp4 or https://...'
-                        : '/uploads/banner.jpg'
-                    }
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        homepage: {
-                          ...settings.homepage,
-                          summerBanner: {
-                            ...settings.homepage.summerBanner,
-                            ...(settings.homepage.summerBanner.mediaType === 'video'
+                                };
+                              }),
+                            )
+                          }
+                          className="sr-only"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={
+                          currentSlideView.mediaType === 'video'
+                            ? currentSlideView.videoUrl || ''
+                            : currentSlideView.imageUrl
+                        }
+                        placeholder={
+                          currentSlideView.mediaType === 'video'
+                            ? '/uploads/banner.mp4 or https://...'
+                            : '/uploads/banner.jpg'
+                        }
+                        onChange={(e) =>
+                          patchEditedSlide(
+                            currentSlideView.mediaType === 'video'
                               ? {videoUrl: e.target.value}
-                              : {imageUrl: e.target.value}),
-                          },
-                        },
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
+                              : {imageUrl: e.target.value},
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 1B. All Offerings Section: 1/2 + 1/2 Split Banners (Image OR Video) */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
@@ -6917,37 +8116,304 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* TAB 3D: 15 E-Commerce Menu Presets & Navigation Menu Builder */}
+        {/* TAB 3D: 100 Top Menu Styles, 100 Side Menu Styles + Desktop Toggle & Drag-Drop Builder */}
         {activeTab === 'menu' && settings && (
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  15 E-Commerce Menu Presets &amp; Navigation Builder
+                  100 Menu Styles, 100 Side Menus &amp; Drag-Drop Builder
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Switch between 15 curated header &amp; menu styles with distinct display features, drag menu items to reorder, assign 44+ Sacred/Tarot/Palm/Angel/Festival icons, or add sub-menus.
+                  Choose from 15 Header Layouts, 100 Top Navigation Menu Styles, 100 Desktop Side Menu Styles (with Desktop ON/OFF switch), drag-and-drop or delete links, and embed interactive CTA Buttons or Shortcodes.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={() => handleSaveSettings(settings)}
-                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
-              >
-                {savingSettings ? 'Saving Menu...' : 'Save Navigation & Header Style'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('homepage')}
+                  className="px-4 py-2.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC48C] hover:bg-[#F3ECE1] rounded-md cursor-pointer"
+                >
+                  Open 200 Industry Theme Shifts
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => handleSaveSettings(settings)}
+                  className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+                >
+                  {savingSettings ? 'Saving Menu...' : 'Save Navigation & Styles'}
+                </button>
+              </div>
             </div>
 
-            {/* 15 Switchable E-Commerce Header & Menu Style Presets */}
+            {/* 100 Switchable Top Navigation Menu Styles */}
+            {(() => {
+              const activeMenuPreset = getMenuStylePreset(settings.menuStyleId);
+              const q = menuStyleSearch.trim().toLowerCase();
+              const filteredMenuStyles = MENU_STYLES_100.filter((m) => {
+                const matchArch =
+                  menuStyleArchFilter === 'all' || m.archetype.key === menuStyleArchFilter;
+                const matchSearch =
+                  !q ||
+                  m.name.toLowerCase().includes(q) ||
+                  m.code.toLowerCase().includes(q) ||
+                  m.palette.name.toLowerCase().includes(q);
+                return matchArch && matchSearch;
+              });
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                        100 Top Navigation Menu Styles
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Active Top Menu Style:{' '}
+                        <strong className="text-[#7A241D]">{activeMenuPreset.name}</strong>
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#6B5E52]">
+                      {filteredMenuStyles.length} / 100 styles
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={menuStyleSearch}
+                      onChange={(e) => setMenuStyleSearch(e.target.value)}
+                      placeholder="Search 100 menu styles (e.g. Capsule, Obsidian, Underline, Crimson)..."
+                      className="flex-1 min-w-[220px] px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-xs"
+                    />
+                    <select
+                      value={menuStyleArchFilter}
+                      onChange={(e) => setMenuStyleArchFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-xs"
+                    >
+                      <option value="all">All 10 Menu Archetypes</option>
+                      {MENU_ARCHETYPES_10.map((a) => (
+                        <option key={a.key} value={a.key}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
+                    {filteredMenuStyles.map((style) => {
+                      const isSel = Number(settings.menuStyleId || 1) === style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => setSettings({...settings, menuStyleId: style.id})}
+                          className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isSel
+                              ? 'border-[#7A241D] ring-2 ring-[#7A241D]/25 bg-[#FFFDF8]'
+                              : 'border-[#E4D9C8] bg-[#FAF7F2] hover:border-[#B58938]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono-tabular text-[10px] font-bold text-[#6B5E52]">
+                              {style.code}
+                            </span>
+                            {isSel && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#7A241D] text-white text-[9px] font-bold">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-semibold text-[#1F1A16] text-[11px] leading-snug">
+                            {style.archetype.name} · {style.palette.name}
+                          </p>
+                          {/* Mini Nav Strip Preview */}
+                          <div
+                            className="w-full px-2 py-1.5 rounded flex items-center gap-1.5 border"
+                            style={{
+                              backgroundColor: style.barBgColor,
+                              borderColor: style.borderColor,
+                              color: style.textColor,
+                            }}
+                          >
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                              style={{
+                                backgroundColor: style.activeBgColor,
+                                color: style.activeTextColor,
+                              }}
+                            >
+                              Shop
+                            </span>
+                            <span className="text-[9px] opacity-85">Deals</span>
+                            <span className="text-[9px] opacity-85 ml-auto">Shape: {style.archetype.linkShape}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Desktop Side Menu ON/OFF Switch & 100 Side Menu Styles */}
+            {(() => {
+              const activeSidePreset = getSideMenuStylePreset(settings.sideMenuStyleId);
+              const q = sideMenuStyleSearch.trim().toLowerCase();
+              const filteredSideStyles = SIDE_MENU_STYLES_100.filter((s) => {
+                const matchArch =
+                  sideMenuArchFilter === 'all' || s.archetype.key === sideMenuArchFilter;
+                const matchSearch =
+                  !q ||
+                  s.name.toLowerCase().includes(q) ||
+                  s.code.toLowerCase().includes(q) ||
+                  s.palette.name.toLowerCase().includes(q);
+                return matchArch && matchSearch;
+              });
+              const desktopEnabled = Boolean(settings.desktopSideMenuEnabled);
+              const dockSide = settings.desktopSideMenuPosition || 'left';
+
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                        100 Side Menu Styles &amp; Desktop Sidebar ON / OFF Toggle
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Switch a sticky collapsible Side Menu ON or OFF on Desktop screens, dock it Left or Right, and pick any of 100 Side Menu Styles (also styles mobile drawer).
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            desktopSideMenuEnabled: !desktopEnabled,
+                          })
+                        }
+                        className={`px-4 py-2 rounded-lg font-bold border cursor-pointer transition-colors ${
+                          desktopEnabled
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-[#FAF7F2] text-[#4A3F35] border-[#CDBEAA]'
+                        }`}
+                      >
+                        Desktop Side Menu: {desktopEnabled ? 'ON (Visible)' : 'OFF (Hidden)'}
+                      </button>
+                      <select
+                        value={dockSide}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            desktopSideMenuPosition: e.target.value === 'right' ? 'right' : 'left',
+                          })
+                        }
+                        className="px-3 py-2 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] font-semibold"
+                      >
+                        <option value="left">Dock Left Side</option>
+                        <option value="right">Dock Right Side</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[#6B5E52]">
+                      Active Side Menu Style:{' '}
+                      <strong className="text-[#7A241D]">{activeSidePreset.name}</strong>
+                    </p>
+                    <span className="text-[11px] font-semibold text-[#6B5E52]">
+                      {filteredSideStyles.length} / 100 styles
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={sideMenuStyleSearch}
+                      onChange={(e) => setSideMenuStyleSearch(e.target.value)}
+                      placeholder="Search 100 side menu styles (e.g. Floating, Accent Spine, Dark, Emerald)..."
+                      className="flex-1 min-w-[220px] px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-xs"
+                    />
+                    <select
+                      value={sideMenuArchFilter}
+                      onChange={(e) => setSideMenuArchFilter(e.target.value)}
+                      className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] text-xs"
+                    >
+                      <option value="all">All 10 Side Rail Archetypes</option>
+                      {SIDE_MENU_ARCHETYPES_10.map((a) => (
+                        <option key={a.key} value={a.key}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
+                    {filteredSideStyles.map((style) => {
+                      const isSel = Number(settings.sideMenuStyleId || 1) === style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => setSettings({...settings, sideMenuStyleId: style.id})}
+                          className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isSel
+                              ? 'border-[#7A241D] ring-2 ring-[#7A241D]/25 bg-[#FFFDF8]'
+                              : 'border-[#E4D9C8] bg-[#FAF7F2] hover:border-[#B58938]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono-tabular text-[10px] font-bold text-[#6B5E52]">
+                              {style.code}
+                            </span>
+                            {isSel && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#7A241D] text-white text-[9px] font-bold">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-semibold text-[#1F1A16] text-[11px] leading-snug">
+                            {style.archetype.name} · {style.palette.name}
+                          </p>
+                          <div
+                            className="p-2 rounded border space-y-1"
+                            style={{
+                              backgroundColor: style.bgColor,
+                              borderColor: style.borderColor,
+                              color: style.textColor,
+                            }}
+                          >
+                            <div
+                              className={`px-2 py-0.5 text-[9px] font-bold ${style.archetype.itemRadius}`}
+                              style={{
+                                backgroundColor: style.activeBgColor,
+                                color: style.activeTextColor,
+                              }}
+                            >
+                              Active Category
+                            </div>
+                            <div className="px-2 py-0.5 text-[9px] opacity-80">
+                              Side Item · {style.archetype.defaultWidthPx}px
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 15 Switchable E-Commerce Header Structural Layouts */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
               <div className="border-b border-[#F3ECE1] pb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                    Switch Storefront Header &amp; Menu Style (15 Options)
+                    Switch Storefront Header Structural Layout (15 Presets)
                   </h2>
                   <p className="text-xs text-[#6B5E52]">
-                    Active Style:{' '}
+                    Active Header Layout:{' '}
                     <strong className="text-[#7A241D]">
                       {ECOMMERCE_MENU_PRESETS.find((p) => p.id === (settings.headerPreset || 'sanctum_classic'))?.name || 'Sanctum Classic Centered'}
                     </strong>
@@ -7010,7 +8476,7 @@ export function AdminPanel({
                               : 'bg-[#FAF7F2] border border-[#CDBEAA] text-[#1F1A16] hover:border-[#7A241D]'
                           }`}
                         >
-                          {isSelected ? 'Selected Header Layout' : 'Use This Menu Style'}
+                          {isSelected ? 'Selected Header Layout' : 'Use This Header Layout'}
                         </button>
                       </div>
                     </div>
@@ -7019,147 +8485,295 @@ export function AdminPanel({
               </div>
             </div>
 
-            {/* Add New Menu Item */}
+            {/* Add New Menu Link, CTA Button, or Interactive Shortcode */}
             <form
               onSubmit={handleAddMenuItem}
               className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
             >
-              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
-                Create New Menu Link (Internal Category, Page, or External URL)
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Menu Label *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={newMenuLabel}
-                    onChange={(e) => setNewMenuLabel(e.target.value)}
-                    placeholder="e.g. Temple Blog / Instagram"
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Link Target Type
-                  </label>
-                  <select
-                    value={newMenuType}
-                    onChange={(e) => setNewMenuType(e.target.value as MenuLinkType)}
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  >
-                    <option value="category">Category Page</option>
-                    <option value="page">CMS Page / Post</option>
-                    <option value="external">External Website Link (https://)</option>
-                    <option value="home">Home Page</option>
-                    <option value="track">Track Order</option>
-                    <option value="about">About Us</option>
-                    <option value="contact">Contact Us</option>
-                    <option value="policies">Policies &amp; Terms</option>
-                    <option value="account">Customer Account</option>
-                    <option value="admin">Admin Panel</option>
-                  </select>
-                </div>
-
-                {newMenuType === 'category' && (
-                  <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Target Category
-                    </label>
-                    <select
-                      value={newMenuCatSlug}
-                      onChange={(e) => setNewMenuCatSlug(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Create Menu Item (Standard Link, CTA Button, or Live Shortcode)
+                </h2>
+                <div className="inline-flex rounded-lg border border-[#E4D9C8] overflow-hidden bg-[#FAF7F2] text-xs font-semibold">
+                  {(
+                    [
+                      ['link', 'Standard Link'],
+                      ['button', 'CTA Button'],
+                      ['shortcode', 'Shortcode Widget'],
+                    ] as Array<[MenuItemKind, string]>
+                  ).map(([kindKey, kindLabel]) => (
+                    <button
+                      key={kindKey}
+                      type="button"
+                      onClick={() => setNewMenuKind(kindKey)}
+                      className={`px-3 py-1.5 cursor-pointer ${
+                        newMenuKind === kindKey
+                          ? 'bg-[#7A241D] text-white'
+                          : 'text-[#4A3F35] hover:bg-[#F3ECE1]'
+                      }`}
                     >
-                      <option value="all">All Products Page</option>
-                      {settings.homepage.categories.map((cat) => (
-                        <option key={cat.id} value={cat.slug}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {newMenuType === 'page' && (
-                  <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Target CMS Page / Post
-                    </label>
-                    <select
-                      value={newMenuPageSlug || cmsPages[0]?.slug || ''}
-                      onChange={(e) => setNewMenuPageSlug(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    >
-                      {cmsPages.length === 0 ? (
-                        <option value="">No CMS pages yet (create in Pages &amp; Blog)</option>
-                      ) : (
-                        cmsPages.map((pg) => (
-                          <option key={pg.id} value={pg.slug}>
-                            [{pg.type.toUpperCase()}] {pg.title}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                )}
-
-                {newMenuType === 'external' && (
-                  <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      External URL (https://...) *
-                    </label>
-                    <input
-                      required
-                      type="url"
-                      value={newMenuExtUrl}
-                      onChange={(e) => setNewMenuExtUrl(e.target.value)}
-                      placeholder="https://example.com"
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-                )}
-
-                <div className="md:col-span-2 flex items-center gap-2">
-                  <button
-                    type="submit"
-                    className="w-full px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
-                  >
-                    + Add Link
-                  </button>
+                      {kindLabel}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {newMenuType === 'external' && (
-                <label className="inline-flex items-center gap-2 text-xs text-[#4A3F35] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newMenuNewTab}
-                    onChange={(e) => setNewMenuNewTab(e.target.checked)}
-                    className="accent-[#7A241D]"
-                  />
-                  <span>Open external link in new browser tab</span>
-                </label>
+              {newMenuKind === 'shortcode' ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Admin Label (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={newMenuLabel}
+                        onChange={(e) => setNewMenuLabel(e.target.value)}
+                        placeholder="e.g. Live Cart Pill"
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div className="md:col-span-7">
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Shortcode Expression *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={newMenuShortcode}
+                        onChange={(e) => setNewMenuShortcode(e.target.value)}
+                        placeholder='[cart_count label="Bag"]'
+                        className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <button
+                        type="submit"
+                        className="w-full px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                      >
+                        + Add Shortcode
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    <span className="text-[11px] font-semibold text-[#6B5E52] mr-1">
+                      1-Click Shortcodes:
+                    </span>
+                    {MENU_SHORTCODE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.code}
+                        type="button"
+                        onClick={() => {
+                          setNewMenuShortcode(tpl.code);
+                          if (!newMenuLabel.trim()) setNewMenuLabel(tpl.label);
+                        }}
+                        title={tpl.desc}
+                        className="px-2.5 py-1 rounded-md bg-[#FAF7F2] border border-[#CDBEAA] hover:border-[#7A241D] text-[11px] font-medium text-[#1F1A16] cursor-pointer"
+                      >
+                        + {tpl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        {newMenuKind === 'button' ? 'Button Text *' : 'Menu Label *'}
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={newMenuLabel}
+                        onChange={(e) => setNewMenuLabel(e.target.value)}
+                        placeholder={
+                          newMenuKind === 'button' ? 'e.g. Book Consultation' : 'e.g. Temple Blog / Offers'
+                        }
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                        Link Target Type
+                      </label>
+                      <select
+                        value={newMenuType}
+                        onChange={(e) => setNewMenuType(e.target.value as MenuLinkType)}
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="category">Category Page</option>
+                        <option value="page">CMS Page / Post</option>
+                        <option value="external">External Website Link (https://)</option>
+                        <option value="home">Home Page</option>
+                        <option value="track">Track Order</option>
+                        <option value="about">About Us</option>
+                        <option value="contact">Contact Us</option>
+                        <option value="policies">Policies &amp; Terms</option>
+                        <option value="account">Customer Account</option>
+                        <option value="admin">Admin Panel</option>
+                      </select>
+                    </div>
+
+                    {newMenuType === 'category' && (
+                      <div className="md:col-span-4">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Target Category
+                        </label>
+                        <select
+                          value={newMenuCatSlug}
+                          onChange={(e) => setNewMenuCatSlug(e.target.value)}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          <option value="all">All Products Page</option>
+                          {settings.homepage.categories.map((cat) => (
+                            <option key={cat.id} value={cat.slug}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {newMenuType === 'page' && (
+                      <div className="md:col-span-4">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Target CMS Page / Post
+                        </label>
+                        <select
+                          value={newMenuPageSlug || cmsPages[0]?.slug || ''}
+                          onChange={(e) => setNewMenuPageSlug(e.target.value)}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          {cmsPages.length === 0 ? (
+                            <option value="">No CMS pages yet (create in Pages &amp; Blog)</option>
+                          ) : (
+                            cmsPages.map((pg) => (
+                              <option key={pg.id} value={pg.slug}>
+                                [{pg.type.toUpperCase()}] {pg.title}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                    )}
+
+                    {newMenuType === 'external' && (
+                      <div className="md:col-span-4">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          External URL (https://...) *
+                        </label>
+                        <input
+                          required
+                          type="url"
+                          value={newMenuExtUrl}
+                          onChange={(e) => setNewMenuExtUrl(e.target.value)}
+                          placeholder="https://example.com"
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                    )}
+
+                    <div className="md:col-span-2 flex items-center gap-2">
+                      <button
+                        type="submit"
+                        className="w-full px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                      >
+                        {newMenuKind === 'button' ? '+ Add CTA Button' : '+ Add Link'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {newMenuKind === 'button' && (
+                    <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] text-xs">
+                      <span className="font-semibold text-[#7A241D]">CTA Button Style:</span>
+                      <select
+                        value={newMenuButtonVariant}
+                        onChange={(e) =>
+                          setNewMenuButtonVariant(
+                            e.target.value as 'solid' | 'outline' | 'pill',
+                          )
+                        }
+                        className="px-2.5 py-1 rounded border border-[#E4D9C8] bg-white"
+                      >
+                        <option value="pill">Rounded Pill</option>
+                        <option value="solid">Solid Rectangular</option>
+                        <option value="outline">Outlined Button</option>
+                      </select>
+                      <label className="inline-flex items-center gap-1.5">
+                        <span>BG:</span>
+                        <input
+                          type="color"
+                          value={newMenuButtonBg}
+                          onChange={(e) => setNewMenuButtonBg(e.target.value)}
+                          className="w-6 h-5 cursor-pointer"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1.5">
+                        <span>Text:</span>
+                        <input
+                          type="color"
+                          value={newMenuButtonText}
+                          onChange={(e) => setNewMenuButtonText(e.target.value)}
+                          className="w-6 h-5 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {newMenuType === 'external' && (
+                    <label className="inline-flex items-center gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newMenuNewTab}
+                        onChange={(e) => setNewMenuNewTab(e.target.checked)}
+                        className="accent-[#7A241D]"
+                      />
+                      <span>Open external link in new browser tab</span>
+                    </label>
+                  )}
+                </div>
               )}
             </form>
 
-            {/* Existing Menu Items Editor with Small Icon / Logo + Sub-Menus */}
+            {/* Existing Menu Items Editor with Drag & Drop, Delete, Button Style & Shortcodes */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5">
-                Current Header Navigation Links ({settings.menu.length}) — Icons &amp; Sub-Menus
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Navigation Items ({settings.menu.length}) — Drag to Reorder, Delete, CTA Buttons &amp; Shortcodes
+                </h2>
+                <span className="text-[11px] text-[#6B5E52]">
+                  Drag any card by the handle to reorder top menu &amp; side menu links
+                </span>
+              </div>
+
+              {settings.menu.length === 0 && (
+                <div className="p-6 rounded-xl bg-[#FAF7F2] border border-dashed border-[#CDBEAA] text-center text-xs text-[#6B5E52]">
+                  No menu items yet. Add a Link, CTA Button, or Shortcode using the builder above.
+                </div>
+              )}
 
               <div className="space-y-4">
                 {settings.menu.map((item, idx) => {
                   const subList: MenuSubItemConfig[] = item.children || [];
+                  const itemKind: MenuItemKind = item.itemKind || 'link';
+                  const isDropTarget = dragOverMenuIdx === idx && dragMenuIdx !== idx;
                   return (
                     <div
                       key={item.id}
                       draggable
                       onDragStart={() => setDragMenuIdx(idx)}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverMenuIdx !== idx) setDragOverMenuIdx(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverMenuIdx === idx) setDragOverMenuIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragMenuIdx(null);
+                        setDragOverMenuIdx(null);
+                      }}
                       onDrop={() => {
                         if (dragMenuIdx !== null && dragMenuIdx !== idx) {
                           const next = [...settings.menu];
@@ -7168,16 +8782,25 @@ export function AdminPanel({
                           setSettings({...settings, menu: next});
                         }
                         setDragMenuIdx(null);
+                        setDragOverMenuIdx(null);
                       }}
-                      className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
+                      className={`p-4 rounded-xl bg-[#FAF7F2] border-2 space-y-3 transition-all ${
+                        isDropTarget
+                          ? 'border-[#7A241D] ring-2 ring-[#7A241D]/20'
+                          : dragMenuIdx === idx
+                            ? 'border-dashed border-[#B58938] opacity-75'
+                            : 'border-[#E4D9C8]'
+                      }`}
                     >
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
                         <div className="lg:col-span-3">
                           <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
-                            Display Name
+                            Display Label
                           </label>
                           <div className="flex items-center gap-2">
-                            <GripVertical className="w-4 h-4 text-[#6B5E52] cursor-grab shrink-0" />
+                            <span title="Drag to reorder" className="cursor-grab active:cursor-grabbing shrink-0">
+                              <GripVertical className="w-4 h-4 text-[#6B5E52]" />
+                            </span>
                             <span className="w-7 h-7 rounded border border-[#E4D9C8] bg-white flex items-center justify-center shrink-0">
                               <MenuIconGraphic
                                 iconKey={item.iconKey}
@@ -7199,10 +8822,49 @@ export function AdminPanel({
                         </div>
 
                         <div className="lg:col-span-2">
+                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                            Item Type
+                          </label>
+                          <select
+                            value={itemKind}
+                            onChange={(e) => {
+                              const nextKind = e.target.value as MenuItemKind;
+                              const next = [...settings.menu];
+                              next[idx] = {
+                                ...item,
+                                itemKind: nextKind,
+                                shortcode:
+                                  nextKind === 'shortcode'
+                                    ? item.shortcode || '[cart_count label="Bag"]'
+                                    : item.shortcode,
+                                buttonBgColor:
+                                  nextKind === 'button'
+                                    ? item.buttonBgColor || '#7A241D'
+                                    : item.buttonBgColor,
+                                buttonTextColor:
+                                  nextKind === 'button'
+                                    ? item.buttonTextColor || '#FFFFFF'
+                                    : item.buttonTextColor,
+                                buttonVariant:
+                                  nextKind === 'button'
+                                    ? item.buttonVariant || 'pill'
+                                    : item.buttonVariant,
+                              };
+                              setSettings({...settings, menu: next});
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                          >
+                            <option value="link">Standard Link</option>
+                            <option value="button">CTA Button</option>
+                            <option value="shortcode">Shortcode</option>
+                          </select>
+                        </div>
+
+                        <div className="lg:col-span-2">
                           <div className="flex items-end gap-1">
                             <div className="flex-1 min-w-0">
                               <SacredIconPicker
-                                label="Sacred / Utility Icon"
+                                label="Icon"
                                 value={item.iconKey || 'none'}
                                 onChange={(k) => {
                                   const next = [...settings.menu];
@@ -7235,115 +8897,136 @@ export function AdminPanel({
                           </div>
                         </div>
 
-                        <div className="lg:col-span-2">
-                          <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
-                            Destination Type
-                          </label>
-                          <select
-                            value={item.linkType}
-                            onChange={(e) => {
-                              const nextType = e.target.value as MenuLinkType;
-                              const next = [...settings.menu];
-                              next[idx] = {
-                                ...item,
-                                linkType: nextType,
-                                categorySlug:
-                                  nextType === 'category' ? item.categorySlug || 'all' : undefined,
-                                pageSlug:
-                                  nextType === 'page'
-                                    ? item.pageSlug || cmsPages[0]?.slug || ''
-                                    : undefined,
-                                externalUrl:
-                                  nextType === 'external'
-                                    ? item.externalUrl || 'https://'
-                                    : undefined,
-                              };
-                              setSettings({...settings, menu: next});
-                            }}
-                            className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                          >
-                            <option value="home">Home</option>
-                            <option value="category">Category Page</option>
-                            <option value="page">CMS Page / Post</option>
-                            <option value="external">External URL</option>
-                            <option value="track">Track Order</option>
-                            <option value="about">About Us</option>
-                            <option value="contact">Contact Us</option>
-                            <option value="policies">Policies &amp; Terms</option>
-                            <option value="account">Account</option>
-                            <option value="admin">Admin Panel</option>
-                          </select>
-                        </div>
-
-                        <div className="lg:col-span-3">
-                          {item.linkType === 'category' ? (
+                        {itemKind === 'shortcode' ? (
+                          <div className="lg:col-span-3">
+                            <label className="block text-[11px] font-semibold text-[#7A241D] mb-1">
+                              Shortcode Code
+                            </label>
+                            <input
+                              type="text"
+                              value={item.shortcode || ''}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, shortcode: e.target.value};
+                                setSettings({...settings, menu: next});
+                              }}
+                              placeholder='[cart_count label="Bag"]'
+                              className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#DFC48C] rounded bg-white"
+                            />
+                          </div>
+                        ) : (
+                          <div className="lg:col-span-3 grid grid-cols-2 gap-1.5">
                             <div>
                               <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
-                                Category Slug
+                                Target Type
                               </label>
                               <select
-                                value={item.categorySlug || 'all'}
+                                value={item.linkType}
                                 onChange={(e) => {
+                                  const nextType = e.target.value as MenuLinkType;
                                   const next = [...settings.menu];
-                                  next[idx] = {...item, categorySlug: e.target.value};
+                                  next[idx] = {
+                                    ...item,
+                                    linkType: nextType,
+                                    categorySlug:
+                                      nextType === 'category'
+                                        ? item.categorySlug || 'all'
+                                        : undefined,
+                                    pageSlug:
+                                      nextType === 'page'
+                                        ? item.pageSlug || cmsPages[0]?.slug || ''
+                                        : undefined,
+                                    externalUrl:
+                                      nextType === 'external'
+                                        ? item.externalUrl || 'https://'
+                                        : undefined,
+                                  };
                                   setSettings({...settings, menu: next});
                                 }}
-                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                                className="w-full px-2 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
                               >
-                                <option value="all">All Categories</option>
-                                {settings.homepage.categories.map((cat) => (
-                                  <option key={cat.id} value={cat.slug}>
-                                    {cat.name}
-                                  </option>
-                                ))}
+                                <option value="home">Home</option>
+                                <option value="category">Category</option>
+                                <option value="page">CMS Page</option>
+                                <option value="external">External URL</option>
+                                <option value="track">Track Order</option>
+                                <option value="about">About Us</option>
+                                <option value="contact">Contact Us</option>
+                                <option value="policies">Policies</option>
+                                <option value="account">Account</option>
+                                <option value="admin">Admin</option>
                               </select>
                             </div>
-                          ) : item.linkType === 'page' ? (
                             <div>
-                              <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
-                                CMS Page / Post Slug
-                              </label>
-                              <select
-                                value={item.pageSlug || ''}
-                                onChange={(e) => {
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, pageSlug: e.target.value};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                              >
-                                <option value="">Select CMS Page</option>
-                                {cmsPages.map((pg) => (
-                                  <option key={pg.id} value={pg.slug}>
-                                    {pg.title}
-                                  </option>
-                                ))}
-                              </select>
+                              {item.linkType === 'category' ? (
+                                <>
+                                  <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                    Category
+                                  </label>
+                                  <select
+                                    value={item.categorySlug || 'all'}
+                                    onChange={(e) => {
+                                      const next = [...settings.menu];
+                                      next[idx] = {...item, categorySlug: e.target.value};
+                                      setSettings({...settings, menu: next});
+                                    }}
+                                    className="w-full px-2 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                                  >
+                                    <option value="all">All Categories</option>
+                                    {settings.homepage.categories.map((cat) => (
+                                      <option key={cat.id} value={cat.slug}>
+                                        {cat.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
+                              ) : item.linkType === 'page' ? (
+                                <>
+                                  <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                    CMS Slug
+                                  </label>
+                                  <select
+                                    value={item.pageSlug || ''}
+                                    onChange={(e) => {
+                                      const next = [...settings.menu];
+                                      next[idx] = {...item, pageSlug: e.target.value};
+                                      setSettings({...settings, menu: next});
+                                    }}
+                                    className="w-full px-2 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                                  >
+                                    <option value="">Select Page</option>
+                                    {cmsPages.map((pg) => (
+                                      <option key={pg.id} value={pg.slug}>
+                                        {pg.title}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
+                              ) : item.linkType === 'external' ? (
+                                <>
+                                  <label className="block text-[11px] font-semibold text-[#6B5E52] mb-1">
+                                    URL
+                                  </label>
+                                  <input
+                                    type="url"
+                                    value={item.externalUrl || ''}
+                                    onChange={(e) => {
+                                      const next = [...settings.menu];
+                                      next[idx] = {...item, externalUrl: e.target.value};
+                                      setSettings({...settings, menu: next});
+                                    }}
+                                    placeholder="https://..."
+                                    className="w-full px-2 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                                  />
+                                </>
+                              ) : (
+                                <div className="text-[11px] text-[#6B5E52] pt-6 truncate">
+                                  /{item.linkType}
+                                </div>
+                              )}
                             </div>
-                          ) : item.linkType === 'external' ? (
-                            <div>
-                              <label className="flex items-center gap-1 text-[11px] font-semibold text-[#6B5E52] mb-1">
-                                <ExternalLink className="w-3 h-3 text-[#7A241D]" />
-                                <span>External URL</span>
-                              </label>
-                              <input
-                                type="url"
-                                value={item.externalUrl || ''}
-                                onChange={(e) => {
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, externalUrl: e.target.value};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                placeholder="https://..."
-                                className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                              />
-                            </div>
-                          ) : (
-                            <div className="text-xs text-[#6B5E52] pt-4">
-                              Route: <span className="font-mono-tabular">{item.linkType}</span>
-                            </div>
-                          )}
-                        </div>
+                          </div>
+                        )}
 
                         <div className="lg:col-span-2 flex items-center justify-end gap-1.5 pt-3 lg:pt-4">
                           <label className="inline-flex items-center gap-1 text-[11px] text-[#4A3F35] mr-1 cursor-pointer">
@@ -7377,23 +9060,91 @@ export function AdminPanel({
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
-                          {settings.menu.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSettings({
-                                  ...settings,
-                                  menu: settings.menu.filter((_, i) => i !== idx),
-                                })
-                              }
-                              className="p-1.5 rounded border border-[#E4D9C8] bg-white text-[#7A241D] cursor-pointer"
-                              aria-label="Delete menu item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                menu: settings.menu.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="px-2 py-1.5 rounded border border-[#E4D9C8] bg-white text-[#7A241D] hover:bg-[#7A241D] hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                            aria-label="Delete menu item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
                         </div>
                       </div>
+
+                      {/* CTA Button or Shortcode Quick Settings Strip */}
+                      {itemKind === 'button' && (
+                        <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg bg-white border border-[#E4D9C8] text-xs">
+                          <span className="font-semibold text-[#7A241D]">Button Appearance:</span>
+                          <select
+                            value={item.buttonVariant || 'pill'}
+                            onChange={(e) => {
+                              const next = [...settings.menu];
+                              next[idx] = {
+                                ...item,
+                                buttonVariant: e.target.value as 'solid' | 'outline' | 'pill',
+                              };
+                              setSettings({...settings, menu: next});
+                            }}
+                            className="px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]"
+                          >
+                            <option value="pill">Pill CTA</option>
+                            <option value="solid">Solid Block</option>
+                            <option value="outline">Outlined CTA</option>
+                          </select>
+                          <label className="inline-flex items-center gap-1">
+                            <span>BG</span>
+                            <input
+                              type="color"
+                              value={item.buttonBgColor || '#7A241D'}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, buttonBgColor: e.target.value};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="w-6 h-5 cursor-pointer"
+                            />
+                          </label>
+                          <label className="inline-flex items-center gap-1">
+                            <span>Text</span>
+                            <input
+                              type="color"
+                              value={item.buttonTextColor || '#FFFFFF'}
+                              onChange={(e) => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, buttonTextColor: e.target.value};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="w-6 h-5 cursor-pointer"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {itemKind === 'shortcode' && (
+                        <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#E4D9C8] text-[11px]">
+                          <span className="font-semibold text-[#6B5E52]">Insert template:</span>
+                          {MENU_SHORTCODE_TEMPLATES.slice(0, 6).map((tpl) => (
+                            <button
+                              key={tpl.code}
+                              type="button"
+                              onClick={() => {
+                                const next = [...settings.menu];
+                                next[idx] = {...item, shortcode: tpl.code};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] hover:border-[#7A241D] cursor-pointer"
+                            >
+                              {tpl.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       {/* Sub-Menu Builder for this Parent Item */}
                       <div className="pl-4 sm:pl-6 pt-2 border-t border-[#E4D9C8]/80 space-y-2">
@@ -7401,192 +9152,288 @@ export function AdminPanel({
                           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5E52]">
                             Sub-Menu Items ({subList.length})
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const newSub: MenuSubItemConfig = {
-                                id: `sub-${Date.now().toString().slice(-5)}`,
-                                label: 'New Sub-Link',
-                                linkType: 'category',
-                                categorySlug:
-                                  settings.homepage.categories[0]?.slug || 'all',
-                                iconKey: 'lotus',
-                                enabled: true,
-                              };
-                              const next = [...settings.menu];
-                              next[idx] = {...item, children: [...subList, newSub]};
-                              setSettings({...settings, menu: next});
-                            }}
-                            className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
-                          >
-                            + Add Sub-Menu Link
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newSub: MenuSubItemConfig = {
+                                  id: `sub-${Date.now().toString().slice(-5)}`,
+                                  label: 'Quick Button',
+                                  itemKind: 'button',
+                                  linkType: 'contact',
+                                  buttonVariant: 'pill',
+                                  buttonBgColor: '#7A241D',
+                                  buttonTextColor: '#FFFFFF',
+                                  enabled: true,
+                                };
+                                const next = [...settings.menu];
+                                next[idx] = {...item, children: [...subList, newSub]};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="text-[11px] font-semibold text-[#9A6F26] hover:underline cursor-pointer"
+                            >
+                              + Add Sub-Button
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newSub: MenuSubItemConfig = {
+                                  id: `sub-${Date.now().toString().slice(-5)}`,
+                                  label: 'New Sub-Link',
+                                  itemKind: 'link',
+                                  linkType: 'category',
+                                  categorySlug:
+                                    settings.homepage.categories[0]?.slug || 'all',
+                                  iconKey: 'lotus',
+                                  enabled: true,
+                                };
+                                const next = [...settings.menu];
+                                next[idx] = {...item, children: [...subList, newSub]};
+                                setSettings({...settings, menu: next});
+                              }}
+                              className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                            >
+                              + Add Sub-Menu Link
+                            </button>
+                          </div>
                         </div>
 
-                        {subList.map((sub, subIdx) => (
-                          <div
-                            key={sub.id}
-                            className="p-2.5 rounded-lg bg-white border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-2 items-center"
-                          >
-                            <div className="md:col-span-3 flex items-center gap-1.5">
-                              <MenuIconGraphic
-                                iconKey={sub.iconKey}
-                                iconUrl={sub.iconUrl}
-                                className="w-3.5 h-3.5 shrink-0"
-                              />
-                              <input
-                                type="text"
-                                value={sub.label}
-                                onChange={(e) => {
-                                  const nextSubs = [...subList];
-                                  nextSubs[subIdx] = {...sub, label: e.target.value};
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, children: nextSubs};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                placeholder="Sub-menu Label"
-                                className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                              />
-                            </div>
-                            <div className="md:col-span-2 flex items-center gap-1">
-                              <div className="flex-1 min-w-0">
-                                <SacredIconPicker
-                                  label=""
-                                  value={sub.iconKey || 'none'}
-                                  onChange={(k) => {
+                        {subList.map((sub, subIdx) => {
+                          const subKind: MenuItemKind = sub.itemKind || 'link';
+                          return (
+                            <div
+                              key={sub.id}
+                              className="p-2.5 rounded-lg bg-white border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-2 items-center"
+                            >
+                              <div className="md:col-span-3 flex items-center gap-1.5">
+                                <MenuIconGraphic
+                                  iconKey={sub.iconKey}
+                                  iconUrl={sub.iconUrl}
+                                  className="w-3.5 h-3.5 shrink-0"
+                                />
+                                <input
+                                  type="text"
+                                  value={sub.label}
+                                  onChange={(e) => {
                                     const nextSubs = [...subList];
-                                    nextSubs[subIdx] = {...sub, iconKey: k};
+                                    nextSubs[subIdx] = {...sub, label: e.target.value};
                                     const next = [...settings.menu];
                                     next[idx] = {...item, children: nextSubs};
                                     setSettings({...settings, menu: next});
                                   }}
+                                  placeholder="Sub-menu Label"
+                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                                 />
                               </div>
-                              <label
-                                title="Upload sub-item icon"
-                                className="px-1.5 py-1 text-[10px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer"
-                              >
-                                Img
-                                <input
-                                  type="file"
-                                  accept="image/png,image/jpeg,image/webp"
-                                  onChange={(e) =>
-                                    handleCmsImageUpload(`sub-icon-${sub.id}`, e, (url) => {
-                                      setSettings((prev) => {
-                                        if (!prev) return prev;
-                                        const next = [...prev.menu];
-                                        const subs = [...(next[idx].children || [])];
-                                        subs[subIdx] = {...subs[subIdx], iconUrl: url};
-                                        next[idx] = {...next[idx], children: subs};
-                                        return {...prev, menu: next};
-                                      });
-                                    })
-                                  }
-                                  className="sr-only"
-                                />
-                              </label>
-                            </div>
-                            <div className="md:col-span-3">
-                              <select
-                                value={sub.linkType}
-                                onChange={(e) => {
-                                  const nextSubs = [...subList];
-                                  nextSubs[subIdx] = {
-                                    ...sub,
-                                    linkType: e.target.value as MenuLinkType,
-                                  };
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, children: nextSubs};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                              >
-                                <option value="category">Category Page</option>
-                                <option value="page">CMS Page / Post</option>
-                                <option value="external">External URL</option>
-                                <option value="about">About Us</option>
-                                <option value="contact">Contact Us</option>
-                                <option value="policies">Policies</option>
-                                <option value="track">Track Order</option>
-                                <option value="account">Account</option>
-                              </select>
-                            </div>
-                            <div className="md:col-span-3">
-                              {sub.linkType === 'category' ? (
+                              <div className="md:col-span-2 flex items-center gap-1">
                                 <select
-                                  value={sub.categorySlug || 'all'}
+                                  value={subKind}
                                   onChange={(e) => {
+                                    const nk = e.target.value as MenuItemKind;
                                     const nextSubs = [...subList];
-                                    nextSubs[subIdx] = {...sub, categorySlug: e.target.value};
+                                    nextSubs[subIdx] = {
+                                      ...sub,
+                                      itemKind: nk,
+                                      shortcode:
+                                        nk === 'shortcode'
+                                          ? sub.shortcode || '[promo text="NEW"]'
+                                          : sub.shortcode,
+                                      buttonBgColor:
+                                        nk === 'button'
+                                          ? sub.buttonBgColor || '#7A241D'
+                                          : sub.buttonBgColor,
+                                      buttonTextColor:
+                                        nk === 'button'
+                                          ? sub.buttonTextColor || '#FFFFFF'
+                                          : sub.buttonTextColor,
+                                    };
                                     const next = [...settings.menu];
                                     next[idx] = {...item, children: nextSubs};
                                     setSettings({...settings, menu: next});
                                   }}
-                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  className="w-full px-1.5 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                                 >
-                                  <option value="all">All Categories</option>
-                                  {settings.homepage.categories.map((cat) => (
-                                    <option key={cat.id} value={cat.slug}>
-                                      {cat.name}
-                                    </option>
-                                  ))}
+                                  <option value="link">Link</option>
+                                  <option value="button">Button</option>
+                                  <option value="shortcode">Shortcode</option>
                                 </select>
-                              ) : sub.linkType === 'page' ? (
-                                <select
-                                  value={sub.pageSlug || ''}
-                                  onChange={(e) => {
-                                    const nextSubs = [...subList];
-                                    nextSubs[subIdx] = {...sub, pageSlug: e.target.value};
-                                    const next = [...settings.menu];
-                                    next[idx] = {...item, children: nextSubs};
-                                    setSettings({...settings, menu: next});
-                                  }}
-                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              </div>
+                              <div className="md:col-span-2 flex items-center gap-1">
+                                <div className="flex-1 min-w-0">
+                                  <SacredIconPicker
+                                    label=""
+                                    value={sub.iconKey || 'none'}
+                                    onChange={(k) => {
+                                      const nextSubs = [...subList];
+                                      nextSubs[subIdx] = {...sub, iconKey: k};
+                                      const next = [...settings.menu];
+                                      next[idx] = {...item, children: nextSubs};
+                                      setSettings({...settings, menu: next});
+                                    }}
+                                  />
+                                </div>
+                                <label
+                                  title="Upload sub-item icon"
+                                  className="px-1.5 py-1 text-[10px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer"
                                 >
-                                  <option value="">Select CMS Page</option>
-                                  {cmsPages.map((pg) => (
-                                    <option key={pg.id} value={pg.slug}>
-                                      {pg.title}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : sub.linkType === 'external' ? (
-                                <input
-                                  type="url"
-                                  value={sub.externalUrl || ''}
-                                  onChange={(e) => {
-                                    const nextSubs = [...subList];
-                                    nextSubs[subIdx] = {...sub, externalUrl: e.target.value};
-                                    const next = [...settings.menu];
-                                    next[idx] = {...item, children: nextSubs};
-                                    setSettings({...settings, menu: next});
-                                  }}
-                                  placeholder="https://..."
-                                  className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                                />
+                                  Img
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    onChange={(e) =>
+                                      handleCmsImageUpload(`sub-icon-${sub.id}`, e, (url) => {
+                                        setSettings((prev) => {
+                                          if (!prev) return prev;
+                                          const next = [...prev.menu];
+                                          const subs = [...(next[idx].children || [])];
+                                          subs[subIdx] = {...subs[subIdx], iconUrl: url};
+                                          next[idx] = {...next[idx], children: subs};
+                                          return {...prev, menu: next};
+                                        });
+                                      })
+                                    }
+                                    className="sr-only"
+                                  />
+                                </label>
+                              </div>
+                              {subKind === 'shortcode' ? (
+                                <div className="md:col-span-4">
+                                  <input
+                                    type="text"
+                                    value={sub.shortcode || ''}
+                                    onChange={(e) => {
+                                      const nextSubs = [...subList];
+                                      nextSubs[subIdx] = {...sub, shortcode: e.target.value};
+                                      const next = [...settings.menu];
+                                      next[idx] = {...item, children: nextSubs};
+                                      setSettings({...settings, menu: next});
+                                    }}
+                                    placeholder='[promo text="OFFER"]'
+                                    className="w-full px-2 py-1 text-xs font-mono-tabular border border-[#DFC48C] rounded bg-[#FAF7F2]"
+                                  />
+                                </div>
                               ) : (
-                                <span className="text-[11px] text-[#6B5E52]">
-                                  /{sub.linkType}
-                                </span>
+                                <>
+                                  <div className="md:col-span-2">
+                                    <select
+                                      value={sub.linkType}
+                                      onChange={(e) => {
+                                        const nextSubs = [...subList];
+                                        nextSubs[subIdx] = {
+                                          ...sub,
+                                          linkType: e.target.value as MenuLinkType,
+                                        };
+                                        const next = [...settings.menu];
+                                        next[idx] = {...item, children: nextSubs};
+                                        setSettings({...settings, menu: next});
+                                      }}
+                                      className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                    >
+                                      <option value="category">Category Page</option>
+                                      <option value="page">CMS Page / Post</option>
+                                      <option value="external">External URL</option>
+                                      <option value="about">About Us</option>
+                                      <option value="contact">Contact Us</option>
+                                      <option value="policies">Policies</option>
+                                      <option value="track">Track Order</option>
+                                      <option value="account">Account</option>
+                                    </select>
+                                  </div>
+                                  <div className="md:col-span-2">
+                                    {sub.linkType === 'category' ? (
+                                      <select
+                                        value={sub.categorySlug || 'all'}
+                                        onChange={(e) => {
+                                          const nextSubs = [...subList];
+                                          nextSubs[subIdx] = {...sub, categorySlug: e.target.value};
+                                          const next = [...settings.menu];
+                                          next[idx] = {...item, children: nextSubs};
+                                          setSettings({...settings, menu: next});
+                                        }}
+                                        className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      >
+                                        <option value="all">All Categories</option>
+                                        {settings.homepage.categories.map((cat) => (
+                                          <option key={cat.id} value={cat.slug}>
+                                            {cat.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : sub.linkType === 'page' ? (
+                                      <select
+                                        value={sub.pageSlug || ''}
+                                        onChange={(e) => {
+                                          const nextSubs = [...subList];
+                                          nextSubs[subIdx] = {...sub, pageSlug: e.target.value};
+                                          const next = [...settings.menu];
+                                          next[idx] = {...item, children: nextSubs};
+                                          setSettings({...settings, menu: next});
+                                        }}
+                                        className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      >
+                                        <option value="">Select CMS Page</option>
+                                        {cmsPages.map((pg) => (
+                                          <option key={pg.id} value={pg.slug}>
+                                            {pg.title}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : sub.linkType === 'external' ? (
+                                      <input
+                                        type="url"
+                                        value={sub.externalUrl || ''}
+                                        onChange={(e) => {
+                                          const nextSubs = [...subList];
+                                          nextSubs[subIdx] = {...sub, externalUrl: e.target.value};
+                                          const next = [...settings.menu];
+                                          next[idx] = {...item, children: nextSubs};
+                                          setSettings({...settings, menu: next});
+                                        }}
+                                        placeholder="https://..."
+                                        className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      />
+                                    ) : (
+                                      <span className="text-[11px] text-[#6B5E52]">
+                                        /{sub.linkType}
+                                      </span>
+                                    )}
+                                  </div>
+                                </>
                               )}
+                              <div className="md:col-span-1 flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  disabled={subIdx === 0}
+                                  onClick={() => {
+                                    const nextSubs = [...subList];
+                                    const [m] = nextSubs.splice(subIdx, 1);
+                                    nextSubs.splice(subIdx - 1, 0, m);
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                  className="p-1 text-[#6B5E52] disabled:opacity-35 cursor-pointer"
+                                  aria-label="Move sub-item up"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextSubs = subList.filter((_, i) => i !== subIdx);
+                                    const next = [...settings.menu];
+                                    next[idx] = {...item, children: nextSubs};
+                                    setSettings({...settings, menu: next});
+                                  }}
+                                  aria-label="Remove sub-menu link"
+                                  className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="md:col-span-1 flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const nextSubs = subList.filter((_, i) => i !== subIdx);
-                                  const next = [...settings.menu];
-                                  next[idx] = {...item, children: nextSubs};
-                                  setSettings({...settings, menu: next});
-                                }}
-                                aria-label="Remove sub-menu link"
-                                className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );

@@ -474,7 +474,7 @@ export function CartCheckoutPage({
   if (confirmedOrder) {
     const invoiceContact = encodeURIComponent(confirmedOrder.phone || confirmedOrder.email || '');
     return (
-      <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12">
+      <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12">
         <div className="bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-xl p-6 sm:p-10 w-full min-[1501px]:max-w-5xl min-[1501px]:mx-auto">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div className="flex items-center gap-3 text-[#2E6F40]">

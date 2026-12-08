@@ -600,7 +600,7 @@ export function CustomerAccountPage({
 
   if (multiSellerEnabled && portalMode === 'seller') {
     return (
-      <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10">
+      <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-10">
         {portalSwitcher}
         <SellerPortalPanel currency={currency} rates={rates} categories={categories} />
       </main>
@@ -611,7 +611,7 @@ export function CustomerAccountPage({
     const providerLabel = formatAuthProviderLabel(user.authProvider);
 
     return (
-      <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-10 space-y-8">
+      <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-10 space-y-8">
         {portalSwitcher}
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -941,7 +941,7 @@ export function CustomerAccountPage({
     OAUTH_PROVIDER_META.some((p) => customerEnabledSsoMap[p.id] === true);
 
   return (
-    <main className="w-full px-4 py-12">
+    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12">
       {portalSwitcher}
       <div className="max-w-md mx-auto bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
         <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-4">

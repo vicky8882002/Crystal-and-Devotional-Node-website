@@ -11,6 +11,7 @@ import {useState, type FormEvent} from 'react';
 import {getFooterStylePreset} from '../lib/designPresets.ts';
 import type {
   BrandLogoPreset,
+  BrandLogoStyleConfig,
   FooterBuilderConfig,
   FooterRowConfig,
   FooterWidget,
@@ -21,13 +22,14 @@ import {DEFAULT_FOOTER_BUILDER} from '../lib/themeAndBuilder.ts';
 import type {ActiveRoute} from './Navbar.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {InteractiveVideoEmbed, parseAndRenderShortcodes} from './RichContentAndElementor.tsx';
-import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
+import {BrandLockup, MenuIconGraphic} from './SacredArt.tsx';
 
 interface StorefrontFooterProps {
   websiteName: string;
   websiteTagline: string;
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
+  brandLogoStyle?: BrandLogoStyleConfig;
   footerConfig?: FooterBuilderConfig;
   theme?: ThemeTypographyAndColorConfig;
   customerSignedIn?: boolean;
@@ -108,6 +110,7 @@ export function StorefrontFooter({
   websiteTagline,
   brandLogoUrl,
   brandLogoPreset = 'lotus',
+  brandLogoStyle,
   footerConfig,
   theme,
   customerSignedIn,
@@ -219,18 +222,16 @@ export function StorefrontFooter({
       case 'brand_about':
         return (
           <div key={w.id} style={elevatedStyle} className={`flex flex-col gap-2.5 ${widgetAlign} ${elevatedClass}`}>
-            <div className="flex items-center gap-2.5">
-              <BrandLogoMark
-                logoUrl={brandLogoUrl}
-                logoPreset={brandLogoPreset}
-                alt={websiteName}
-                size="sm"
-              />
-              <div>
-                <p className="font-display text-lg font-bold leading-tight">{websiteName}</p>
-                <p className="text-[11px] opacity-80">{websiteTagline}</p>
-              </div>
-            </div>
+            <BrandLockup
+              websiteName={websiteName}
+              websiteTagline={websiteTagline}
+              brandLogoUrl={brandLogoUrl}
+              brandLogoPreset={brandLogoPreset}
+              logoStyle={brandLogoStyle}
+              defaultTitleColor={rowTextColor}
+              defaultSubtextColor={accentColor}
+              compact
+            />
             {w.title && <p className="text-xs font-semibold uppercase tracking-wider opacity-80">{w.title}</p>}
             {w.text && <p className="text-xs leading-relaxed opacity-85">{w.text}</p>}
           </div>
@@ -597,7 +598,7 @@ export function StorefrontFooter({
               >
                 <div
                   style={{gap: `${rGap}px`}}
-                  className={`w-full px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 grid ${gridClassForCols(
+                  className={`w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto grid ${gridClassForCols(
                     row.columnsCount,
                   )} ${preset.archetype.centeredBrand ? 'text-center md:text-left' : ''}`}
                 >
@@ -616,7 +617,7 @@ export function StorefrontFooter({
       {/* Bottom Utility & Legal Bar (Adapts across 100 Footer Styles) */}
       <div
         style={{borderColor}}
-        className="border-t py-5 px-3.5 sm:px-5 md:px-6 min-[1501px]:px-8"
+        className="border-t py-5 px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)]"
       >
         <div
           className={`w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-col ${

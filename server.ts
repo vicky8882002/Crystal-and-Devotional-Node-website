@@ -34,6 +34,7 @@ import {
   type IndianGatewayId,
   type MenuIconKey,
   type MenuItemConfig,
+  type MenuItemKind,
   type MenuLinkType,
   type MenuSubItemConfig,
   type Order,
@@ -57,7 +58,9 @@ import {
   validateAntiSpamPhone,
 } from './src/lib/validationAndPricing.ts';
 import {
+  DEFAULT_BRAND_LOGO_STYLE,
   DEFAULT_FOOTER_BUILDER,
+  DEFAULT_LAYOUT_SPACING,
   DEFAULT_MULTI_SELLER_CONFIG,
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
@@ -244,6 +247,9 @@ const DEFAULT_PAGE_COUNTDOWN: PageCountdownConfig = {
 
 const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
   brandLogoUrl: '',
+  brandLogoPreset: 'lotus',
+  brandLogoStyle: DEFAULT_BRAND_LOGO_STYLE,
+  layoutSpacing: DEFAULT_LAYOUT_SPACING,
   festivalBackdrop: {
     mode: 'auto',
     customMessage: '',
@@ -260,6 +266,9 @@ const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
     mediaType: 'image',
     imageUrl: '/src/assets/images/banner_summer_sanctum_1796473100604.jpg',
     videoUrl: '',
+    sliderEnabled: false,
+    sliderAutoplaySeconds: 5,
+    slides: [],
   },
   allSplitLeftBanner: {
     eyebrow: 'Himalayan & Chola Classics',
@@ -635,6 +644,11 @@ const DEFAULT_SETTINGS: StoreSettings = {
   websiteName: 'Advitya Sanatani Store',
   websiteTagline: 'Sacred Relics & Brass',
   headerPreset: 'sanctum_classic',
+  menuStyleId: 1,
+  sideMenuStyleId: 1,
+  desktopSideMenuEnabled: false,
+  desktopSideMenuPosition: 'left',
+  storeThemePresetId: 191,
   theme: DEFAULT_THEME_CONFIG,
   geolocationEnabled: true,
   hideOutOfStock: false,
@@ -1118,6 +1132,15 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
     headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
+    menuStyleId: Math.max(1, Math.min(100, Number(saved?.menuStyleId || 1))),
+    sideMenuStyleId: Math.max(1, Math.min(100, Number(saved?.sideMenuStyleId || 1))),
+    desktopSideMenuEnabled:
+      typeof saved?.desktopSideMenuEnabled === 'boolean'
+        ? saved.desktopSideMenuEnabled
+        : Boolean(DEFAULT_SETTINGS.desktopSideMenuEnabled),
+    desktopSideMenuPosition:
+      saved?.desktopSideMenuPosition === 'right' ? 'right' : 'left',
+    storeThemePresetId: Math.max(1, Math.min(200, Number(saved?.storeThemePresetId || 191))),
     theme: {
       ...DEFAULT_THEME_CONFIG,
       ...(saved?.theme || {}),
@@ -1186,6 +1209,14 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     homepage: {
       brandLogoUrl: savedHomepage?.brandLogoUrl ?? DEFAULT_HOMEPAGE_CONTENT.brandLogoUrl ?? '',
       brandLogoPreset: savedHomepage?.brandLogoPreset || 'lotus',
+      brandLogoStyle: {
+        ...DEFAULT_BRAND_LOGO_STYLE,
+        ...(savedHomepage?.brandLogoStyle || {}),
+      },
+      layoutSpacing: {
+        ...DEFAULT_LAYOUT_SPACING,
+        ...(savedHomepage?.layoutSpacing || {}),
+      },
       topHeader: {
         ...DEFAULT_TOP_HEADER_CMS,
         ...(savedHomepage?.topHeader || {}),
@@ -1204,6 +1235,9 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       summerBanner: {
         ...DEFAULT_HOMEPAGE_CONTENT.summerBanner,
         ...(savedHomepage?.summerBanner || {}),
+        slides: Array.isArray(savedHomepage?.summerBanner?.slides)
+          ? savedHomepage.summerBanner.slides
+          : [],
       },
       allSplitLeftBanner: {
         ...DEFAULT_HOMEPAGE_CONTENT.allSplitLeftBanner,
@@ -2197,6 +2231,13 @@ function generateSqlDump(db: StoreDatabase): string {
       videoUrl: db.settings.homepage.summerBanner.videoUrl
         ? normalizeUpload(db.settings.homepage.summerBanner.videoUrl)
         : db.settings.homepage.summerBanner.videoUrl,
+      slides: Array.isArray(db.settings.homepage.summerBanner.slides)
+        ? db.settings.homepage.summerBanner.slides.map((sl) => ({
+            ...sl,
+            imageUrl: normalizeUpload(sl.imageUrl),
+            videoUrl: sl.videoUrl ? normalizeUpload(sl.videoUrl) : sl.videoUrl,
+          }))
+        : [],
     },
     allSplitLeftBanner: normalizeBanner(db.settings.homepage.allSplitLeftBanner),
     allSplitRightBanner: normalizeBanner(db.settings.homepage.allSplitRightBanner),
@@ -2302,6 +2343,11 @@ async function startServer() {
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
       headerPreset: db.settings.headerPreset || 'sanctum_classic',
+      menuStyleId: db.settings.menuStyleId || 1,
+      sideMenuStyleId: db.settings.sideMenuStyleId || 1,
+      desktopSideMenuEnabled: Boolean(db.settings.desktopSideMenuEnabled),
+      desktopSideMenuPosition: db.settings.desktopSideMenuPosition || 'left',
+      storeThemePresetId: db.settings.storeThemePresetId || 191,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
       geolocationEnabled: db.settings.geolocationEnabled,
       hideOutOfStock: db.settings.hideOutOfStock,
@@ -5171,6 +5217,18 @@ async function startServer() {
       res.status(400).json({error: 'Invalid Summer Banner video URL.'});
       return;
     }
+    if (Array.isArray(body.homepage?.summerBanner?.slides)) {
+      for (const slide of body.homepage.summerBanner.slides) {
+        if (slide.imageUrl && !isSafeImageUrl(slide.imageUrl)) {
+          res.status(400).json({error: 'Invalid Hero Slider image URL.'});
+          return;
+        }
+        if (slide.videoUrl && !isSafeImageUrl(slide.videoUrl)) {
+          res.status(400).json({error: 'Invalid Hero Slider video URL.'});
+          return;
+        }
+      }
+    }
     if (
       body.homepage?.allSplitLeftBanner?.videoUrl &&
       !isSafeImageUrl(body.homepage.allSplitLeftBanner.videoUrl)
@@ -5258,9 +5316,18 @@ async function startServer() {
         return isSafeImageUrl(url.trim()) ? url.trim() : '';
       };
 
+      const allowedKinds: MenuItemKind[] = ['link', 'button', 'shortcode'];
+      const sanitizeHexOrEmpty = (val?: string): string | undefined => {
+        const s = String(val || '').trim();
+        return /^#[0-9a-fA-F]{6}$/.test(s) ? s : undefined;
+      };
+
       sanitizedMenu = [];
       for (const item of body.menu) {
-        const label = String(item.label || '').trim();
+        const itemKind: MenuItemKind =
+          item.itemKind && allowedKinds.includes(item.itemKind) ? item.itemKind : 'link';
+        const rawShortcode = String(item.shortcode || '').trim().slice(0, 180);
+        const label = String(item.label || (itemKind === 'shortcode' ? rawShortcode || 'Shortcode' : '')).trim();
         if (!label) continue;
         const linkType: MenuLinkType = allowedTypes.includes(item.linkType)
           ? item.linkType
@@ -5269,7 +5336,7 @@ async function startServer() {
           item.iconKey && allowedIcons.includes(item.iconKey) ? item.iconKey : 'none';
         const iconUrl = sanitizeIconUrl(item.iconUrl);
 
-        if (linkType === 'external') {
+        if (itemKind !== 'shortcode' && linkType === 'external') {
           const extUrl = String(item.externalUrl || '').trim();
           if (!isSafeExternalUrl(extUrl)) {
             res.status(400).json({
@@ -5282,12 +5349,17 @@ async function startServer() {
         const sanitizedChildren: MenuSubItemConfig[] = [];
         if (Array.isArray(item.children)) {
           for (const sub of item.children) {
-            const subLabel = String(sub.label || '').trim();
+            const subKind: MenuItemKind =
+              sub.itemKind && allowedKinds.includes(sub.itemKind) ? sub.itemKind : 'link';
+            const subShortcode = String(sub.shortcode || '').trim().slice(0, 180);
+            const subLabel = String(
+              sub.label || (subKind === 'shortcode' ? subShortcode || 'Shortcode' : ''),
+            ).trim();
             if (!subLabel) continue;
             const subType: MenuLinkType = allowedTypes.includes(sub.linkType)
               ? sub.linkType
               : 'category';
-            if (subType === 'external' && !isSafeExternalUrl(String(sub.externalUrl || ''))) {
+            if (subKind !== 'shortcode' && subType === 'external' && !isSafeExternalUrl(String(sub.externalUrl || ''))) {
               res.status(400).json({
                 error: `Sub-menu link "${subLabel}" must start with https:// or http://`,
               });
@@ -5299,6 +5371,15 @@ async function startServer() {
               id: sub.id || `sub-${crypto.randomUUID().slice(0, 6)}`,
               label: subLabel.slice(0, 48),
               linkType: subType,
+              itemKind: subKind,
+              shortcode: subKind === 'shortcode' ? subShortcode : undefined,
+              buttonBgColor: subKind === 'button' ? sanitizeHexOrEmpty(sub.buttonBgColor) : undefined,
+              buttonTextColor: subKind === 'button' ? sanitizeHexOrEmpty(sub.buttonTextColor) : undefined,
+              buttonVariant:
+                subKind === 'button' &&
+                (sub.buttonVariant === 'outline' || sub.buttonVariant === 'pill' || sub.buttonVariant === 'solid')
+                  ? sub.buttonVariant
+                  : undefined,
               categorySlug: sub.categorySlug ? String(sub.categorySlug).trim() : undefined,
               pageSlug: sub.pageSlug ? String(sub.pageSlug).trim() : undefined,
               externalUrl:
@@ -5313,8 +5394,17 @@ async function startServer() {
 
         sanitizedMenu.push({
           id: item.id || `menu-${crypto.randomUUID().slice(0, 6)}`,
-          label: label.slice(0, 40),
+          label: label.slice(0, 48),
           linkType,
+          itemKind,
+          shortcode: itemKind === 'shortcode' ? rawShortcode : undefined,
+          buttonBgColor: itemKind === 'button' ? sanitizeHexOrEmpty(item.buttonBgColor) : undefined,
+          buttonTextColor: itemKind === 'button' ? sanitizeHexOrEmpty(item.buttonTextColor) : undefined,
+          buttonVariant:
+            itemKind === 'button' &&
+            (item.buttonVariant === 'outline' || item.buttonVariant === 'pill' || item.buttonVariant === 'solid')
+              ? item.buttonVariant
+              : undefined,
           categorySlug: item.categorySlug ? String(item.categorySlug).trim() : undefined,
           pageSlug: item.pageSlug ? String(item.pageSlug).trim() : undefined,
           externalUrl: linkType === 'external' ? String(item.externalUrl || '').trim() : undefined,
@@ -5423,6 +5513,26 @@ async function startServer() {
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
       headerPreset: body.headerPreset ?? db.settings.headerPreset,
+      menuStyleId:
+        typeof body.menuStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.menuStyleId))
+          : db.settings.menuStyleId,
+      sideMenuStyleId:
+        typeof body.sideMenuStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.sideMenuStyleId))
+          : db.settings.sideMenuStyleId,
+      desktopSideMenuEnabled:
+        typeof body.desktopSideMenuEnabled === 'boolean'
+          ? body.desktopSideMenuEnabled
+          : db.settings.desktopSideMenuEnabled,
+      desktopSideMenuPosition:
+        body.desktopSideMenuPosition === 'right' || body.desktopSideMenuPosition === 'left'
+          ? body.desktopSideMenuPosition
+          : db.settings.desktopSideMenuPosition,
+      storeThemePresetId:
+        typeof body.storeThemePresetId === 'number'
+          ? Math.max(1, Math.min(200, body.storeThemePresetId))
+          : db.settings.storeThemePresetId,
       theme: body.theme ?? db.settings.theme,
       geolocationEnabled:
         typeof body.geolocationEnabled === 'boolean'

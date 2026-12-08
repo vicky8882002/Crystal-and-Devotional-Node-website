@@ -375,7 +375,23 @@ export interface EmailConfig {
 
 export type BannerMediaType = 'image' | 'video';
 
+export type BannerWidthMode = 'inherit' | 'full' | 'custom';
+
 export interface BannerBlock {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  targetCategory: string;
+  mediaType?: BannerMediaType;
+  imageUrl: string;
+  videoUrl?: string;
+  widthMode?: BannerWidthMode;
+  sidePaddingPx?: number;
+}
+
+export interface SummerBannerSlide {
+  id: string;
   eyebrow: string;
   title: string;
   subtitle: string;
@@ -396,6 +412,11 @@ export interface SummerBannerConfig {
   mediaType?: BannerMediaType;
   imageUrl: string;
   videoUrl?: string;
+  sliderEnabled?: boolean;
+  sliderAutoplaySeconds?: number;
+  slides?: SummerBannerSlide[];
+  widthMode?: BannerWidthMode;
+  sidePaddingPx?: number;
 }
 
 export interface CategoryHighlight {
@@ -475,10 +496,17 @@ export type MenuIconKey =
   | 'lantern'
   | 'kalash';
 
+export type MenuItemKind = 'link' | 'button' | 'shortcode';
+
 export interface MenuSubItemConfig {
   id: string;
   label: string;
   linkType: MenuLinkType;
+  itemKind?: MenuItemKind;
+  shortcode?: string;
+  buttonBgColor?: string;
+  buttonTextColor?: string;
+  buttonVariant?: 'solid' | 'outline' | 'pill';
   categorySlug?: string;
   pageSlug?: string;
   externalUrl?: string;
@@ -492,6 +520,11 @@ export interface MenuItemConfig {
   id: string;
   label: string;
   linkType: MenuLinkType;
+  itemKind?: MenuItemKind;
+  shortcode?: string;
+  buttonBgColor?: string;
+  buttonTextColor?: string;
+  buttonVariant?: 'solid' | 'outline' | 'pill';
   categorySlug?: string;
   pageSlug?: string;
   externalUrl?: string;
@@ -892,9 +925,48 @@ export interface OrderVendorSplit {
   payoutStatus: 'pending' | 'paid';
 }
 
+export type BrandLogoDisplayMode =
+  | 'icon_with_text'
+  | 'image_only'
+  | 'split_horizontal'
+  | 'split_vertical';
+
+export interface BrandLogoStyleConfig {
+  displayMode: BrandLogoDisplayMode;
+  logoImageSizePx: number;
+  logoIconSizePx: number;
+  titleTextOverride?: string;
+  subtitleTextOverride?: string;
+  showSubtext?: boolean;
+  titleFont?: string;
+  titleSizePx?: number;
+  titleColor?: string;
+  titleBold?: boolean;
+  titleItalic?: boolean;
+  titleUnderline?: boolean;
+  titleUppercase?: boolean;
+  subtextFont?: string;
+  subtextSizePx?: number;
+  subtextColor?: string;
+  subtextBold?: boolean;
+  subtextItalic?: boolean;
+  subtextUnderline?: boolean;
+  subtextUppercase?: boolean;
+}
+
+export interface LayoutSpacingConfig {
+  pageSidePaddingPx: number;
+  heroBannerWidthMode: 'full' | 'custom';
+  heroBannerSidePaddingPx: number;
+  sectionBannersWidthMode: 'match_page' | 'full' | 'custom';
+  sectionBannersSidePaddingPx: number;
+}
+
 export interface HomepageContent {
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
+  brandLogoStyle?: BrandLogoStyleConfig;
+  layoutSpacing?: LayoutSpacingConfig;
   topHeader?: TopHeaderCmsConfig;
   festivalBackdrop?: FestivalBackdropConfig;
   pageCountdown?: PageCountdownConfig;
@@ -1147,6 +1219,11 @@ export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
   headerPreset?: EcommerceMenuPresetId;
+  menuStyleId?: number; // 1..100
+  sideMenuStyleId?: number; // 1..100
+  desktopSideMenuEnabled?: boolean;
+  desktopSideMenuPosition?: 'left' | 'right';
+  storeThemePresetId?: number; // 1..200
   theme?: ThemeTypographyAndColorConfig;
   geolocationEnabled: boolean;
   hideOutOfStock: boolean;

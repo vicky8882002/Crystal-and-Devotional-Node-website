@@ -1,4 +1,5 @@
 import type {
+  BrandLogoStyleConfig,
   CategoryHighlight,
   EcommerceMenuPresetId,
   ElementorSection,
@@ -10,12 +11,48 @@ import type {
   FooterWidgetType,
   HomepageContent,
   HomepageSectionItem,
+  LayoutSpacingConfig,
   MenuItemConfig,
   MultiSellerConfig,
   SocialPlatform,
   ThemeTypographyAndColorConfig,
   TopHeaderCmsConfig,
 } from './storeTypes.ts';
+
+export const DEFAULT_BRAND_LOGO_STYLE: BrandLogoStyleConfig = {
+  displayMode: 'icon_with_text',
+  logoImageSizePx: 40,
+  logoIconSizePx: 24,
+  titleTextOverride: '',
+  subtitleTextOverride: '',
+  showSubtext: true,
+  titleFont: 'Cormorant Garamond',
+  titleSizePx: 24,
+  titleColor: '',
+  titleBold: true,
+  titleItalic: false,
+  titleUnderline: false,
+  titleUppercase: false,
+  subtextFont: 'Plus Jakarta Sans',
+  subtextSizePx: 10,
+  subtextColor: '',
+  subtextBold: true,
+  subtextItalic: false,
+  subtextUnderline: false,
+  subtextUppercase: true,
+};
+
+export const DEFAULT_LAYOUT_SPACING: LayoutSpacingConfig = {
+  pageSidePaddingPx: 15,
+  heroBannerWidthMode: 'custom',
+  heroBannerSidePaddingPx: 15,
+  sectionBannersWidthMode: 'match_page',
+  sectionBannersSidePaddingPx: 15,
+};
+
+/** 8px on mobile (<640px), 10px on small screens, exact 15px default on md+ desktop */
+export const STORE_PAGE_CONTAINER_CLASS =
+  'w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto';
 
 export const DEFAULT_THEME_CONFIG: ThemeTypographyAndColorConfig = {
   headerBgColor: '#FAF7F2',
@@ -52,13 +89,21 @@ export const THEME_FONT_OPTIONS: FontOption[] = [
   {name: 'Playfair Display', stack: "'Playfair Display', Georgia, serif", category: 'serif'},
   {name: 'Cinzel', stack: "'Cinzel', Georgia, serif", category: 'serif'},
   {name: 'Fraunces', stack: "'Fraunces', Georgia, serif", category: 'serif'},
+  {name: 'Bodoni Moda', stack: "'Bodoni Moda', Georgia, serif", category: 'serif'},
   {name: 'Lora', stack: "'Lora', Georgia, serif", category: 'serif'},
   {name: 'Source Serif 4', stack: "'Source Serif 4', Georgia, serif", category: 'serif'},
   {name: 'Plus Jakarta Sans', stack: "'Plus Jakarta Sans', system-ui, sans-serif", category: 'sans'},
   {name: 'DM Sans', stack: "'DM Sans', system-ui, sans-serif", category: 'sans'},
   {name: 'Manrope', stack: "'Manrope', system-ui, sans-serif", category: 'sans'},
   {name: 'Outfit', stack: "'Outfit', system-ui, sans-serif", category: 'sans'},
+  {name: 'Inter', stack: "'Inter', system-ui, sans-serif", category: 'sans'},
+  {name: 'Oswald', stack: "'Oswald', system-ui, sans-serif", category: 'sans'},
+  {name: 'Barlow Condensed', stack: "'Barlow Condensed', system-ui, sans-serif", category: 'sans'},
+  {name: 'Space Grotesk', stack: "'Space Grotesk', system-ui, sans-serif", category: 'sans'},
+  {name: 'Archivo', stack: "'Archivo', system-ui, sans-serif", category: 'sans'},
+  {name: 'IBM Plex Sans', stack: "'IBM Plex Sans', system-ui, sans-serif", category: 'sans'},
   {name: 'JetBrains Mono', stack: "'JetBrains Mono', monospace", category: 'mono'},
+  {name: 'Roboto Mono', stack: "'Roboto Mono', monospace", category: 'mono'},
 ];
 
 export function resolveFontStack(fontName?: string, fallback = "'Plus Jakarta Sans', sans-serif"): string {

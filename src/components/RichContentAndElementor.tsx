@@ -641,8 +641,8 @@ export function ElementorSectionRenderer({
             <div
               className={
                 sec.fullWidth
-                  ? 'w-full px-3.5 sm:px-5 md:px-6'
-                  : 'w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8'
+                  ? 'w-full px-0'
+                  : 'w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto'
               }
             >
               <div className={`grid ${colGridClass} gap-6 items-start`}>

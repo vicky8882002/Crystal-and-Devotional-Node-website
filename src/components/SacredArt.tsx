@@ -13,8 +13,13 @@ import {
   Truck,
   User,
 } from 'lucide-react';
-import type {ReactNode} from 'react';
-import type {BrandLogoPreset, MenuIconKey} from '../lib/storeTypes.ts';
+import type {CSSProperties, ReactNode} from 'react';
+import type {
+  BrandLogoPreset,
+  BrandLogoStyleConfig,
+  MenuIconKey,
+} from '../lib/storeTypes.ts';
+import {DEFAULT_BRAND_LOGO_STYLE, resolveFontStack} from '../lib/themeAndBuilder.ts';
 
 export interface SacredIconMeta {
   key: MenuIconKey;
@@ -73,68 +78,90 @@ export function BrandLogoMark({
   logoPreset = 'lotus',
   alt = 'Advitya Sanatani Store',
   size = 'md',
+  imageSizePx,
+  iconSizePx,
 }: {
   logoUrl?: string;
   logoPreset?: BrandLogoPreset;
   alt?: string;
   size?: 'sm' | 'md';
+  imageSizePx?: number;
+  iconSizePx?: number;
 }) {
   const dim = size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
   if (logoUrl && logoUrl.trim()) {
+    const hasCustomImgPx = typeof imageSizePx === 'number' && imageSizePx > 0;
     return (
       <img
         src={logoUrl}
         alt={alt}
-        className={`${dim} rounded-md object-contain border border-[#E4D9C8] bg-[#FAF7F2] shrink-0`}
+        style={
+          hasCustomImgPx
+            ? {
+                height: `${imageSizePx}px`,
+                width: 'auto',
+                maxWidth: `${Math.max(Math.round(imageSizePx * 3.5), 140)}px`,
+              }
+            : undefined
+        }
+        className={
+          hasCustomImgPx
+            ? 'rounded-md object-contain shrink-0'
+            : `${dim} rounded-md object-contain border border-[#E4D9C8] bg-[#FAF7F2] shrink-0`
+        }
       />
     );
   }
-  if (logoPreset === 'angel') {
+
+  const hasCustomIconPx = typeof iconSizePx === 'number' && iconSizePx > 0;
+  const resolvedIconPx = hasCustomIconPx ? iconSizePx : size === 'sm' ? 20 : 24;
+  const badgePx = Math.max(24, Math.round(resolvedIconPx + (size === 'sm' ? 8 : 12)));
+  const badgeStyle: CSSProperties | undefined = hasCustomIconPx
+    ? {width: `${badgePx}px`, height: `${badgePx}px`}
+    : undefined;
+  const innerStyle: CSSProperties | undefined = hasCustomIconPx
+    ? {width: `${resolvedIconPx}px`, height: `${resolvedIconPx}px`}
+    : undefined;
+
+  if (logoPreset === 'angel' || logoPreset === 'om' || logoPreset === 'cross' || logoPreset === 'tarot') {
+    const keyMap: Record<'angel' | 'om' | 'cross' | 'tarot', MenuIconKey> = {
+      angel: 'angel',
+      om: 'om',
+      cross: 'cross',
+      tarot: 'tarot_card',
+    };
     return (
       <span
-        className={`${dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
+        style={badgeStyle}
+        className={`${hasCustomIconPx ? '' : dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
         aria-hidden="true"
       >
-        <MenuIconGraphic iconKey="angel" className={size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'} />
+        <span
+          style={innerStyle}
+          className={
+            hasCustomIconPx
+              ? 'inline-flex items-center justify-center'
+              : `inline-flex items-center justify-center ${size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'}`
+          }
+        >
+          <MenuIconGraphic iconKey={keyMap[logoPreset]} className="w-full h-full" />
+        </span>
       </span>
     );
   }
-  if (logoPreset === 'om') {
-    return (
-      <span
-        className={`${dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
-        aria-hidden="true"
-      >
-        <MenuIconGraphic iconKey="om" className={size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'} />
-      </span>
-    );
-  }
-  if (logoPreset === 'cross') {
-    return (
-      <span
-        className={`${dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
-        aria-hidden="true"
-      >
-        <MenuIconGraphic iconKey="cross" className={size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'} />
-      </span>
-    );
-  }
-  if (logoPreset === 'tarot') {
-    return (
-      <span
-        className={`${dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
-        aria-hidden="true"
-      >
-        <MenuIconGraphic iconKey="tarot_card" className={size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'} />
-      </span>
-    );
-  }
+
   return (
     <span
-      className={`${dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
+      style={badgeStyle}
+      className={`${hasCustomIconPx ? '' : dim} rounded-md bg-[#F3ECE1] border border-[#DFD1B8] inline-flex items-center justify-center shrink-0 text-[#7A241D]`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 36 36" className="w-6 h-6" fill="none">
+      <svg
+        viewBox="0 0 36 36"
+        style={innerStyle}
+        className={hasCustomIconPx ? '' : size === 'sm' ? 'w-5 h-5' : 'w-6 h-6'}
+        fill="none"
+      >
         <circle cx="18" cy="18" r="15.5" stroke="#B58938" strokeWidth="1.2" strokeDasharray="2 2" />
         <path d="M18 7C16 11.5 15.5 14.5 18 19C20.5 14.5 20 11.5 18 7Z" fill="#7A241D" />
         <path d="M18 19C13.5 17 10.5 13 9.5 10C12 10 15.2 12.2 18 19Z" fill="#B58938" opacity="0.9" />
@@ -146,6 +173,153 @@ export function BrandLogoMark({
           fill="#FAF7F2"
         />
       </svg>
+    </span>
+  );
+}
+
+export function BrandLockup({
+  websiteName,
+  websiteTagline,
+  brandLogoUrl,
+  brandLogoPreset = 'lotus',
+  logoStyle,
+  defaultTitleColor,
+  defaultSubtextColor,
+  compact = false,
+  align = 'left',
+}: {
+  websiteName: string;
+  websiteTagline?: string;
+  brandLogoUrl?: string;
+  brandLogoPreset?: BrandLogoPreset;
+  logoStyle?: BrandLogoStyleConfig;
+  defaultTitleColor?: string;
+  defaultSubtextColor?: string;
+  compact?: boolean;
+  align?: 'left' | 'center';
+}) {
+  const cfg: BrandLogoStyleConfig = {
+    ...DEFAULT_BRAND_LOGO_STYLE,
+    ...(logoStyle || {}),
+  };
+
+  const titleText = cfg.titleTextOverride?.trim() || websiteName;
+  const subText = cfg.subtitleTextOverride?.trim() || websiteTagline || '';
+  const showSub = cfg.showSubtext !== false && Boolean(subText);
+
+  const imagePx = compact
+    ? Math.min(cfg.logoImageSizePx || 40, 44)
+    : Math.max(20, Math.min(180, cfg.logoImageSizePx || 40));
+  const iconPx = compact
+    ? Math.min(cfg.logoIconSizePx || 24, 28)
+    : Math.max(14, Math.min(110, cfg.logoIconSizePx || 24));
+  const titlePx = compact
+    ? Math.min(cfg.titleSizePx || 22, 18)
+    : Math.max(12, Math.min(60, cfg.titleSizePx || 24));
+  const subPx = compact
+    ? Math.min(cfg.subtextSizePx || 10, 10)
+    : Math.max(8, Math.min(28, cfg.subtextSizePx || 10));
+
+  const titleInlineStyle: CSSProperties = {
+    fontFamily: resolveFontStack(cfg.titleFont, "'Cormorant Garamond', Georgia, serif"),
+    fontSize: `${titlePx}px`,
+    color: cfg.titleColor || defaultTitleColor || '#1F1A16',
+    fontWeight: cfg.titleBold === false ? 400 : 700,
+    fontStyle: cfg.titleItalic ? 'italic' : 'normal',
+    textDecoration: cfg.titleUnderline ? 'underline' : 'none',
+    textTransform: cfg.titleUppercase ? 'uppercase' : 'none',
+    lineHeight: 1.08,
+  };
+
+  const subInlineStyle: CSSProperties = {
+    fontFamily: resolveFontStack(cfg.subtextFont, "'Plus Jakarta Sans', sans-serif"),
+    fontSize: `${subPx}px`,
+    color: cfg.subtextColor || defaultSubtextColor || '#7A241D',
+    fontWeight: cfg.subtextBold === false ? 400 : 600,
+    fontStyle: cfg.subtextItalic ? 'italic' : 'normal',
+    textDecoration: cfg.subtextUnderline ? 'underline' : 'none',
+    textTransform: cfg.subtextUppercase === false ? 'none' : 'uppercase',
+    lineHeight: 1.25,
+  };
+
+  const markNode = (
+    <BrandLogoMark
+      logoUrl={brandLogoUrl}
+      logoPreset={brandLogoPreset}
+      alt={titleText}
+      size={compact ? 'sm' : 'md'}
+      imageSizePx={imagePx}
+      iconSizePx={iconPx}
+    />
+  );
+
+  if (cfg.displayMode === 'image_only') {
+    return (
+      <span className="inline-flex items-center justify-center shrink-0">
+        {markNode}
+        <span className="sr-only">{titleText}</span>
+      </span>
+    );
+  }
+
+  if (cfg.displayMode === 'split_vertical') {
+    return (
+      <span className="inline-flex flex-col items-center text-center gap-1 min-w-0">
+        {markNode}
+        <span className="flex flex-col items-center leading-none min-w-0">
+          <span style={titleInlineStyle} className="tracking-tight truncate max-w-[260px] sm:max-w-none">
+            {titleText}
+          </span>
+          {showSub && (
+            <span style={subInlineStyle} className="tracking-[0.14em] truncate max-w-[260px] sm:max-w-none mt-0.5">
+              {subText}
+            </span>
+          )}
+        </span>
+      </span>
+    );
+  }
+
+  if (cfg.displayMode === 'split_horizontal') {
+    return (
+      <span
+        className={`inline-flex items-center gap-2.5 sm:gap-3 min-w-0 ${
+          align === 'center' ? 'justify-center text-left' : 'text-left'
+        }`}
+      >
+        {markNode}
+        <span className="w-px self-stretch bg-[#CDBEAA]/80 my-0.5 shrink-0" aria-hidden="true" />
+        <span className="flex flex-col leading-none min-w-0">
+          <span style={titleInlineStyle} className="tracking-tight truncate max-w-[175px] sm:max-w-none">
+            {titleText}
+          </span>
+          {showSub && (
+            <span style={subInlineStyle} className="tracking-[0.14em] truncate max-w-[175px] sm:max-w-none mt-0.5">
+              {subText}
+            </span>
+          )}
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 sm:gap-2.5 min-w-0 ${
+        align === 'center' ? 'justify-center text-left' : 'text-left'
+      }`}
+    >
+      {markNode}
+      <span className="flex flex-col leading-none min-w-0">
+        <span style={titleInlineStyle} className="tracking-tight truncate max-w-[165px] sm:max-w-none">
+          {titleText}
+        </span>
+        {showSub && (
+          <span style={subInlineStyle} className="tracking-[0.14em] truncate max-w-[165px] sm:max-w-none mt-0.5">
+            {subText}
+          </span>
+        )}
+      </span>
     </span>
   );
 }

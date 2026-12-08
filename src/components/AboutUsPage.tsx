@@ -14,7 +14,7 @@ export function AboutUsPage({
   onBrowseCatalog,
 }: AboutUsPageProps) {
   return (
-    <main className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 py-12 space-y-14">
+    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12 space-y-14">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-xl overflow-hidden">
         <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center">
           <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-2">

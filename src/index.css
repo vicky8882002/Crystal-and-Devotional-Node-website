@@ -44,6 +44,42 @@
   color: var(--theme-h2-color, #1F1A16);
 }
 
+/* Global Storefront Theme Shift Propagation (200 E-Commerce Themes) */
+#storefront-shell main .bg-\[\#7A241D\],
+#storefront-shell section .bg-\[\#7A241D\] {
+  background-color: var(--theme-accent, #7A241D);
+  color: var(--theme-accent-fg, #FAF7F2);
+}
+
+#storefront-shell main .text-\[\#7A241D\],
+#storefront-shell section .text-\[\#7A241D\] {
+  color: var(--theme-accent, #7A241D);
+}
+
+#storefront-shell main .border-\[\#E4D9C8\],
+#storefront-shell section .border-\[\#E4D9C8\] {
+  border-color: var(--theme-border-color, #E4D9C8);
+}
+
+#storefront-shell main article.bg-white,
+#storefront-shell section article.bg-white,
+#storefront-shell main .bg-white.border,
+#storefront-shell section .bg-white.border {
+  background-color: var(--theme-surface-bg, #FFFFFF);
+}
+
+#storefront-shell main .text-\[\#1F1A16\],
+#storefront-shell section .text-\[\#1F1A16\] {
+  color: var(--theme-body-color, #1F1A16);
+}
+
+#storefront-shell main .text-\[\#6B5E52\],
+#storefront-shell section .text-\[\#6B5E52\],
+#storefront-shell main .text-\[\#4A3F35\],
+#storefront-shell section .text-\[\#4A3F35\] {
+  color: var(--theme-muted-color, #6B5E52);
+}
+
 @media (min-width: 768px) {
   #storefront-shell h1 {
     font-size: var(--theme-h1-size, 44px);

@@ -15,6 +15,7 @@ import {
   CURRENCY_META,
   formatCurrency,
   type BrandLogoPreset,
+  type BrandLogoStyleConfig,
   type CurrencyCode,
   type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
@@ -29,11 +30,14 @@ import {
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
   getMenuPresetSpec,
+  STORE_PAGE_CONTAINER_CLASS,
 } from '../lib/themeAndBuilder.ts';
+import {getMenuStylePreset, getSideMenuStylePreset} from '../lib/designPresets.ts';
 import {tUi} from '../lib/validationAndPricing.ts';
 import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
+import {MenuShortcodeRenderer, type MenuShortcodeContext} from './MenuShortcodeRenderer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
-import {BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
+import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 
 export type ActiveRoute =
   | {page: 'home'}
@@ -60,7 +64,11 @@ interface NavbarProps {
   customerName?: string;
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
+  brandLogoStyle?: BrandLogoStyleConfig;
   headerPreset?: EcommerceMenuPresetId;
+  menuStyleId?: number;
+  sideMenuStyleId?: number;
+  supportPhone?: string;
   theme?: ThemeTypographyAndColorConfig;
   topHeader?: TopHeaderCmsConfig;
   multiSellerEnabled?: boolean;
@@ -86,7 +94,11 @@ export function Navbar({
   customerName,
   brandLogoUrl,
   brandLogoPreset = 'lotus',
+  brandLogoStyle,
   headerPreset = 'sanctum_classic',
+  menuStyleId = 1,
+  sideMenuStyleId = 1,
+  supportPhone,
   theme,
   topHeader,
   multiSellerEnabled = false,
@@ -108,6 +120,9 @@ export function Navbar({
   const dropdownContainerRef = useRef<HTMLDivElement | null>(null);
 
   const preset = getMenuPresetSpec(headerPreset);
+  const menuStyle = getMenuStylePreset(menuStyleId);
+  const drawerSideStyle = getSideMenuStylePreset(sideMenuStyleId);
+  const hasCustomMenuStyle = (menuStyleId || 1) > 1;
   const activeTheme = theme || DEFAULT_THEME_CONFIG;
   const activeTopHeader = {...DEFAULT_TOP_HEADER_CMS, ...(topHeader || {})};
   const activeCurrencies: CurrencyCode[] =
@@ -210,24 +225,181 @@ export function Navbar({
     onSelectProduct(slug);
   }
 
+  const shortcodeCtx: MenuShortcodeContext = {
+    cartCount,
+    currency,
+    enabledCurrencies: activeCurrencies,
+    supportPhone,
+    accentColor: hasCustomMenuStyle ? menuStyle.accentColor : activeTheme.headerAccentColor,
+    textColor: hasCustomMenuStyle ? menuStyle.textColor : activeTheme.headerTextColor,
+    onChangeCurrency,
+    onOpenCart,
+    onOpenSearch: () => setSearchOpen(true),
+    onNavigate: (route) => {
+      setMobileMenuOpen(false);
+      setOpenDropdownId(null);
+      onNavigate(route);
+    },
+  };
+
+  function getLinkStyleClass(isActive: boolean): {className: string; style: Record<string, string | undefined>} {
+    const shape = menuStyle.archetype.linkShape;
+    const textCaseClass =
+      preset.uppercaseLinks || menuStyle.archetype.uppercase
+        ? 'uppercase tracking-wider text-[11px]'
+        : 'text-[13px]';
+    const textCol = hasCustomMenuStyle ? menuStyle.textColor : activeTheme.headerTextColor;
+    const accentCol = hasCustomMenuStyle ? menuStyle.accentColor : activeTheme.headerAccentColor;
+
+    if (shape === 'pill' || shape === 'floating_tab' || shape === 'cta_pill') {
+      return {
+        className: `rounded-full ${menuStyle.archetype.denseSpacing ? 'px-2.5 py-1' : 'px-3.5 py-1.5'} font-medium transition-all ${textCaseClass} ${
+          isActive ? 'font-semibold shadow-xs' : 'hover:bg-black/5'
+        }`,
+        style: isActive
+          ? {backgroundColor: menuStyle.activeBgColor, color: menuStyle.activeTextColor}
+          : {color: textCol},
+      };
+    }
+
+    if (shape === 'segmented' || shape === 'double_rule') {
+      return {
+        className: `rounded-none border-r last:border-r-0 ${menuStyle.archetype.denseSpacing ? 'px-3 py-1.5' : 'px-4 py-2'} font-semibold transition-colors ${textCaseClass}`,
+        style: isActive
+          ? {
+              backgroundColor: menuStyle.activeBgColor,
+              color: menuStyle.activeTextColor,
+              borderColor: menuStyle.borderColor,
+            }
+          : {color: textCol, borderColor: menuStyle.borderColor},
+      };
+    }
+
+    if (shape === 'bracket') {
+      return {
+        className: `rounded-md px-3 py-1.5 font-medium border transition-colors ${textCaseClass}`,
+        style: isActive
+          ? {borderColor: accentCol, color: accentCol, fontWeight: '600'}
+          : {borderColor: 'transparent', color: textCol},
+      };
+    }
+
+    if (shape === 'icon_badge') {
+      return {
+        className: `rounded-lg px-2.5 py-1.5 font-medium border transition-colors ${textCaseClass}`,
+        style: isActive
+          ? {
+              backgroundColor: menuStyle.activeBgColor,
+              color: menuStyle.activeTextColor,
+              borderColor: menuStyle.accentColor,
+            }
+          : {
+              borderColor: menuStyle.borderColor,
+              color: textCol,
+            },
+      };
+    }
+
+    return {
+      className: `px-2.5 py-1.5 font-medium transition-opacity ${textCaseClass} ${
+        isActive ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'
+      }`,
+      style: {color: isActive ? accentCol : textCol},
+    };
+  }
+
   function renderNavItems(darkTextSurface = false, limit?: number) {
     const itemsToShow = typeof limit === 'number' ? visibleMenu.slice(0, limit) : visibleMenu;
     return itemsToShow.map((item) => {
+      const itemKind = item.itemKind || 'link';
       const subItems = (item.children || []).filter((s) => s.enabled !== false);
       const hasSub = subItems.length > 0;
       const active = resolveIsActive(item.linkType, item.categorySlug, item.pageSlug);
       const isOpen = openDropdownId === item.id;
-      const showIcon = preset.showIcons || item.iconKey === 'angel' || item.iconKey === 'om';
+      const showIcon =
+        preset.showIcons ||
+        menuStyle.archetype.linkShape === 'icon_badge' ||
+        item.iconKey === 'angel' ||
+        item.iconKey === 'om';
 
       const baseLinkColor = darkTextSurface
         ? active
           ? '#F2D89B'
           : '#FAF7F2'
         : active || isOpen
-          ? activeTheme.headerAccentColor
-          : activeTheme.headerTextColor;
+          ? hasCustomMenuStyle
+            ? menuStyle.accentColor
+            : activeTheme.headerAccentColor
+          : hasCustomMenuStyle
+            ? menuStyle.textColor
+            : activeTheme.headerTextColor;
 
-      const textCaseClass = preset.uppercaseLinks ? 'uppercase tracking-wider text-[11px]' : 'text-[13px]';
+      const shapeVisual = darkTextSurface
+        ? {
+            className: `px-2.5 py-1.5 font-medium transition-opacity ${
+              preset.uppercaseLinks ? 'uppercase tracking-wider text-[11px]' : 'text-[13px]'
+            } ${active || isOpen ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'}`,
+            style: {color: baseLinkColor},
+          }
+        : getLinkStyleClass(active || isOpen);
+
+      if (itemKind === 'shortcode') {
+        return (
+          <div key={item.id} className="inline-flex items-center shrink-0 px-1">
+            <MenuShortcodeRenderer
+              shortcode={item.shortcode}
+              fallbackLabel={item.label}
+              ctx={shortcodeCtx}
+              compact
+            />
+          </div>
+        );
+      }
+
+      if (itemKind === 'button') {
+        const btnBg =
+          item.buttonBgColor ||
+          (hasCustomMenuStyle ? menuStyle.accentColor : activeTheme.headerAccentColor);
+        const btnTxt = item.buttonTextColor || '#FFFFFF';
+        const isOutline = item.buttonVariant === 'outline';
+        const radiusClass =
+          item.buttonVariant === 'pill'
+            ? 'rounded-full'
+            : item.buttonVariant === 'solid'
+              ? 'rounded-md'
+              : 'rounded-full';
+        const btnStyle = isOutline
+          ? {borderColor: btnBg, color: darkTextSurface ? '#FAF7F2' : btnBg, borderWidth: '1.5px'}
+          : {backgroundColor: btnBg, color: btnTxt};
+
+        if (item.linkType === 'external' && item.externalUrl) {
+          return (
+            <a
+              key={item.id}
+              href={item.externalUrl}
+              target={item.openInNewTab ? '_blank' : undefined}
+              rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
+              style={btnStyle}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold shadow-xs hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 ${radiusClass}`}
+            >
+              <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-3.5 h-3.5" />
+              <span>{item.label}</span>
+            </a>
+          );
+        }
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => handleNavAction(item.linkType, item.categorySlug, item.pageSlug)}
+            style={btnStyle}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold shadow-xs hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${radiusClass}`}
+          >
+            <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-3.5 h-3.5" />
+            <span>{item.label}</span>
+          </button>
+        );
+      }
 
       if (item.linkType === 'external' && item.externalUrl && !hasSub) {
         return (
@@ -236,8 +408,8 @@ export function Navbar({
             href={item.externalUrl}
             target={item.openInNewTab ? '_blank' : undefined}
             rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
-            style={{color: baseLinkColor}}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 ${textCaseClass}`}
+            style={shapeVisual.style}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${shapeVisual.className}`}
           >
             {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
             <span>{item.label}</span>
@@ -257,10 +429,8 @@ export function Navbar({
               type="button"
               onClick={() => setOpenDropdownId((curr) => (curr === item.id ? null : item.id))}
               aria-expanded={isOpen}
-              style={{color: baseLinkColor}}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${textCaseClass} ${
-                active || isOpen ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'
-              }`}
+              style={shapeVisual.style}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${shapeVisual.className}`}
             >
               {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
               <span>{item.label}</span>
@@ -284,8 +454,50 @@ export function Navbar({
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {subItems.map((sub: MenuSubItemConfig) =>
-                    sub.linkType === 'external' && sub.externalUrl ? (
+                  {subItems.map((sub: MenuSubItemConfig) => {
+                    if (sub.itemKind === 'shortcode') {
+                      return (
+                        <div key={sub.id} className="px-2 py-1.5">
+                          <MenuShortcodeRenderer
+                            shortcode={sub.shortcode}
+                            fallbackLabel={sub.label}
+                            ctx={shortcodeCtx}
+                            compact
+                          />
+                        </div>
+                      );
+                    }
+                    if (sub.itemKind === 'button') {
+                      const subBg = sub.buttonBgColor || activeTheme.headerAccentColor;
+                      const subTxt = sub.buttonTextColor || '#FFFFFF';
+                      return sub.linkType === 'external' && sub.externalUrl ? (
+                        <a
+                          key={sub.id}
+                          href={sub.externalUrl}
+                          target={sub.openInNewTab ? '_blank' : undefined}
+                          rel={sub.openInNewTab ? 'noopener noreferrer' : undefined}
+                          style={{backgroundColor: subBg, color: subTxt}}
+                          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg shadow-xs hover:opacity-90"
+                        >
+                          <MenuIconGraphic iconKey={sub.iconKey} iconUrl={sub.iconUrl} className="w-3.5 h-3.5" />
+                          <span className="truncate">{sub.label}</span>
+                        </a>
+                      ) : (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() =>
+                            handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
+                          }
+                          style={{backgroundColor: subBg, color: subTxt}}
+                          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg shadow-xs hover:opacity-90 cursor-pointer"
+                        >
+                          <MenuIconGraphic iconKey={sub.iconKey} iconUrl={sub.iconUrl} className="w-3.5 h-3.5" />
+                          <span className="truncate">{sub.label}</span>
+                        </button>
+                      );
+                    }
+                    return sub.linkType === 'external' && sub.externalUrl ? (
                       <a
                         key={sub.id}
                         href={sub.externalUrl}
@@ -316,8 +528,8 @@ export function Navbar({
                         />
                         <span className="truncate">{sub.label}</span>
                       </button>
-                    ),
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -354,10 +566,8 @@ export function Navbar({
           key={item.id}
           type="button"
           onClick={() => handleNavAction(item.linkType, item.categorySlug, item.pageSlug)}
-          style={{color: baseLinkColor}}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-medium transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${textCaseClass} ${
-            active ? 'font-semibold underline underline-offset-4' : 'hover:opacity-80'
-          }`}
+          style={shapeVisual.style}
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${shapeVisual.className}`}
         >
           {showIcon && <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} />}
           <span>{item.label}</span>
@@ -490,7 +700,7 @@ export function Navbar({
 
         {/* Main Top Row — Adapts dynamically across 15 E-Commerce Menu Presets */}
         <div
-          className={`w-full px-3.5 sm:px-5 md:px-4 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 h-16 flex items-center justify-between gap-3 ${
+          className={`${STORE_PAGE_CONTAINER_CLASS} min-h-16 py-2 flex items-center justify-between gap-3 ${
             preset.navLayout === 'luxury_gold_emblem' ? 'border-b border-[#B58938]/50' : ''
           }`}
         >
@@ -509,23 +719,17 @@ export function Navbar({
               <button
                 type="button"
                 onClick={() => handleNavAction('home')}
-                className="flex items-center gap-2 sm:gap-2.5 text-left group cursor-pointer shrink-0 min-w-0"
+                className="flex items-center text-left group cursor-pointer shrink-0 min-w-0"
               >
-                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} />
-                <div className="flex flex-col leading-none min-w-0">
-                  <span
-                    style={{color: activeTheme.headerTextColor}}
-                    className="font-display text-base sm:text-2xl font-bold tracking-tight transition-colors truncate max-w-[165px] sm:max-w-none"
-                  >
-                    {websiteName}
-                  </span>
-                  <span
-                    style={{color: activeTheme.headerAccentColor}}
-                    className="text-[9px] sm:text-[10px] tracking-[0.14em] uppercase font-semibold truncate max-w-[165px] sm:max-w-none"
-                  >
-                    {websiteTagline}
-                  </span>
-                </div>
+                <BrandLockup
+                  websiteName={websiteName}
+                  websiteTagline={websiteTagline}
+                  brandLogoUrl={brandLogoUrl}
+                  brandLogoPreset={brandLogoPreset}
+                  logoStyle={brandLogoStyle}
+                  defaultTitleColor={activeTheme.headerTextColor}
+                  defaultSubtextColor={activeTheme.headerAccentColor}
+                />
               </button>
             )}
 
@@ -537,15 +741,18 @@ export function Navbar({
               <button
                 type="button"
                 onClick={() => handleNavAction('home')}
-                className="flex lg:hidden items-center gap-2 text-left cursor-pointer min-w-0"
+                className="flex lg:hidden items-center text-left cursor-pointer min-w-0"
               >
-                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
-                <span
-                  style={{color: activeTheme.headerTextColor}}
-                  className="font-display text-base font-bold truncate"
-                >
-                  {websiteName}
-                </span>
+                <BrandLockup
+                  websiteName={websiteName}
+                  websiteTagline={websiteTagline}
+                  brandLogoUrl={brandLogoUrl}
+                  brandLogoPreset={brandLogoPreset}
+                  logoStyle={brandLogoStyle}
+                  defaultTitleColor={activeTheme.headerTextColor}
+                  defaultSubtextColor={activeTheme.headerAccentColor}
+                  compact
+                />
               </button>
             )}
           </div>
@@ -555,23 +762,18 @@ export function Navbar({
             <button
               type="button"
               onClick={() => handleNavAction('home')}
-              className="hidden lg:flex items-center gap-2.5 text-center group cursor-pointer shrink-0"
+              className="hidden lg:flex items-center text-center group cursor-pointer shrink-0"
             >
-              <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} />
-              <div className="flex flex-col leading-none text-left">
-                <span
-                  style={{color: activeTheme.headerTextColor}}
-                  className="font-display text-2xl font-bold tracking-tight"
-                >
-                  {websiteName}
-                </span>
-                <span
-                  style={{color: activeTheme.headerAccentColor}}
-                  className="text-[10px] tracking-[0.16em] uppercase font-semibold"
-                >
-                  {websiteTagline}
-                </span>
-              </div>
+              <BrandLockup
+                websiteName={websiteName}
+                websiteTagline={websiteTagline}
+                brandLogoUrl={brandLogoUrl}
+                brandLogoPreset={brandLogoPreset}
+                logoStyle={brandLogoStyle}
+                defaultTitleColor={activeTheme.headerTextColor}
+                defaultSubtextColor={activeTheme.headerAccentColor}
+                align="center"
+              />
             </button>
           )}
 
@@ -661,21 +863,29 @@ export function Navbar({
           </div>
         </div>
 
-        {/* Dedicated Desktop Second Row (for Classic, Marketplace, Utility Icon Strip, Gold Emblem, Obsidian Dark) */}
+        {/* Dedicated Desktop Second Row (Adapts across 15 Layouts x 100 Menu Styles) */}
         {!isSingleRowInline && !isCenteredLogoSplit && !isDrawerOnly && (
           <div
             ref={dropdownContainerRef}
             style={{
-              backgroundColor: isDarkNavBar ? '#141210' : activeTheme.headerBgColor,
-              borderColor: activeTheme.headerBorderColor,
+              backgroundColor: isDarkNavBar
+                ? '#141210'
+                : hasCustomMenuStyle
+                  ? menuStyle.barBgColor
+                  : activeTheme.headerBgColor,
+              borderColor: hasCustomMenuStyle ? menuStyle.borderColor : activeTheme.headerBorderColor,
             }}
-            className="hidden lg:block border-t"
+            className={`hidden lg:block border-t ${
+              menuStyle.archetype.linkShape === 'double_rule' ? 'border-b-2' : ''
+            } ${menuStyle.archetype.barShadow ? 'shadow-xs' : ''}`}
           >
             <nav
-              className="w-full px-3.5 sm:px-5 md:px-4 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 py-1.5"
+              className={`${STORE_PAGE_CONTAINER_CLASS} flex items-center justify-center flex-wrap ${
+                menuStyle.archetype.showDividers ? 'gap-0' : 'gap-x-2 gap-y-1'
+              } py-1.5`}
               aria-label="Main navigation"
             >
-              {renderNavItems(isDarkNavBar)}
+              {renderNavItems(isDarkNavBar || (hasCustomMenuStyle && menuStyle.isDark))}
             </nav>
           </div>
         )}
@@ -767,24 +977,39 @@ export function Navbar({
             aria-modal="true"
             aria-label="Store navigation drawer"
           >
-            <div className="w-80 max-w-[88vw] bg-[#FAF7F2] h-full shadow-2xl border-r border-[#E4D9C8] flex flex-col animate-drawer-left">
-              <div className="px-5 py-4 border-b border-[#E4D9C8] bg-[#F3ECE1] flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
-                  <div className="min-w-0">
-                    <p className="font-display text-lg font-bold text-[#1F1A16] truncate">
-                      {websiteName}
-                    </p>
-                    <p className="text-[10px] uppercase tracking-widest text-[#9A6F26] font-semibold">
-                      {websiteTagline}
-                    </p>
-                  </div>
+            <div
+              style={{
+                backgroundColor: drawerSideStyle.bgColor,
+                color: drawerSideStyle.textColor,
+                borderColor: drawerSideStyle.borderColor,
+              }}
+              className="w-80 max-w-[88vw] h-full shadow-2xl border-r flex flex-col animate-drawer-left"
+            >
+              <div
+                style={{
+                  backgroundColor: drawerSideStyle.surfaceBgColor,
+                  borderColor: drawerSideStyle.borderColor,
+                }}
+                className="px-5 py-4 border-b flex items-center justify-between gap-2 shrink-0"
+              >
+                <div className="min-w-0">
+                  <BrandLockup
+                    websiteName={websiteName}
+                    websiteTagline={websiteTagline}
+                    brandLogoUrl={brandLogoUrl}
+                    brandLogoPreset={brandLogoPreset}
+                    logoStyle={brandLogoStyle}
+                    defaultTitleColor={drawerSideStyle.textColor}
+                    defaultSubtextColor={drawerSideStyle.accentColor}
+                    compact
+                  />
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close navigation drawer"
-                  className="p-2 text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                  style={{color: drawerSideStyle.mutedColor}}
+                  className="p-2 hover:opacity-80 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -795,16 +1020,33 @@ export function Navbar({
                   const subItems = (item.children || []).filter((s) => s.enabled !== false);
                   const hasSub = subItems.length > 0;
                   const isExpanded = Boolean(expandedMobileMenuIds[item.id]);
+                  const itemKind = item.itemKind || 'link';
 
-                  return (
-                    <div key={item.id} className="border-b border-[#F3ECE1] pb-1.5 last:border-b-0">
-                      <div className="flex items-center justify-between gap-2">
+                  if (itemKind === 'shortcode') {
+                    return (
+                      <div key={item.id} className="py-1.5 px-1 border-b border-current/10">
+                        <MenuShortcodeRenderer
+                          shortcode={item.shortcode}
+                          fallbackLabel={item.label}
+                          ctx={shortcodeCtx}
+                          compact
+                        />
+                      </div>
+                    );
+                  }
+
+                  if (itemKind === 'button') {
+                    const bBg = item.buttonBgColor || drawerSideStyle.accentColor;
+                    const bTxt = item.buttonTextColor || '#FFFFFF';
+                    return (
+                      <div key={item.id} className="py-1.5">
                         {item.linkType === 'external' && item.externalUrl ? (
                           <a
                             href={item.externalUrl}
                             target={item.openInNewTab ? '_blank' : undefined}
                             rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
-                            className="flex-1 flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold text-[#1F1A16] hover:bg-white rounded-md"
+                            style={{backgroundColor: bBg, color: bTxt}}
+                            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-lg shadow-xs"
                           >
                             <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-4 h-4" />
                             <span>{item.label}</span>
@@ -815,7 +1057,43 @@ export function Navbar({
                             onClick={() =>
                               handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
                             }
-                            className="flex-1 flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold text-[#1F1A16] hover:bg-white rounded-md text-left cursor-pointer"
+                            style={{backgroundColor: bBg, color: bTxt}}
+                            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-lg shadow-xs cursor-pointer"
+                          >
+                            <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-4 h-4" />
+                            <span>{item.label}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{borderColor: drawerSideStyle.borderColor}}
+                      className="border-b pb-1.5 last:border-b-0"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        {item.linkType === 'external' && item.externalUrl ? (
+                          <a
+                            href={item.externalUrl}
+                            target={item.openInNewTab ? '_blank' : undefined}
+                            rel={item.openInNewTab ? 'noopener noreferrer' : undefined}
+                            style={{color: drawerSideStyle.textColor}}
+                            className={`flex-1 flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold hover:bg-black/5 ${drawerSideStyle.archetype.itemRadius}`}
+                          >
+                            <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-4 h-4" />
+                            <span>{item.label}</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleNavAction(item.linkType, item.categorySlug, item.pageSlug)
+                            }
+                            style={{color: drawerSideStyle.textColor}}
+                            className={`flex-1 flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold hover:bg-black/5 text-left cursor-pointer ${drawerSideStyle.archetype.itemRadius}`}
                           >
                             <MenuIconGraphic iconKey={item.iconKey} iconUrl={item.iconUrl} className="w-4 h-4" />
                             <span>{item.label}</span>
@@ -827,7 +1105,8 @@ export function Navbar({
                             type="button"
                             onClick={() => toggleMobileSub(item.id)}
                             aria-label={`Toggle ${item.label} submenu`}
-                            className="p-2 text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                            style={{color: drawerSideStyle.mutedColor}}
+                            className="p-2 cursor-pointer"
                           >
                             <ChevronDown
                               className={`w-4 h-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
@@ -839,13 +1118,23 @@ export function Navbar({
                       {hasSub && isExpanded && (
                         <div className="pl-7 pr-2 pb-2 space-y-1">
                           {subItems.map((sub) =>
-                            sub.linkType === 'external' && sub.externalUrl ? (
+                            sub.itemKind === 'shortcode' ? (
+                              <div key={sub.id} className="py-1">
+                                <MenuShortcodeRenderer
+                                  shortcode={sub.shortcode}
+                                  fallbackLabel={sub.label}
+                                  ctx={shortcodeCtx}
+                                  compact
+                                />
+                              </div>
+                            ) : sub.linkType === 'external' && sub.externalUrl ? (
                               <a
                                 key={sub.id}
                                 href={sub.externalUrl}
                                 target={sub.openInNewTab ? '_blank' : undefined}
                                 rel={sub.openInNewTab ? 'noopener noreferrer' : undefined}
-                                className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[#4A3F35] hover:bg-white rounded"
+                                style={{color: drawerSideStyle.mutedColor}}
+                                className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium hover:underline rounded"
                               >
                                 <MenuIconGraphic iconKey={sub.iconKey} iconUrl={sub.iconUrl} />
                                 <span>{sub.label}</span>
@@ -857,7 +1146,8 @@ export function Navbar({
                                 onClick={() =>
                                   handleNavAction(sub.linkType, sub.categorySlug, sub.pageSlug)
                                 }
-                                className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[#4A3F35] hover:bg-white rounded text-left cursor-pointer"
+                                style={{color: drawerSideStyle.mutedColor}}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium hover:underline rounded text-left cursor-pointer"
                               >
                                 <MenuIconGraphic iconKey={sub.iconKey} iconUrl={sub.iconUrl} />
                                 <span>{sub.label}</span>

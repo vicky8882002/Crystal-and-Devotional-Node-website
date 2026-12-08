@@ -569,3 +569,337 @@ export function getTestimonialStylePreset(styleId?: number): ReviewOrTestimonial
   const num = Number(styleId || 1);
   return TESTIMONIAL_100_STYLES.find((s) => s.id === num) || TESTIMONIAL_100_STYLES[0];
 }
+
+export interface MenuArchetypeSpec {
+  key: string;
+  name: string;
+  linkShape:
+    | 'underline'
+    | 'pill'
+    | 'segmented'
+    | 'floating_tab'
+    | 'solid_band'
+    | 'editorial_hairline'
+    | 'bracket'
+    | 'icon_badge'
+    | 'double_rule'
+    | 'cta_pill';
+  uppercase: boolean;
+  denseSpacing: boolean;
+  showDividers: boolean;
+  barShadow: boolean;
+  roundedBar: boolean;
+}
+
+export interface MenuStylePreset {
+  id: number; // 1..100
+  code: string;
+  name: string;
+  archetype: MenuArchetypeSpec;
+  palette: StylePaletteSpec;
+  barBgColor: string;
+  textColor: string;
+  activeTextColor: string;
+  activeBgColor: string;
+  accentColor: string;
+  borderColor: string;
+  isDark: boolean;
+}
+
+export const MENU_ARCHETYPES_10: MenuArchetypeSpec[] = [
+  {
+    key: 'underline_classic',
+    name: 'Classic Underline Bar',
+    linkShape: 'underline',
+    uppercase: false,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'capsule_tabs',
+    name: 'Capsule Active Pills',
+    linkShape: 'pill',
+    uppercase: false,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'segmented_hairline',
+    name: 'Hairline Segmented Nav',
+    linkShape: 'segmented',
+    uppercase: true,
+    denseSpacing: true,
+    showDividers: true,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'floating_ribbon',
+    name: 'Floating Soft Ribbon',
+    linkShape: 'floating_tab',
+    uppercase: false,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: true,
+    roundedBar: true,
+  },
+  {
+    key: 'solid_contrast_band',
+    name: 'Executive Contrast Strip',
+    linkShape: 'solid_band',
+    uppercase: true,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: true,
+    roundedBar: false,
+  },
+  {
+    key: 'editorial_hairline',
+    name: 'Minimal Editorial Line',
+    linkShape: 'editorial_hairline',
+    uppercase: true,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'bracket_highlight',
+    name: 'Corner Bracket Highlight',
+    linkShape: 'bracket',
+    uppercase: false,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'icon_badge',
+    name: 'Icon + Label Chip Bar',
+    linkShape: 'icon_badge',
+    uppercase: false,
+    denseSpacing: true,
+    showDividers: false,
+    barShadow: false,
+    roundedBar: true,
+  },
+  {
+    key: 'double_rule',
+    name: 'Double-Rule Atelier Frame',
+    linkShape: 'double_rule',
+    uppercase: true,
+    denseSpacing: false,
+    showDividers: true,
+    barShadow: false,
+    roundedBar: false,
+  },
+  {
+    key: 'cta_pill_bar',
+    name: 'Modern Action Pill Strip',
+    linkShape: 'cta_pill',
+    uppercase: false,
+    denseSpacing: false,
+    showDividers: false,
+    barShadow: true,
+    roundedBar: true,
+  },
+];
+
+export const MENU_STYLES_100: MenuStylePreset[] = MENU_ARCHETYPES_10.flatMap((arch, aIdx) =>
+  DESIGN_PALETTES_10.map((pal, pIdx) => {
+    const id = aIdx * 10 + pIdx + 1;
+    const isSolidDarkBar = pal.isDark;
+    return {
+      id,
+      code: `MN-${String(id).padStart(3, '0')}`,
+      name: `${String(id).padStart(3, '0')} · ${arch.name} (${pal.name})`,
+      archetype: arch,
+      palette: pal,
+      barBgColor: pal.bgColor,
+      textColor: pal.textColor,
+      activeTextColor: isSolidDarkBar ? pal.accentColor : '#FFFFFF',
+      activeBgColor: isSolidDarkBar ? pal.surfaceBgColor : pal.accentColor,
+      accentColor: pal.accentColor,
+      borderColor: pal.borderColor,
+      isDark: pal.isDark,
+    };
+  }),
+);
+
+export function getMenuStylePreset(styleId?: number): MenuStylePreset {
+  const num = Number(styleId || 1);
+  return MENU_STYLES_100.find((s) => s.id === num) || MENU_STYLES_100[0];
+}
+
+export interface SideMenuArchetypeSpec {
+  key: string;
+  name: string;
+  layoutMode:
+    | 'classic_rail'
+    | 'pill_dock'
+    | 'accent_spine'
+    | 'floating_card'
+    | 'segmented_directory'
+    | 'clean_saas'
+    | 'compact_icon_col'
+    | 'atelier_frame'
+    | 'split_header_dock'
+    | 'executive_ribbon';
+  itemRadius: 'rounded-none' | 'rounded-md' | 'rounded-xl' | 'rounded-full';
+  showLeftIndicatorBar: boolean;
+  dividedRows: boolean;
+  floatingCard: boolean;
+  defaultWidthPx: number;
+}
+
+export interface SideMenuStylePreset {
+  id: number; // 1..100
+  code: string;
+  name: string;
+  archetype: SideMenuArchetypeSpec;
+  palette: StylePaletteSpec;
+  bgColor: string;
+  surfaceBgColor: string;
+  textColor: string;
+  mutedColor: string;
+  activeBgColor: string;
+  activeTextColor: string;
+  accentColor: string;
+  borderColor: string;
+  isDark: boolean;
+}
+
+export const SIDE_MENU_ARCHETYPES_10: SideMenuArchetypeSpec[] = [
+  {
+    key: 'classic_rail',
+    name: 'Heritage Classic Sidebar',
+    layoutMode: 'classic_rail',
+    itemRadius: 'rounded-md',
+    showLeftIndicatorBar: true,
+    dividedRows: false,
+    floatingCard: false,
+    defaultWidthPx: 264,
+  },
+  {
+    key: 'pill_dock',
+    name: 'Modern Capsule Pill Rail',
+    layoutMode: 'pill_dock',
+    itemRadius: 'rounded-full',
+    showLeftIndicatorBar: false,
+    dividedRows: false,
+    floatingCard: false,
+    defaultWidthPx: 268,
+  },
+  {
+    key: 'accent_spine',
+    name: 'Left Accent Spine Dock',
+    layoutMode: 'accent_spine',
+    itemRadius: 'rounded-md',
+    showLeftIndicatorBar: true,
+    dividedRows: true,
+    floatingCard: false,
+    defaultWidthPx: 272,
+  },
+  {
+    key: 'floating_card',
+    name: 'Floating Elevated Dock Card',
+    layoutMode: 'floating_card',
+    itemRadius: 'rounded-xl',
+    showLeftIndicatorBar: false,
+    dividedRows: false,
+    floatingCard: true,
+    defaultWidthPx: 276,
+  },
+  {
+    key: 'segmented_directory',
+    name: 'Architectural Sharp Directory',
+    layoutMode: 'segmented_directory',
+    itemRadius: 'rounded-none',
+    showLeftIndicatorBar: true,
+    dividedRows: true,
+    floatingCard: false,
+    defaultWidthPx: 264,
+  },
+  {
+    key: 'clean_saas',
+    name: 'Clean Minimal Catalog Rail',
+    layoutMode: 'clean_saas',
+    itemRadius: 'rounded-md',
+    showLeftIndicatorBar: false,
+    dividedRows: false,
+    floatingCard: false,
+    defaultWidthPx: 256,
+  },
+  {
+    key: 'compact_icon_col',
+    name: 'Compact Icon-First Rail',
+    layoutMode: 'compact_icon_col',
+    itemRadius: 'rounded-xl',
+    showLeftIndicatorBar: false,
+    dividedRows: false,
+    floatingCard: true,
+    defaultWidthPx: 240,
+  },
+  {
+    key: 'atelier_frame',
+    name: 'Atelier Double-Frame Menu',
+    layoutMode: 'atelier_frame',
+    itemRadius: 'rounded-md',
+    showLeftIndicatorBar: true,
+    dividedRows: true,
+    floatingCard: true,
+    defaultWidthPx: 276,
+  },
+  {
+    key: 'split_header_dock',
+    name: 'Contrast Brand-Header Sidebar',
+    layoutMode: 'split_header_dock',
+    itemRadius: 'rounded-md',
+    showLeftIndicatorBar: true,
+    dividedRows: false,
+    floatingCard: false,
+    defaultWidthPx: 268,
+  },
+  {
+    key: 'executive_ribbon',
+    name: 'Executive Commerce Panel',
+    layoutMode: 'executive_ribbon',
+    itemRadius: 'rounded-xl',
+    showLeftIndicatorBar: true,
+    dividedRows: true,
+    floatingCard: false,
+    defaultWidthPx: 280,
+  },
+];
+
+export const SIDE_MENU_STYLES_100: SideMenuStylePreset[] = SIDE_MENU_ARCHETYPES_10.flatMap(
+  (arch, aIdx) =>
+    DESIGN_PALETTES_10.map((pal, pIdx) => {
+      const id = aIdx * 10 + pIdx + 1;
+      return {
+        id,
+        code: `SM-${String(id).padStart(3, '0')}`,
+        name: `${String(id).padStart(3, '0')} · ${arch.name} (${pal.name})`,
+        archetype: arch,
+        palette: pal,
+        bgColor: pal.bgColor,
+        surfaceBgColor: pal.surfaceBgColor,
+        textColor: pal.textColor,
+        mutedColor: pal.mutedColor,
+        activeBgColor: pal.accentColor,
+        activeTextColor: pal.isDark ? '#141210' : '#FFFFFF',
+        accentColor: pal.accentColor,
+        borderColor: pal.borderColor,
+        isDark: pal.isDark,
+      };
+    }),
+);
+
+export function getSideMenuStylePreset(styleId?: number): SideMenuStylePreset {
+  const num = Number(styleId || 1);
+  return SIDE_MENU_STYLES_100.find((s) => s.id === num) || SIDE_MENU_STYLES_100[0];
+}

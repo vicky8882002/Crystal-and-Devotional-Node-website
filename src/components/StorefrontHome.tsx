@@ -25,6 +25,7 @@ import {
   type HomepageContent,
   type HomepageSectionItem,
   type Product,
+  type SummerBannerSlide,
   type TestimonialItem,
 } from '../lib/storeTypes.ts';
 import {getGoogleReviewStylePreset, getTestimonialStylePreset} from '../lib/designPresets.ts';
@@ -227,7 +228,48 @@ export function StorefrontHome({
     testimonials,
     googleReviews,
     pageCountdown,
+    layoutSpacing,
   } = homepage;
+
+  const pageWrapClass =
+    'w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto';
+
+  const heroSlides: SummerBannerSlide[] = useMemo(() => {
+    if (
+      summerBanner.sliderEnabled &&
+      Array.isArray(summerBanner.slides) &&
+      summerBanner.slides.length > 0
+    ) {
+      return summerBanner.slides;
+    }
+    return [
+      {
+        id: 'hero-primary',
+        eyebrow: summerBanner.eyebrow,
+        title: summerBanner.title,
+        subtitle: summerBanner.subtitle,
+        ctaLabel: summerBanner.ctaLabel,
+        targetCategory: summerBanner.targetCategory,
+        mediaType: summerBanner.mediaType,
+        imageUrl: summerBanner.imageUrl,
+        videoUrl: summerBanner.videoUrl,
+      },
+    ];
+  }, [summerBanner]);
+
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+
+  const safeHeroIdx = heroSlideIdx >= heroSlides.length ? 0 : heroSlideIdx;
+  const autoplayMs = Math.max(0, Number(summerBanner.sliderAutoplaySeconds ?? 5)) * 1000;
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || autoplayMs <= 0 || heroPaused) return;
+    const timer = window.setInterval(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length);
+    }, autoplayMs);
+    return () => window.clearInterval(timer);
+  }, [heroSlides.length, autoplayMs, heroPaused]);
 
   const effectiveSections = useMemo(
     () => buildEffectiveHomepageSections(homepage),
@@ -353,16 +395,65 @@ export function StorefrontHome({
     );
   }
 
-  function renderSplitBannerPair(left?: BannerBlock, right?: BannerBlock) {
+  function getSectionBannerSpacing(banner?: BannerBlock): {
+    isFull: boolean;
+    wrapperClass: string;
+    wrapperStyle?: Record<string, string>;
+    innerRadiusClass: string;
+  } {
+    const mode =
+      banner?.widthMode && banner.widthMode !== 'inherit'
+        ? banner.widthMode
+        : layoutSpacing?.sectionBannersWidthMode || 'match_page';
+
+    if (mode === 'full') {
+      return {
+        isFull: true,
+        wrapperClass: 'w-full px-0',
+        innerRadiusClass: 'rounded-none border-x-0 border-y',
+      };
+    }
+    if (mode === 'custom') {
+      const px = Math.max(
+        0,
+        Math.min(
+          200,
+          banner?.widthMode === 'custom' && typeof banner.sidePaddingPx === 'number'
+            ? banner.sidePaddingPx
+            : layoutSpacing?.sectionBannersSidePaddingPx ?? 15,
+        ),
+      );
+      return {
+        isFull: px === 0,
+        wrapperClass:
+          px === 0
+            ? 'w-full px-0'
+            : 'w-full px-2 sm:px-2.5 md:px-[var(--sec-banner-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto',
+        wrapperStyle:
+          px === 0 ? undefined : ({'--sec-banner-px': `${px}px`} as Record<string, string>),
+        innerRadiusClass: px === 0 ? 'rounded-none border-x-0 border-y' : 'rounded-xl border',
+      };
+    }
+    return {
+      isFull: false,
+      wrapperClass: pageWrapClass,
+      innerRadiusClass: 'rounded-xl border',
+    };
+  }
+
+  function renderSplitBannerPair(left?: BannerBlock, right?: BannerBlock, wrapOutside = false) {
     if (!left && !right) return null;
-    return (
+    const spacing = getSectionBannerSpacing(left || right);
+    const gridNode = (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
         {[left, right].map(
           (banner, i) =>
             banner && (
               <div
                 key={`${banner.title}-${i}`}
-                className="relative group rounded-xl overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] min-h-[270px] sm:min-h-[330px] flex items-end"
+                className={`relative group ${
+                  spacing.isFull ? 'rounded-none md:rounded-lg' : 'rounded-xl'
+                } overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] min-h-[270px] sm:min-h-[330px] flex items-end`}
               >
                 <BannerMedia
                   mediaType={banner.mediaType}
@@ -396,12 +487,21 @@ export function StorefrontHome({
         )}
       </div>
     );
+    if (!wrapOutside) return gridNode;
+    return (
+      <div className={spacing.wrapperClass} style={spacing.wrapperStyle}>
+        {gridNode}
+      </div>
+    );
   }
 
-  function renderFullBanner(banner?: BannerBlock) {
+  function renderFullBanner(banner?: BannerBlock, wrapOutside = false) {
     if (!banner) return null;
-    return (
-      <div className="relative rounded-xl md:rounded-none min-[1501px]:rounded-xl overflow-hidden border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[250px] sm:min-h-[300px] flex items-center">
+    const spacing = getSectionBannerSpacing(banner);
+    const cardNode = (
+      <div
+        className={`relative ${spacing.innerRadiusClass} overflow-hidden border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[250px] sm:min-h-[300px] flex items-center`}
+      >
         <BannerMedia
           mediaType={banner.mediaType}
           imageUrl={banner.imageUrl}
@@ -431,6 +531,12 @@ export function StorefrontHome({
         </div>
       </div>
     );
+    if (!wrapOutside) return cardNode;
+    return (
+      <div className={spacing.wrapperClass} style={spacing.wrapperStyle}>
+        {cardNode}
+      </div>
+    );
   }
 
   function renderCategoryBlock(cat: CategoryHighlight, key: string) {
@@ -439,56 +545,55 @@ export function StorefrontHome({
       .slice(0, 3);
 
     return (
-      <section
-        key={key}
-        className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-10 pb-8 border-t border-[#E4D9C8]"
-      >
-        <SacredShowcaseHeader
-          eyebrow="Category Showcase"
-          title={cat.name}
-          subtitle={cat.subtitle}
-          showSideIcons={cat.showSideIcons !== false}
-          leftIconKey={cat.leftIconKey || 'default_ornament'}
-          rightIconKey={cat.rightIconKey || 'default_ornament'}
-          leftIconUrl={cat.leftIconUrl}
-          rightIconUrl={cat.rightIconUrl}
-          extra={
-            cat.countdownEnabled ? (
-              <CountdownTimer
-                enabled={cat.countdownEnabled}
-                endsAt={cat.countdownEndsAt}
-                label={cat.countdownLabel || `${cat.name} Offer Ends In`}
-                variant="showcase"
-              />
-            ) : undefined
-          }
-          action={
-            <button
-              type="button"
-              onClick={() => onSelectCategory(cat.slug)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span>View All {cat.name}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          }
-        />
+      <section key={key} className="w-full pt-10 pb-8 border-t border-[#E4D9C8]">
+        <div className={pageWrapClass}>
+          <SacredShowcaseHeader
+            eyebrow="Category Showcase"
+            title={cat.name}
+            subtitle={cat.subtitle}
+            showSideIcons={cat.showSideIcons !== false}
+            leftIconKey={cat.leftIconKey || 'default_ornament'}
+            rightIconKey={cat.rightIconKey || 'default_ornament'}
+            leftIconUrl={cat.leftIconUrl}
+            rightIconUrl={cat.rightIconUrl}
+            extra={
+              cat.countdownEnabled ? (
+                <CountdownTimer
+                  enabled={cat.countdownEnabled}
+                  endsAt={cat.countdownEndsAt}
+                  label={cat.countdownLabel || `${cat.name} Offer Ends In`}
+                  variant="showcase"
+                />
+              ) : undefined
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => onSelectCategory(cat.slug)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>View All {cat.name}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            }
+          />
 
-        {catProducts.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-            {catProducts.map((product) => renderProductCard(product))}
-          </div>
-        ) : (
-          <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 text-center">
-            <p className="text-sm text-[#6B5E52]">
-              No products added under <strong>{cat.name}</strong> yet. Add items in the Admin Panel
-              to showcase them here.
-            </p>
-          </div>
-        )}
+          {catProducts.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+              {catProducts.map((product) => renderProductCard(product))}
+            </div>
+          ) : (
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 text-center">
+              <p className="text-sm text-[#6B5E52]">
+                No products added under <strong>{cat.name}</strong> yet. Add items in the Admin Panel
+                to showcase them here.
+              </p>
+            </div>
+          )}
+        </div>
 
-        {renderSplitBannerPair(cat.splitLeftBanner, cat.splitRightBanner)}
-        {renderFullBanner(cat.fullBanner)}
+        {renderSplitBannerPair(cat.splitLeftBanner, cat.splitRightBanner, true)}
+        {renderFullBanner(cat.fullBanner, true)}
       </section>
     );
   }
@@ -497,26 +602,67 @@ export function StorefrontHome({
     if (sec.enabled === false) return null;
 
     switch (sec.type) {
-      case 'hero_banner':
+      case 'hero_banner': {
         if (!summerBanner.enabled) return null;
+        const activeSlide = heroSlides[safeHeroIdx] || heroSlides[0];
+        const hasMultipleSlides = heroSlides.length > 1;
+        const heroWidthMode =
+          summerBanner.widthMode && summerBanner.widthMode !== 'inherit'
+            ? summerBanner.widthMode
+            : layoutSpacing?.heroBannerWidthMode || 'custom';
+        const isHeroFullScreen = heroWidthMode === 'full';
+        const heroPadPx = isHeroFullScreen
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                200,
+                summerBanner.widthMode === 'custom' && typeof summerBanner.sidePaddingPx === 'number'
+                  ? summerBanner.sidePaddingPx
+                  : layoutSpacing?.heroBannerSidePaddingPx ?? layoutSpacing?.pageSidePaddingPx ?? 15,
+              ),
+            );
+
         return (
           <section
             key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4 min-[1501px]:pt-7"
+            style={
+              heroPadPx > 0
+                ? ({'--hero-banner-px': `${heroPadPx}px`} as Record<string, string>)
+                : undefined
+            }
+            className={
+              heroPadPx === 0
+                ? 'w-full px-0 pt-2'
+                : 'w-full px-2 sm:px-2.5 md:px-[var(--hero-banner-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto pt-4 min-[1501px]:pt-7'
+            }
           >
-            <div className="relative overflow-hidden rounded-xl md:rounded-none min-[1501px]:rounded-2xl border md:border-x-0 md:border-y min-[1501px]:border border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
+            <div
+              onMouseEnter={() => setHeroPaused(true)}
+              onMouseLeave={() => setHeroPaused(false)}
+              className={`relative overflow-hidden ${
+                heroPadPx === 0 ? 'rounded-none border-x-0 border-y' : 'rounded-xl min-[1501px]:rounded-2xl border'
+              } border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs`}
+            >
               <div className="lg:col-span-6 p-6 sm:p-11 flex flex-col justify-center space-y-5">
-                <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>{summerBanner.eyebrow}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{activeSlide.eyebrow}</span>
+                  </div>
+                  {hasMultipleSlides && (
+                    <span className="text-[11px] font-semibold text-[#7A241D] tabular-nums">
+                      Slide {safeHeroIdx + 1} / {heroSlides.length}
+                    </span>
+                  )}
                 </div>
 
                 <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
-                  {summerBanner.title}
+                  {activeSlide.title}
                 </h1>
 
                 <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
-                  {summerBanner.subtitle}
+                  {activeSlide.subtitle}
                 </p>
 
                 {showHomeHeroCountdown && pageCountdown && (
@@ -531,10 +677,10 @@ export function StorefrontHome({
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => navigateBannerTarget(summerBanner.targetCategory)}
+                    onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
                     className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
                   >
-                    <span>{summerBanner.ctaLabel}</span>
+                    <span>{activeSlide.ctaLabel || 'Explore Collection'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
@@ -545,27 +691,98 @@ export function StorefrontHome({
                     Shop All Categories
                   </button>
                 </div>
+
+                {hasMultipleSlides && (
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]/80">
+                    <div className="flex items-center gap-1.5" role="tablist" aria-label="Hero banner slides">
+                      {heroSlides.map((sl, i) => (
+                        <button
+                          key={sl.id || i}
+                          type="button"
+                          role="tab"
+                          aria-selected={safeHeroIdx === i}
+                          aria-label={`Hero slide ${i + 1}`}
+                          onClick={() => setHeroSlideIdx(i)}
+                          className={`h-2 rounded-full transition-all cursor-pointer ${
+                            safeHeroIdx === i
+                              ? 'w-7 bg-[#7A241D]'
+                              : 'w-2.5 bg-[#CDBEAA] hover:bg-[#9A6F26]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setHeroPaused((p) => !p)}
+                        aria-label={heroPaused ? 'Resume slider' : 'Pause slider'}
+                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#6B5E52] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        {heroPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                        }
+                        aria-label="Previous hero slide"
+                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
+                        aria-label="Next hero slide"
+                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="lg:col-span-6 min-h-[240px] lg:min-h-[380px] relative">
                 <BannerMedia
-                  mediaType={summerBanner.mediaType}
-                  imageUrl={summerBanner.imageUrl}
-                  videoUrl={summerBanner.videoUrl}
-                  alt={summerBanner.title}
+                  key={activeSlide.id}
+                  mediaType={activeSlide.mediaType}
+                  imageUrl={activeSlide.imageUrl}
+                  videoUrl={activeSlide.videoUrl}
+                  alt={activeSlide.title}
                   className="w-full h-full object-cover"
                 />
+                {hasMultipleSlides && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                      }
+                      aria-label="Previous slide"
+                      className="hidden sm:inline-flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
+                      aria-label="Next slide"
+                      className="hidden sm:inline-flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </section>
         );
+      }
 
       case 'trust_strip':
         return (
-          <section
-            key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8"
-          >
+          <section key={sec.id} className={pageWrapClass}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-5 border-y border-[#E4D9C8]">
               <div className="flex items-center gap-3">
                 <ShieldCheck className="w-5 h-5 text-[#9A6F26] shrink-0" />
@@ -601,11 +818,7 @@ export function StorefrontHome({
 
       case 'all_catalog':
         return (
-          <section
-            key={sec.id}
-            id="catalog"
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-4"
-          >
+          <section key={sec.id} id="catalog" className={`${pageWrapClass} pt-4`}>
             <SacredShowcaseHeader
               eyebrow="Sacred Collections"
               title="All Sacred Offerings"
@@ -688,23 +901,17 @@ export function StorefrontHome({
 
       case 'custom_banner':
         return (
-          <section
-            key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8"
-          >
+          <section key={sec.id} className="w-full">
             {sec.bannerLayout === 'split'
-              ? renderSplitBannerPair(sec.banner, sec.bannerRight)
-              : renderFullBanner(sec.banner)}
+              ? renderSplitBannerPair(sec.banner, sec.bannerRight, true)
+              : renderFullBanner(sec.banner, true)}
           </section>
         );
 
       case 'heritage_story':
         return (
-          <section
-            key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
-          >
-            <div className="bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <section key={sec.id} className={`${pageWrapClass} pt-6`}>
+            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
               <div className="lg:col-span-6 min-h-[260px]">
                 <BannerMedia
                   mediaType={storyBanner.mediaType}
@@ -831,13 +1038,10 @@ export function StorefrontHome({
         );
 
         return (
-          <section
-            key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
-          >
+          <section key={sec.id} className={`${pageWrapClass} pt-6`}>
             <div
               style={{backgroundColor: bgColor, color: textColor, borderColor}}
-              className={`border md:border-x-0 md:border-y min-[1501px]:border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
+              className={`border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
             >
               {arch.headerAlignment === 'top_banner' && (
                 <div
@@ -1054,13 +1258,10 @@ export function StorefrontHome({
         );
 
         return (
-          <section
-            key={sec.id}
-            className="w-full px-3.5 sm:px-5 md:px-0 min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto min-[1501px]:px-8 pt-6"
-          >
+          <section key={sec.id} className={`${pageWrapClass} pt-6`}>
             <div
               style={{backgroundColor: bgColor, color: textColor, borderColor}}
-              className={`border md:border-x-0 md:border-y min-[1501px]:border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
+              className={`border ${arch.cardRadius} p-5 sm:p-9 space-y-7`}
             >
               {arch.headerAlignment === 'top_banner' && (
                 <div
