@@ -15,23 +15,35 @@ export function AboutUsPage({
 }: AboutUsPageProps) {
   return (
     <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12 space-y-14">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch bg-white border md:border-x-0 md:border-y min-[1501px]:border border-[#E4D9C8] rounded-xl md:rounded-none min-[1501px]:rounded-xl overflow-hidden">
+      <div
+        style={{
+          backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+          borderColor: 'var(--theme-border-color, #E4D9C8)',
+        }}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch border md:border-x-0 md:border-y min-[1501px]:border rounded-xl md:rounded-none min-[1501px]:rounded-xl overflow-hidden"
+      >
         <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center">
-          <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26] mb-2">
+          <p
+            style={{color: 'var(--theme-story-eyebrow, #9A6F26)'}}
+            className="text-xs font-semibold tracking-[0.14em] uppercase mb-2"
+          >
             {websiteName} · {storyBanner.eyebrow}
           </p>
-          <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[#1F1A16] leading-tight mb-5 [text-wrap:balance]">
+          <h1 className="font-display text-4xl sm:text-5xl font-semibold leading-tight mb-5 [text-wrap:balance]">
             {storyBanner.title}
           </h1>
-          <p className="text-base text-[#4A3F35] leading-relaxed mb-4">{storyBanner.body}</p>
-          <p className="text-sm text-[#6B5E52] leading-relaxed mb-6">
+          <p className="text-base leading-relaxed mb-4">{storyBanner.body}</p>
+          <p
+            style={{color: 'var(--theme-muted-color, #6B5E52)'}}
+            className="text-sm leading-relaxed mb-6"
+          >
             {storyBanner.secondaryBody}
           </p>
           <div>
             <button
               type="button"
               onClick={onBrowseCatalog}
-              className="px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              className="store-btn-primary px-6 py-3 text-sm cursor-pointer"
             >
               Explore Our Offerings
             </button>

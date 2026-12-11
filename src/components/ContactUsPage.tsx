@@ -52,11 +52,14 @@ export function ContactUsPage({
   return (
     <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12">
       <div className="mb-10">
-        <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
+        <p
+          style={{color: 'var(--theme-accent, #9A6F26)'}}
+          className="text-xs font-semibold tracking-[0.12em] uppercase mb-1.5"
+        >
           {websiteName} Support Desk
         </p>
-        <h1 className="font-display text-4xl font-semibold text-[#1F1A16] mb-2">Contact Us</h1>
-        <p className="text-sm text-[#6B5E52] max-w-2xl">
+        <h1 className="font-display text-4xl font-semibold mb-2">Contact Us</h1>
+        <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm max-w-2xl">
           Have questions about Rudraksha selection, custom Chola brass idol dimensions, bulk temple
           orders, or Shiprocket tracking? Send an email directly below.
         </p>
@@ -64,28 +67,34 @@ export function ContactUsPage({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+          <div
+            style={{
+              backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+              borderColor: 'var(--theme-border-color, #E4D9C8)',
+            }}
+            className="border rounded-xl p-6 space-y-5"
+          >
             <div className="flex items-start gap-3">
-              <Mail className="w-5 h-5 text-[#9A6F26] shrink-0 mt-0.5" />
+              <Mail style={{color: 'var(--theme-accent, #9A6F26)'}} className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-[#1F1A16]">Direct Support Email</p>
-                <p className="text-sm text-[#6B5E52] mt-0.5">{supportEmail}</p>
+                <p className="text-xs font-semibold">Direct Support Email</p>
+                <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm mt-0.5">{supportEmail}</p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <Phone className="w-5 h-5 text-[#9A6F26] shrink-0 mt-0.5" />
+              <Phone style={{color: 'var(--theme-accent, #9A6F26)'}} className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-[#1F1A16]">Customer Care</p>
-                <p className="text-sm text-[#6B5E52] mt-0.5">
+                <p className="text-xs font-semibold">Customer Care</p>
+                <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm mt-0.5">
                   {supportPhone ? `${supportPhone} · ` : ''}Monday – Saturday · 10:00 AM to 7:00 PM IST
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <MapPin className="w-5 h-5 text-[#9A6F26] shrink-0 mt-0.5" />
+              <MapPin style={{color: 'var(--theme-accent, #9A6F26)'}} className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-[#1F1A16]">Dispatch &amp; Sanctum Studio</p>
-                <p className="text-sm text-[#6B5E52] mt-0.5">
+                <p className="text-xs font-semibold">Dispatch &amp; Sanctum Studio</p>
+                <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm mt-0.5">
                   Dashashwamedh Heritage Enclave, Varanasi — 221001, Uttar Pradesh, India
                 </p>
               </div>
@@ -95,9 +104,16 @@ export function ContactUsPage({
 
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-7 bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 space-y-4"
+          style={{
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className="lg:col-span-7 border rounded-xl p-6 sm:p-8 space-y-4"
         >
-          <h2 className="font-display text-2xl font-semibold text-[#1F1A16] pb-3 border-b border-[#F3ECE1]">
+          <h2
+            style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
+            className="font-display text-2xl font-semibold pb-3 border-b"
+          >
             Send an Email Inquiry
           </h2>
 
@@ -187,7 +203,7 @@ export function ContactUsPage({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+            className="store-btn-primary inline-flex items-center justify-center gap-2 px-6 py-3 text-sm cursor-pointer"
           >
             <Send className="w-4 h-4" />
             <span>{submitting ? 'Sending Email...' : 'Send Message'}</span>

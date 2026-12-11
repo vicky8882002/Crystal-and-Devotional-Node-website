@@ -1,5 +1,6 @@
 import {ArrowRight, Gift, Minus, Plus, Trash2, X} from 'lucide-react';
 import {createPortal} from 'react-dom';
+import {getCartWidgetStylePreset} from '../lib/commerceDesignPresets.ts';
 import {
   formatCurrency,
   type CartItem,
@@ -14,6 +15,8 @@ interface CartDrawerProps {
   products: Product[];
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
+  cartWidgetStyleId?: number;
+  buttonStyleId?: number;
   onClose: () => void;
   onUpdateQty: (
     productId: string,
@@ -32,6 +35,7 @@ export function CartDrawer({
   products,
   currency,
   rates,
+  cartWidgetStyleId = 1,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -39,6 +43,12 @@ export function CartDrawer({
   onGoToCartPage,
 }: CartDrawerProps) {
   if (!open || typeof document === 'undefined') return null;
+
+  const cartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
+  const pal = cartStyle.palette;
+  const isRight = cartStyle.archetype.drawerSide === 'right';
+  const cardPad = cartStyle.archetype.drawerCardStyle === 'compact' ? 'p-2.5' : 'p-3.5';
+  const cardShadow = cartStyle.archetype.drawerCardStyle === 'elevated' ? 'shadow-md' : '';
 
   let subtotal = 0;
   let prepaidGiftEligible = false;
@@ -122,21 +132,41 @@ export function CartDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 h-dvh z-50 flex justify-start bg-[#1F1A16]/45 backdrop-blur-[2px]"
+      className={`fixed inset-0 h-dvh z-50 flex ${
+        isRight ? 'justify-end' : 'justify-start'
+      } bg-[#1F1A16]/45 backdrop-blur-[2px]`}
     >
       <div
-        className="w-full max-w-md bg-[#FAF7F2] h-full shadow-2xl border-r border-[#E4D9C8] flex flex-col animate-drawer-left"
+        style={{
+          backgroundColor: pal.bg,
+          color: pal.text,
+          borderColor: pal.border,
+        }}
+        className={`w-full max-w-md h-full shadow-2xl flex flex-col ${
+          isRight ? 'border-l animate-drawer-right' : 'border-r animate-drawer-left'
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label="Shopping Bag"
       >
-        <div className="px-6 py-4 border-b border-[#E4D9C8] flex items-center justify-between bg-white">
-          <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">Your Sacred Bag</h2>
+        <div
+          style={{backgroundColor: pal.surface, borderColor: pal.border}}
+          className="px-6 py-4 border-b flex items-center justify-between"
+        >
+          <div>
+            <h2 style={{color: pal.text}} className="font-display text-2xl font-semibold">
+              Your Sacred Bag
+            </h2>
+            <p style={{color: pal.muted}} className="text-[11px]">
+              {cartStyle.code} · {cartStyle.archetype.name}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close shopping bag"
-            className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] rounded-md cursor-pointer"
+            style={{color: pal.muted}}
+            className="p-1.5 hover:opacity-80 rounded-md cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -145,8 +175,10 @@ export function CartDrawer({
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {resolved.length === 0 ? (
             <div className="text-center py-16">
-              <p className="font-display text-2xl text-[#1F1A16] mb-2">Your bag is empty</p>
-              <p className="text-sm text-[#6B5E52]">
+              <p style={{color: pal.text}} className="font-display text-2xl mb-2">
+                Your bag is empty
+              </p>
+              <p style={{color: pal.muted}} className="text-sm">
                 Explore certified Nepali Rudraksha beads and handcrafted brass idols.
               </p>
             </div>
@@ -155,7 +187,8 @@ export function CartDrawer({
               {resolved.map(({item, product, unitPrice, displayLabel, displayImage}) => (
                 <div
                   key={`${item.productId}-${item.variantId}-${item.customVariantLabel || ''}`}
-                  className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex gap-3.5"
+                  style={{backgroundColor: pal.surface, borderColor: pal.border}}
+                  className={`border rounded-lg ${cardPad} ${cardShadow} flex gap-3.5`}
                 >
                   <div className="w-20 h-20 rounded bg-[#F3ECE1] overflow-hidden shrink-0">
                     <ResilientImage
@@ -166,7 +199,10 @@ export function CartDrawer({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-display text-base font-semibold text-[#1F1A16] leading-snug truncate">
+                      <p
+                        style={{color: pal.text}}
+                        className="font-display text-base font-semibold leading-snug truncate"
+                      >
                         {product.name}
                       </p>
                       <button
@@ -284,10 +320,13 @@ export function CartDrawer({
         </div>
 
         {resolved.length > 0 && (
-          <div className="p-6 border-t border-[#E4D9C8] bg-white space-y-4">
+          <div
+            style={{backgroundColor: pal.surface, borderColor: pal.border}}
+            className="p-6 border-t space-y-4"
+          >
             <div className="flex items-center justify-between text-sm">
-              <span className="text-[#6B5E52]">Subtotal (Free Shiprocket Delivery)</span>
-              <span className="text-lg font-bold text-[#1F1A16] tabular-nums">
+              <span style={{color: pal.muted}}>Subtotal (Free Shiprocket Delivery)</span>
+              <span style={{color: pal.text}} className="text-lg font-bold tabular-nums">
                 {formatCurrency(subtotal, currency, rates)}
               </span>
             </div>
@@ -297,7 +336,7 @@ export function CartDrawer({
                 onClose();
                 onGoToCartPage();
               }}
-              className="w-full h-12 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
+              className="store-btn-primary w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
             >
               <span>Proceed to Cart &amp; Checkout</span>
               <ArrowRight className="w-4 h-4" />

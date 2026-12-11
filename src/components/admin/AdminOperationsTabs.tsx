@@ -1282,6 +1282,7 @@ export function OrdersExtendedManager({
 interface ReviewsManagerTabProps {
   token: string;
   reviews: ProductReview[];
+  products?: Product[];
   settings: StoreSettings;
   onSaveSettings: (next: StoreSettings) => Promise<void>;
   onRefreshReviews: () => Promise<void>;
@@ -1292,6 +1293,7 @@ interface ReviewsManagerTabProps {
 export function ReviewsManagerTab({
   token,
   reviews,
+  products = [],
   settings,
   onSaveSettings,
   onRefreshReviews,
@@ -1300,6 +1302,74 @@ export function ReviewsManagerTab({
 }: ReviewsManagerTabProps) {
   const [filter, setFilter] = useState<'all' | 'pending' | 'published'>('all');
   const [busyId, setBusyId] = useState('');
+
+  // Manual Fake / Verified Review Creator state
+  const [newProdId, setNewProdId] = useState(products[0]?.id || '');
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newOrderNo, setNewOrderNo] = useState('');
+  const [newRating, setNewRating] = useState(5);
+  const [newDate, setNewDate] = useState('');
+  const [newTitle, setNewTitle] = useState('');
+  const [newComment, setNewComment] = useState('');
+  const [newVerified, setNewVerified] = useState(true);
+  const [newStatus, setNewStatus] = useState<'published' | 'pending'>('published');
+  const [creatingRev, setCreatingRev] = useState(false);
+
+  // Bulk Import state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importForceVerified, setImportForceVerified] = useState(true);
+  const [importForceStatus, setImportForceStatus] = useState<'published' | 'pending'>('published');
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    if (!newProdId && products[0]?.id) {
+      setNewProdId(products[0].id);
+    }
+  }, [newProdId, products]);
+
+  async function handleCreateManualReview(e: FormEvent) {
+    e.preventDefault();
+    if (!newComment.trim()) return;
+    setCreatingRev(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/reviews', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productId: newProdId || products[0]?.id,
+          customerName: newName.trim() || 'Verified Customer',
+          customerEmail: newEmail.trim(),
+          orderNumber: newOrderNo.trim(),
+          rating: newRating,
+          createdAt: newDate || undefined,
+          title: newTitle.trim(),
+          comment: newComment.trim(),
+          verifiedBuyer: newVerified,
+          status: newStatus,
+        }),
+      });
+      const data = (await res.json()) as {review?: ProductReview; error?: string};
+      if (!res.ok || !data.review) {
+        onError(data.error || 'Could not create review.');
+        return;
+      }
+      setNewName('');
+      setNewEmail('');
+      setNewOrderNo('');
+      setNewTitle('');
+      setNewComment('');
+      await onRefreshReviews();
+      onFeedback(`Added ${data.review.verifiedBuyer ? 'Verified Purchase ' : ''}review for ${data.review.productName}.`);
+    } finally {
+      setCreatingRev(false);
+    }
+  }
 
   async function handleStatus(review: ProductReview, status: 'published' | 'pending') {
     setBusyId(review.id);
@@ -1324,6 +1394,31 @@ export function ReviewsManagerTab({
     }
   }
 
+  async function handleToggleVerified(review: ProductReview) {
+    setBusyId(review.id);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/reviews/${review.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({verifiedBuyer: !review.verifiedBuyer}),
+      });
+      if (!res.ok) {
+        onError('Could not toggle verified buyer badge.');
+        return;
+      }
+      await onRefreshReviews();
+      onFeedback(
+        `Review by ${review.customerName} ${!review.verifiedBuyer ? 'marked Verified Buyer' : 'unmarked Verified'}.`,
+      );
+    } finally {
+      setBusyId('');
+    }
+  }
+
   async function handleDelete(review: ProductReview) {
     setBusyId(review.id);
     onError('');
@@ -1343,6 +1438,52 @@ export function ReviewsManagerTab({
     }
   }
 
+  async function handleImportReviews(e: FormEvent) {
+    e.preventDefault();
+    if (!importText.trim()) return;
+    setImporting(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/reviews/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          content: importText,
+          forceVerified: importForceVerified,
+          forceStatus: importForceStatus,
+        }),
+      });
+      const data = (await res.json()) as {
+        importedCount?: number;
+        skippedCount?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Bulk review import failed.');
+        return;
+      }
+      setImportText('');
+      setImportOpen(false);
+      await onRefreshReviews();
+      onFeedback(
+        `Imported ${data.importedCount || 0} reviews cleanly (${data.skippedCount || 0} skipped).`,
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setImportText(String(reader.result || ''));
+    reader.readAsText(file);
+  }
+
   const filtered = reviews.filter((r) => (filter === 'all' ? true : r.status === filter));
 
   return (
@@ -1350,20 +1491,270 @@ export function ReviewsManagerTab({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            Product Ratings &amp; Verified Reviews
+            Product Ratings, Verified Reviews &amp; Bulk Import / Export
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Toggle storefront ratings ON/OFF, enforce verified buyers only, and publish or delete submitted reviews.
+            Add verified-purchase customer reviews manually, toggle verification badges, bulk export CSV/JSON, and bulk import reviews.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void onSaveSettings(settings)}
-          className="px-4 py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
-        >
-          Save Review Settings
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              void downloadAuthenticatedBlob(
+                '/api/admin/reviews/export?format=csv',
+                token,
+                'product-reviews-export.csv',
+                onError,
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              void downloadAuthenticatedBlob(
+                '/api/admin/reviews/export?format=json',
+                token,
+                'product-reviews-export.json',
+                onError,
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen((o) => !o)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#1F1A16] text-white rounded-md cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{importOpen ? 'Close Import' : 'Bulk Import Reviews'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void onSaveSettings(settings)}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+          >
+            Save Review Settings
+          </button>
+        </div>
       </div>
+
+      {/* Bulk Import Drawer */}
+      {importOpen && (
+        <form
+          onSubmit={handleImportReviews}
+          className="bg-white border border-[#DFC48C] rounded-xl p-6 space-y-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Bulk Import Product Reviews (CSV or JSON)
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setImportText(
+                    `productName,customerName,rating,title,comment,verifiedBuyer,status\n"${products[0]?.name || 'Nirakar Rudraksha'}","Aarav Sharma",5,"Authentic Quality","Received on time with lab verification report. Very happy with the finish.",true,published`,
+                  )
+                }
+                className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#CDBEAA] font-semibold cursor-pointer"
+              >
+                Load Sample CSV
+              </button>
+              <label className="px-3 py-1 rounded bg-[#F3ECE1] border border-[#CDBEAA] font-semibold cursor-pointer">
+                Choose .CSV / .JSON File
+                <input
+                  type="file"
+                  accept=".csv,.json,text/csv,application/json"
+                  onChange={handleImportFile}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+          </div>
+
+          <textarea
+            rows={5}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder="Paste CSV (with header: productId or productName,customerName,rating,title,comment,verifiedBuyer,status) or JSON array of review objects..."
+            className="w-full p-3 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={importForceVerified}
+                  onChange={(e) => setImportForceVerified(e.target.checked)}
+                  className="accent-[#7A241D]"
+                />
+                <span>Force Mark Imported Reviews as Verified Purchase</span>
+              </label>
+              <select
+                value={importForceStatus}
+                onChange={(e) =>
+                  setImportForceStatus(e.target.value as 'published' | 'pending')
+                }
+                className="px-2.5 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+              >
+                <option value="published">Auto-Publish All Imported</option>
+                <option value="pending">Hold as Pending Moderation</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={importing || !importText.trim()}
+              className="px-4 py-2 rounded bg-[#7A241D] text-white font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {importing ? 'Importing...' : 'Run Bulk Review Import'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Manual / Fake Verified Review Creator */}
+      <form
+        onSubmit={handleCreateManualReview}
+        className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+          <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+            <MessageSquarePlus className="w-4 h-4 text-[#7A241D]" />
+            <span>Add Manual / Verified Customer Review</span>
+          </h2>
+          <label className="inline-flex items-center gap-1.5 font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-3 py-1 rounded cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newVerified}
+              onChange={(e) => setNewVerified(e.target.checked)}
+              className="accent-[#2E6F40]"
+            />
+            <span>Mark as Verified Purchase</span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block font-semibold mb-1">Target Product *</label>
+            <select
+              value={newProdId}
+              onChange={(e) => setNewProdId(e.target.value)}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            >
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Customer Name *</label>
+            <input
+              required
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="e.g. Ananya Deshmukh"
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Rating</label>
+            <select
+              value={newRating}
+              onChange={(e) => setNewRating(Number(e.target.value))}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            >
+              {[5, 4, 3, 2, 1].map((s) => (
+                <option key={s} value={s}>
+                  {s} Stars
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Custom Review Date (Optional)</label>
+            <input
+              type="date"
+              value={newDate}
+              onChange={(e) => setNewDate(e.target.value)}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Order Number Badge (Optional)</label>
+            <input
+              type="text"
+              value={newOrderNo}
+              onChange={(e) => setNewOrderNo(e.target.value)}
+              placeholder="e.g. ORD-1084"
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Reviewer Email (Optional)</label>
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="auto-generated if blank"
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Review Headline</label>
+            <input
+              type="text"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Exceeded expectations"
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Publish Status</label>
+            <select
+              value={newStatus}
+              onChange={(e) => setNewStatus(e.target.value as 'published' | 'pending')}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            >
+              <option value="published">Published Immediately</option>
+              <option value="pending">Pending Moderation</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+          <div className="flex-1">
+            <label className="block font-semibold mb-1">Review Comment *</label>
+            <textarea
+              required
+              rows={2}
+              value={newComment}
+              onChange={(e) => setNewComment(e.target.value)}
+              placeholder="Write authentic buyer feedback..."
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={creatingRev}
+            className="px-5 py-2.5 rounded bg-[#7A241D] hover:bg-[#621B15] text-white font-semibold whitespace-nowrap cursor-pointer"
+          >
+            {creatingRev ? 'Adding...' : '+ Add Review'}
+          </button>
+        </div>
+      </form>
 
       {/* Review Policy Toggle Card */}
       <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -1464,7 +1855,19 @@ export function ReviewsManagerTab({
                   Product: <strong>{rev.productName}</strong> · By {rev.customerName} ({rev.customerEmail}) · {new Date(rev.createdAt).toLocaleDateString()}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyId === rev.id}
+                  onClick={() => void handleToggleVerified(rev)}
+                  className={`px-2.5 py-1.5 text-xs font-semibold border rounded cursor-pointer ${
+                    rev.verifiedBuyer
+                      ? 'bg-[#2E6F40]/10 text-[#2E6F40] border-[#2E6F40]/30'
+                      : 'bg-white text-[#4A3F35] border-[#CDBEAA]'
+                  }`}
+                >
+                  {rev.verifiedBuyer ? '✓ Verified' : 'Mark Verified'}
+                </button>
                 {rev.status === 'pending' ? (
                   <button
                     type="button"

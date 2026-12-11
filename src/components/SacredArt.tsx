@@ -604,14 +604,31 @@ export function SacredWingOrnament({side}: {side: 'left' | 'right'}) {
   return (
     <svg
       viewBox="0 0 180 44"
-      className={`w-14 sm:w-32 md:w-44 h-7 sm:h-9 text-[#B58938] shrink-0 ${side === 'right' ? '-scale-x-100' : ''}`}
+      style={{color: 'var(--theme-cat-icon-accent, #B58938)'}}
+      className={`w-14 sm:w-32 md:w-44 h-7 sm:h-9 shrink-0 ${side === 'right' ? '-scale-x-100' : ''}`}
       fill="none"
       aria-hidden="true"
     >
-      <line x1="4" y1="22" x2="122" y2="22" stroke="currentColor" strokeWidth="1.1" strokeOpacity="0.65" />
-      <line x1="28" y1="26" x2="112" y2="26" stroke="currentColor" strokeWidth="0.65" strokeOpacity="0.4" />
-      <path d="M12 22L16 18L20 22L16 26Z" fill="currentColor" fillOpacity="0.55" />
-      <circle cx="34" cy="22" r="2" fill="#7A241D" fillOpacity="0.7" />
+      <line
+        x1="4"
+        y1="22"
+        x2="122"
+        y2="22"
+        stroke="var(--theme-cat-icon-line, currentColor)"
+        strokeWidth="1.1"
+        strokeOpacity="0.65"
+      />
+      <line
+        x1="28"
+        y1="26"
+        x2="112"
+        y2="26"
+        stroke="var(--theme-cat-icon-line, currentColor)"
+        strokeWidth="0.65"
+        strokeOpacity="0.4"
+      />
+      <path d="M12 22L16 18L20 22L16 26Z" fill="var(--theme-cat-icon-line, currentColor)" fillOpacity="0.55" />
+      <circle cx="34" cy="22" r="2" fill="var(--theme-cat-icon-color, #7A241D)" fillOpacity="0.7" />
       <path
         d="M52 22C62 12 76 10 88 18C96 24 106 16 114 14"
         stroke="currentColor"
@@ -624,16 +641,28 @@ export function SacredWingOrnament({side}: {side: 'left' | 'right'}) {
         strokeWidth="1.25"
         strokeLinecap="round"
       />
-      <path d="M144 9C141 14 141 18.5 144 22C147 18.5 147 14 144 9Z" fill="#7A241D" fillOpacity="0.88" />
-      <path d="M144 22C139 20 134 16 132 12C136 12 140.5 15 144 22Z" fill="currentColor" fillOpacity="0.85" />
-      <path d="M144 22C149 20 154 16 156 12C152 12 147.5 15 144 22Z" fill="currentColor" fillOpacity="0.85" />
+      <path
+        d="M144 9C141 14 141 18.5 144 22C147 18.5 147 14 144 9Z"
+        fill="var(--theme-cat-icon-color, #7A241D)"
+        fillOpacity="0.88"
+      />
+      <path
+        d="M144 22C139 20 134 16 132 12C136 12 140.5 15 144 22Z"
+        fill="currentColor"
+        fillOpacity="0.85"
+      />
+      <path
+        d="M144 22C149 20 154 16 156 12C152 12 147.5 15 144 22Z"
+        fill="currentColor"
+        fillOpacity="0.85"
+      />
       <path
         d="M130 26C135 23 139.5 23.5 144 26.2C148.5 23.5 153 23 158 26C154.5 31 149.5 34 144 34C138.5 34 133.5 31 130 26Z"
-        stroke="#7A241D"
+        stroke="var(--theme-cat-icon-color, #7A241D)"
         strokeWidth="1.25"
-        fill="#FAF7F2"
+        fill="var(--theme-cat-icon-bg, #FAF7F2)"
       />
-      <circle cx="170" cy="22" r="2.6" fill="#7A241D" />
+      <circle cx="170" cy="22" r="2.6" fill="var(--theme-cat-icon-color, #7A241D)" />
       <circle cx="170" cy="22" r="5" stroke="currentColor" strokeWidth="1" strokeOpacity="0.6" />
     </svg>
   );
@@ -666,11 +695,28 @@ function SideShowcaseOrnament({
   }
   return (
     <span className="inline-flex items-center gap-2 shrink-0" aria-hidden="true">
-      {side === 'left' && <span className="hidden sm:inline-block w-12 h-px bg-[#B58938]/55" />}
-      <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-[#FAF7F2] border border-[#DFC99B] inline-flex items-center justify-center shadow-2xs">
+      {side === 'left' && (
+        <span
+          className="hidden sm:inline-block w-12 h-px opacity-60"
+          style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+        />
+      )}
+      <span
+        style={{
+          backgroundColor: 'var(--theme-cat-icon-bg, #FAF7F2)',
+          borderColor: 'var(--theme-cat-icon-border, #DFC99B)',
+          color: 'var(--theme-cat-icon-color, #7A241D)',
+        }}
+        className="store-showcase-icon w-8 h-8 sm:w-11 sm:h-11 rounded-full border inline-flex items-center justify-center shadow-2xs"
+      >
         <MenuIconGraphic iconKey={iconKey} className="w-5 h-5 sm:w-7 sm:h-7" />
       </span>
-      {side === 'right' && <span className="hidden sm:inline-block w-12 h-px bg-[#B58938]/55" />}
+      {side === 'right' && (
+        <span
+          className="hidden sm:inline-block w-12 h-px opacity-60"
+          style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+        />
+      )}
     </span>
   );
 }
@@ -705,10 +751,16 @@ export function SacredShowcaseHeader({
           <SideShowcaseOrnament side="left" iconKey={leftIconKey} iconUrl={leftIconUrl} />
         )}
         <div className="min-w-0 max-w-xl px-1">
-          <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[#9A6F26] mb-1">
+          <p
+            style={{color: 'var(--theme-cat-eyebrow-color, #9A6F26)'}}
+            className="text-[11px] font-semibold tracking-[0.18em] uppercase mb-1"
+          >
             {eyebrow}
           </p>
-          <h2 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-semibold text-[#1F1A16] leading-tight [text-wrap:balance] break-words">
+          <h2
+            style={{color: 'var(--theme-cat-title-color, var(--theme-h2-color, #1F1A16))'}}
+            className="font-display text-2xl sm:text-4xl lg:text-[42px] font-semibold leading-tight [text-wrap:balance] break-words"
+          >
             {title}
           </h2>
         </div>
@@ -718,7 +770,12 @@ export function SacredShowcaseHeader({
       </div>
 
       {subtitle && (
-        <p className="text-sm text-[#6B5E52] max-w-2xl mx-auto leading-relaxed px-2">{subtitle}</p>
+        <p
+          style={{color: 'var(--theme-cat-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+          className="text-sm max-w-2xl mx-auto leading-relaxed px-2"
+        >
+          {subtitle}
+        </p>
       )}
 
       {(extra || action) && (

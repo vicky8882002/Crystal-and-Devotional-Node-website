@@ -42,9 +42,12 @@ interface StorefrontHomeProps {
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
   multiSellerEnabled?: boolean;
+  globalShowAddToCart?: boolean;
+  globalShowBuyNow?: boolean;
   onSelectProduct: (slug: string) => void;
   onSelectCategory: (slug: string) => void;
   onQuickAdd: (product: Product) => void;
+  onBuyNow?: (product: Product) => void;
   onOpenAbout: () => void;
 }
 
@@ -214,9 +217,12 @@ export function StorefrontHome({
   currency,
   rates,
   multiSellerEnabled = false,
+  globalShowAddToCart = true,
+  globalShowBuyNow = true,
   onSelectProduct,
   onSelectCategory,
   onQuickAdd,
+  onBuyNow,
   onOpenAbout,
 }: StorefrontHomeProps) {
   const {
@@ -317,20 +323,20 @@ export function StorefrontHome({
         </button>
 
         <div className="p-5 flex-1 flex flex-col">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B5E52] mb-1.5">
+          <div className="store-product-category flex flex-wrap items-center gap-2 text-xs mb-1.5">
             <span>{product.category}</span>
             <span aria-hidden="true">·</span>
             <span>{product.origin}</span>
             {product.badge && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#9A6F26] font-medium">{product.badge}</span>
+                <span className="store-product-badge font-medium">{product.badge}</span>
               </>
             )}
             {multiSellerEnabled && product.vendorName && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#7A241D] font-semibold">Sold by {product.vendorName}</span>
+                <span className="store-hyperlink font-semibold">Sold by {product.vendorName}</span>
               </>
             )}
           </div>
@@ -338,14 +344,14 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onSelectProduct(product.slug)}
-            className="text-left font-display text-xl font-semibold text-[#1F1A16] group-hover:text-[#7A241D] transition-colors leading-snug mb-2 cursor-pointer"
+            className="store-product-title text-left font-display text-xl font-semibold leading-snug mb-2 cursor-pointer"
           >
             {product.name}
           </button>
 
           {product.countdownEnabled ? (
             <>
-              <p className="text-sm text-[#6B5E52] line-clamp-2 mb-4">{product.shortDescription}</p>
+              <p className="store-product-excerpt text-sm line-clamp-2 mb-4">{product.shortDescription}</p>
               <CountdownTimer
                 enabled={product.countdownEnabled}
                 endsAt={product.countdownEndsAt}
@@ -354,7 +360,7 @@ export function StorefrontHome({
               />
             </>
           ) : (
-            <p className="text-sm text-[#6B5E52] line-clamp-5 leading-relaxed mb-4 flex-1">
+            <p className="store-product-excerpt text-sm line-clamp-5 leading-relaxed mb-4 flex-1">
               {product.shortDescription}
               {product.description && product.shortDescription.trim().length < 150
                 ? ` ${product.description.trim()}`
@@ -362,33 +368,85 @@ export function StorefrontHome({
             </p>
           )}
 
-          <div className="mt-auto pt-4 border-t border-[#F3ECE1] flex items-center justify-between gap-3">
+          <div
+            style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
+            className="mt-auto pt-4 border-t flex items-center justify-between gap-3"
+          >
             <div className="flex items-baseline gap-2 tabular-nums">
-              <span className="text-base font-bold text-[#1F1A16]">
+              <span className="store-product-price text-base font-bold">
                 {formatCurrency(product.salePrice, currency, rates)}
               </span>
               {product.regularPrice > product.salePrice && (
-                <span className="text-xs text-[#8C7E70] line-through">
+                <span className="store-product-regular-price text-xs line-through">
                   {formatCurrency(product.regularPrice, currency, rates)}
                 </span>
               )}
               {discount > 0 && (
-                <span className="text-xs font-semibold text-[#7A241D]">{discount}% off</span>
+                <span className="store-product-discount text-xs font-semibold">{discount}% off</span>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onQuickAdd(product)}
-              disabled={product.stock <= (product.outOfStockThreshold ?? 0) && product.backorderMode !== 'allow'}
-              className="px-3.5 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {product.stock > (product.outOfStockThreshold ?? 0)
-                ? 'Add to Bag'
-                : product.backorderMode === 'allow'
-                  ? 'Backorder'
-                  : 'Out of Stock'}
-            </button>
+            {(() => {
+              const showAdd =
+                product.showAddToCartOverride === 'show'
+                  ? true
+                  : product.showAddToCartOverride === 'hide'
+                    ? false
+                    : globalShowAddToCart !== false;
+              const showBuy =
+                product.showBuyNowOverride === 'show'
+                  ? true
+                  : product.showBuyNowOverride === 'hide'
+                    ? false
+                    : globalShowBuyNow !== false;
+              const unavailable =
+                product.stock <= (product.outOfStockThreshold ?? 0) &&
+                product.backorderMode !== 'allow';
+
+              if (!showAdd && !showBuy) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(product.slug)}
+                    className="store-secondary-btn px-3 py-2 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    View Details
+                  </button>
+                );
+              }
+
+              return (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {showAdd && (
+                    <button
+                      type="button"
+                      onClick={() => onQuickAdd(product)}
+                      disabled={unavailable}
+                      className="store-btn-primary px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {product.stock > (product.outOfStockThreshold ?? 0)
+                        ? 'Add to Bag'
+                        : product.backorderMode === 'allow'
+                          ? 'Backorder'
+                          : 'Out of Stock'}
+                    </button>
+                  )}
+                  {showBuy && onBuyNow && (!showAdd || product.productType !== 'external') && !unavailable && (
+                    <button
+                      type="button"
+                      onClick={() => onBuyNow(product)}
+                      className={`px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        showAdd
+                          ? 'store-secondary-btn border'
+                          : 'store-btn-primary'
+                      }`}
+                    >
+                      Buy Now
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </article>
@@ -451,9 +509,13 @@ export function StorefrontHome({
             banner && (
               <div
                 key={`${banner.title}-${i}`}
+                style={{
+                  backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                }}
                 className={`relative group ${
                   spacing.isFull ? 'rounded-none md:rounded-lg' : 'rounded-xl'
-                } overflow-hidden border border-[#E4D9C8] bg-[#1F1A16] min-h-[270px] sm:min-h-[330px] flex items-end`}
+                } overflow-hidden border min-h-[270px] sm:min-h-[330px] flex items-end`}
               >
                 <BannerMedia
                   mediaType={banner.mediaType}
@@ -462,21 +524,37 @@ export function StorefrontHome({
                   alt={banner.title}
                   className="absolute inset-0 w-full h-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.03]"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1F1A16]/90 via-[#1F1A16]/45 to-transparent" />
-                <div className="relative z-10 p-6 sm:p-8 text-[#FAF7F2] space-y-2.5 max-w-lg">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E8C67A]">
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(to top, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 45%, transparent) 55%, transparent 100%)',
+                  }}
+                />
+                <div className="relative z-10 p-6 sm:p-8 space-y-2.5 max-w-lg">
+                  <p
+                    style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
+                    className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                  >
                     {banner.eyebrow}
                   </p>
-                  <h3 className="font-display text-2xl sm:text-3xl font-semibold leading-tight">
+                  <h3
+                    style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
+                    className="font-display text-2xl sm:text-3xl font-semibold leading-tight"
+                  >
                     {banner.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#E4D9C8] leading-relaxed">
+                  <p
+                    style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
+                    className="text-xs sm:text-sm leading-relaxed"
+                  >
                     {banner.subtitle}
                   </p>
                   <button
                     type="button"
                     onClick={() => navigateBannerTarget(banner.targetCategory)}
-                    className="inline-flex items-center gap-2 pt-1 text-xs font-semibold text-[#F2D89B] hover:text-white cursor-pointer"
+                    style={{color: 'var(--theme-banner-split-cta-color, #F2D89B)'}}
+                    className="inline-flex items-center gap-2 pt-1 text-xs font-semibold hover:opacity-80 cursor-pointer"
                   >
                     <span>{banner.ctaLabel || 'Explore Collection'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -500,7 +578,11 @@ export function StorefrontHome({
     const spacing = getSectionBannerSpacing(banner);
     const cardNode = (
       <div
-        className={`relative ${spacing.innerRadiusClass} overflow-hidden border-[#E4D9C8] bg-[#1F1A16] mt-6 min-h-[250px] sm:min-h-[300px] flex items-center`}
+        style={{
+          backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
+          borderColor: 'var(--theme-border-color, #E4D9C8)',
+        }}
+        className={`relative ${spacing.innerRadiusClass} overflow-hidden mt-6 min-h-[250px] sm:min-h-[300px] flex items-center`}
       >
         <BannerMedia
           mediaType={banner.mediaType}
@@ -509,20 +591,41 @@ export function StorefrontHome({
           alt={banner.title}
           className="absolute inset-0 w-full h-full object-cover opacity-80"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#1F1A16]/90 via-[#1F1A16]/65 to-[#1F1A16]/25" />
-        <div className="relative z-10 p-6 sm:p-11 max-w-2xl space-y-3 text-[#FAF7F2]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#E8C67A]">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(to right, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 65%, transparent) 55%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 25%, transparent) 100%)',
+          }}
+        />
+        <div className="relative z-10 p-6 sm:p-11 max-w-2xl space-y-3">
+          <p
+            style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
+            className="text-[11px] font-semibold uppercase tracking-[0.15em]"
+          >
             {banner.eyebrow}
           </p>
-          <h3 className="font-display text-2xl sm:text-4xl font-semibold leading-tight">
+          <h3
+            style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
+            className="font-display text-2xl sm:text-4xl font-semibold leading-tight"
+          >
             {banner.title}
           </h3>
-          <p className="text-sm text-[#E4D9C8] leading-relaxed">{banner.subtitle}</p>
+          <p
+            style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
+            className="text-sm leading-relaxed"
+          >
+            {banner.subtitle}
+          </p>
           <div className="pt-1">
             <button
               type="button"
               onClick={() => navigateBannerTarget(banner.targetCategory)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] hover:bg-[#E8C67A] rounded-md transition-colors cursor-pointer"
+              style={{
+                backgroundColor: 'var(--theme-banner-cta-bg, #FAF7F2)',
+                color: 'var(--theme-banner-cta-text, #1F1A16)',
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold hover:opacity-90 rounded-md transition-opacity cursor-pointer"
             >
               <span>{banner.ctaLabel || 'Shop Collection'}</span>
               <ArrowRight className="w-4 h-4" />
@@ -570,7 +673,7 @@ export function StorefrontHome({
               <button
                 type="button"
                 onClick={() => onSelectCategory(cat.slug)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>View All {cat.name}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -640,18 +743,28 @@ export function StorefrontHome({
             <div
               onMouseEnter={() => setHeroPaused(true)}
               onMouseLeave={() => setHeroPaused(false)}
+              style={{
+                backgroundColor: 'var(--theme-hero-bg, #F3ECE1)',
+                borderColor: 'var(--theme-hero-border, #DFC99B)',
+              }}
               className={`relative overflow-hidden ${
                 heroPadPx === 0 ? 'rounded-none border-x-0 border-y' : 'rounded-xl min-[1501px]:rounded-2xl border'
-              } border-[#DFC99B] bg-[#F3ECE1] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs`}
+              } grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs`}
             >
               <div className="lg:col-span-6 p-6 sm:p-11 flex flex-col justify-center space-y-5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
+                  <div
+                    style={{color: 'var(--theme-hero-eyebrow-color, #9A6F26)'}}
+                    className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase"
+                  >
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
                     <span>{activeSlide.eyebrow}</span>
                   </div>
                   {hasMultipleSlides && (
-                    <span className="text-[11px] font-semibold text-[#7A241D] tabular-nums">
+                    <span
+                      style={{color: 'var(--theme-accent, #7A241D)'}}
+                      className="text-[11px] font-semibold tabular-nums"
+                    >
                       Slide {safeHeroIdx + 1} / {heroSlides.length}
                     </span>
                   )}
@@ -678,7 +791,7 @@ export function StorefrontHome({
                   <button
                     type="button"
                     onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
-                    className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors cursor-pointer"
+                    className="store-btn-primary inline-flex items-center gap-2 px-6 py-3 text-sm transition-colors cursor-pointer"
                   >
                     <span>{activeSlide.ctaLabel || 'Explore Collection'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -686,7 +799,7 @@ export function StorefrontHome({
                   <button
                     type="button"
                     onClick={() => onSelectCategory('all')}
-                    className="px-5 py-3 text-sm font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white/80 hover:bg-white rounded-md transition-colors cursor-pointer"
+                    className="store-secondary-btn px-5 py-3 text-sm font-semibold border rounded-md transition-colors cursor-pointer"
                   >
                     Shop All Categories
                   </button>
@@ -785,31 +898,83 @@ export function StorefrontHome({
           <section key={sec.id} className={pageWrapClass}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-5 border-y border-[#E4D9C8]">
               <div className="flex items-center gap-3">
-                <ShieldCheck className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <ShieldCheck
+                  style={{color: 'var(--theme-trust-icon-color, #9A6F26)'}}
+                  className="w-5 h-5 shrink-0"
+                />
                 <div>
-                  <p className="text-sm font-semibold text-[#1F1A16]">Government-Lab Certified</p>
-                  <p className="text-xs text-[#6B5E52]">X-ray &amp; origin certificate in box</p>
+                  <p
+                    style={{color: 'var(--theme-trust-title-color, var(--theme-body-color, #1F1A16))'}}
+                    className="text-sm font-semibold"
+                  >
+                    Government-Lab Certified
+                  </p>
+                  <p
+                    style={{color: 'var(--theme-trust-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+                    className="text-xs"
+                  >
+                    X-ray &amp; origin certificate in box
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <Gift className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <Gift
+                  style={{color: 'var(--theme-trust-icon-color, #9A6F26)'}}
+                  className="w-5 h-5 shrink-0"
+                />
                 <div>
-                  <p className="text-sm font-semibold text-[#1F1A16]">Free 5 Mukhi Rudraksha</p>
-                  <p className="text-xs text-[#6B5E52]">On all prepaid orders (worth ₹841)</p>
+                  <p
+                    style={{color: 'var(--theme-trust-title-color, var(--theme-body-color, #1F1A16))'}}
+                    className="text-sm font-semibold"
+                  >
+                    Free 5 Mukhi Rudraksha
+                  </p>
+                  <p
+                    style={{color: 'var(--theme-trust-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+                    className="text-xs"
+                  >
+                    On all prepaid orders (worth ₹841)
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <Award className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <Award
+                  style={{color: 'var(--theme-trust-icon-color, #9A6F26)'}}
+                  className="w-5 h-5 shrink-0"
+                />
                 <div>
-                  <p className="text-sm font-semibold text-[#1F1A16]">Kashi Temple Energized</p>
-                  <p className="text-xs text-[#6B5E52]">Optional Prana-Pratishtha in your Gotra</p>
+                  <p
+                    style={{color: 'var(--theme-trust-title-color, var(--theme-body-color, #1F1A16))'}}
+                    className="text-sm font-semibold"
+                  >
+                    Kashi Temple Energized
+                  </p>
+                  <p
+                    style={{color: 'var(--theme-trust-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+                    className="text-xs"
+                  >
+                    Optional Prana-Pratishtha in your Gotra
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <Truck className="w-5 h-5 text-[#9A6F26] shrink-0" />
+                <Truck
+                  style={{color: 'var(--theme-trust-icon-color, #9A6F26)'}}
+                  className="w-5 h-5 shrink-0"
+                />
                 <div>
-                  <p className="text-sm font-semibold text-[#1F1A16]">Shiprocket Tracked Delivery</p>
-                  <p className="text-xs text-[#6B5E52]">Free pan-India dispatch with AWB</p>
+                  <p
+                    style={{color: 'var(--theme-trust-title-color, var(--theme-body-color, #1F1A16))'}}
+                    className="text-sm font-semibold"
+                  >
+                    Shiprocket Tracked Delivery
+                  </p>
+                  <p
+                    style={{color: 'var(--theme-trust-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+                    className="text-xs"
+                  >
+                    Free pan-India dispatch with AWB
+                  </p>
                 </div>
               </div>
             </div>
@@ -837,7 +1002,7 @@ export function StorefrontHome({
                 <button
                   type="button"
                   onClick={() => onSelectCategory('all')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Filter &amp; Sort Catalog</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -851,7 +1016,11 @@ export function StorefrontHome({
                   key={cat.id}
                   type="button"
                   onClick={() => onSelectCategory(cat.slug)}
-                  className="group text-center bg-gradient-to-b from-[#FAF7F2] to-white border border-[#E4D9C8] hover:border-[#B58938] rounded-t-3xl rounded-b-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5"
+                  style={{
+                    backgroundColor: 'var(--theme-cat-card-bg, var(--theme-surface-bg, #FAF7F2))',
+                    borderColor: 'var(--theme-border-color, #E4D9C8)',
+                  }}
+                  className="group text-center border hover:border-[#B58938] rounded-t-3xl rounded-b-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5"
                 >
                   <div className="aspect-[4/3] w-full rounded-t-2xl rounded-b-md overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative">
                     <ResilientImage
@@ -862,14 +1031,31 @@ export function StorefrontHome({
                   </div>
                   <div className="pt-3.5 pb-2 px-2 flex flex-col items-center w-full flex-1">
                     <span className="inline-flex items-center gap-1.5 mb-1.5" aria-hidden="true">
-                      <span className="w-5 h-px bg-[#B58938]/60" />
-                      <span className="w-1.5 h-1.5 rotate-45 bg-[#7A241D]" />
-                      <span className="w-5 h-px bg-[#B58938]/60" />
+                      <span
+                        className="w-5 h-px opacity-60"
+                        style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rotate-45"
+                        style={{backgroundColor: 'var(--theme-cat-icon-color, #7A241D)'}}
+                      />
+                      <span
+                        className="w-5 h-px opacity-60"
+                        style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+                      />
                     </span>
-                    <h3 className="font-display text-lg sm:text-xl font-semibold text-[#1F1A16] group-hover:text-[#7A241D] transition-colors leading-tight">
+                    <h3
+                      style={{color: 'var(--theme-cat-card-title-color, #1F1A16)'}}
+                      className="font-display text-lg sm:text-xl font-semibold transition-colors leading-tight"
+                    >
                       {cat.name}
                     </h3>
-                    <p className="text-xs text-[#6B5E52] line-clamp-1 mt-0.5 mb-2">{cat.subtitle}</p>
+                    <p
+                      style={{color: 'var(--theme-cat-card-subtitle-color, #6B5E52)'}}
+                      className="text-xs line-clamp-1 mt-0.5 mb-2"
+                    >
+                      {cat.subtitle}
+                    </p>
                     {cat.countdownEnabled && (
                       <div className="w-full mt-auto pt-1">
                         <CountdownTimer
@@ -911,7 +1097,13 @@ export function StorefrontHome({
       case 'heritage_story':
         return (
           <section key={sec.id} className={`${pageWrapClass} pt-6`}>
-            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            <div
+              style={{
+                backgroundColor: 'var(--theme-story-bg, var(--theme-surface-bg, #FFFFFF))',
+                borderColor: 'var(--theme-border-color, #E4D9C8)',
+              }}
+              className="border rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
+            >
               <div className="lg:col-span-6 min-h-[260px]">
                 <BannerMedia
                   mediaType={storyBanner.mediaType}
@@ -922,20 +1114,28 @@ export function StorefrontHome({
                 />
               </div>
               <div className="lg:col-span-6 p-6 sm:p-12 flex flex-col justify-center space-y-4">
-                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#9A6F26]">
+                <p
+                  style={{color: 'var(--theme-story-eyebrow-color, #9A6F26)'}}
+                  className="text-xs font-semibold tracking-[0.14em] uppercase"
+                >
                   {storyBanner.eyebrow}
                 </p>
                 <h2 className="font-display text-2xl sm:text-4xl font-semibold text-[#1F1A16] leading-tight">
                   {storyBanner.title}
                 </h2>
-                <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">{storyBanner.body}</p>
+                <p
+                  style={{color: 'var(--theme-story-body-color, var(--theme-body-color, #4A3F35))'}}
+                  className="text-sm sm:text-base leading-relaxed"
+                >
+                  {storyBanner.body}
+                </p>
                 <p className="text-sm text-[#6B5E52] leading-relaxed">{storyBanner.secondaryBody}</p>
                 <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#F3ECE1]">
                   <span className="text-xs font-medium text-[#7A241D]">{storyBanner.founderNote}</span>
                   <button
                     type="button"
                     onClick={onOpenAbout}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] hover:text-[#7A241D] cursor-pointer"
+                    className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold hover:underline cursor-pointer"
                   >
                     <span>Read Our Full Story</span>
                     <ArrowRight className="w-3.5 h-3.5" />

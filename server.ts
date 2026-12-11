@@ -48,10 +48,16 @@ import {
   type ProductReview,
   type ProductStatus,
   type ProductVariant,
+  type ProductCtaOverride,
+  type ProductSizeChart,
+  type SizeChartPresetKey,
   type ShippingMethodOption,
   type StoreSettings,
+  type ThemeTypographyAndColorConfig,
   type WebhookConfig,
   type WebhookDeliveryLog,
+  type AjaxSearchPlacement,
+  type CartWidgetPlacement,
 } from './src/lib/storeTypes.ts';
 import {
   calculateCartTotals,
@@ -64,6 +70,7 @@ import {
   DEFAULT_MULTI_SELLER_CONFIG,
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
+  THEME_COLOR_OVERRIDE_KEYS,
 } from './src/lib/themeAndBuilder.ts';
 import {
   generateConfigurationGuideHtml,
@@ -649,6 +656,18 @@ const DEFAULT_SETTINGS: StoreSettings = {
   desktopSideMenuEnabled: false,
   desktopSideMenuPosition: 'left',
   storeThemePresetId: 191,
+  ajaxSearchStyleId: 1,
+  ajaxSearchDesktopPlacement: 'header_inline',
+  ajaxSearchMobilePlacement: 'below_header',
+  cartWidgetStyleId: 1,
+  cartDesktopPlacement: 'header_right',
+  cartMobilePlacement: 'header_right',
+  buttonStyleId: 1,
+  productPageStyleId: 1,
+  productReviewStyleId: 1,
+  productDescriptionStyleId: 1,
+  globalShowAddToCart: true,
+  globalShowBuyNow: true,
   theme: DEFAULT_THEME_CONFIG,
   geolocationEnabled: true,
   hideOutOfStock: false,
@@ -1080,6 +1099,56 @@ function ensureDirs(): void {
   fs.mkdirSync(UPLOADS_DIR, {recursive: true});
 }
 
+function isSafeThemeColor(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const t = val.trim();
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(t);
+}
+
+function sanitizeThemeConfig(raw?: Partial<ThemeTypographyAndColorConfig>): ThemeTypographyAndColorConfig {
+  const merged: ThemeTypographyAndColorConfig = {...DEFAULT_THEME_CONFIG};
+  if (raw && typeof raw === 'object') {
+    for (const key of THEME_COLOR_OVERRIDE_KEYS) {
+      const candidate = raw[key];
+      if (isSafeThemeColor(candidate)) {
+        (merged as unknown as Record<string, unknown>)[key] = candidate.trim();
+      }
+    }
+    if (typeof raw.h1Font === 'string' && raw.h1Font.trim()) {
+      merged.h1Font = raw.h1Font.trim().slice(0, 80);
+    }
+    if (typeof raw.h2Font === 'string' && raw.h2Font.trim()) {
+      merged.h2Font = raw.h2Font.trim().slice(0, 80);
+    }
+    if (typeof raw.bodyFont === 'string' && raw.bodyFont.trim()) {
+      merged.bodyFont = raw.bodyFont.trim().slice(0, 80);
+    }
+    if (typeof raw.h1SizePx === 'number' && Number.isFinite(raw.h1SizePx)) {
+      merged.h1SizePx = Math.max(18, Math.min(96, Math.round(raw.h1SizePx)));
+    }
+    if (typeof raw.h2SizePx === 'number' && Number.isFinite(raw.h2SizePx)) {
+      merged.h2SizePx = Math.max(16, Math.min(72, Math.round(raw.h2SizePx)));
+    }
+    if (typeof raw.bodySizePx === 'number' && Number.isFinite(raw.bodySizePx)) {
+      merged.bodySizePx = Math.max(11, Math.min(28, Math.round(raw.bodySizePx)));
+    }
+    merged.overrideAllColors = Boolean(raw.overrideAllColors);
+    merged.lockOverridesOnThemeShift =
+      typeof raw.lockOverridesOnThemeShift === 'boolean' ? raw.lockOverridesOnThemeShift : true;
+    const allowedKeySet = new Set<string>(THEME_COLOR_OVERRIDE_KEYS);
+    merged.overriddenFields = Array.isArray(raw.overriddenFields)
+      ? Array.from(
+          new Set(
+            raw.overriddenFields
+              .map((k) => String(k).trim())
+              .filter((k) => allowedKeySet.has(k)),
+          ),
+        )
+      : [];
+  }
+  return merged;
+}
+
 function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   const savedCurrency = saved?.currency;
   const savedGateways = Array.isArray(saved?.gateways) ? saved.gateways : [];
@@ -1141,10 +1210,48 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     desktopSideMenuPosition:
       saved?.desktopSideMenuPosition === 'right' ? 'right' : 'left',
     storeThemePresetId: Math.max(1, Math.min(200, Number(saved?.storeThemePresetId || 191))),
-    theme: {
-      ...DEFAULT_THEME_CONFIG,
-      ...(saved?.theme || {}),
-    },
+    ajaxSearchStyleId: Math.max(1, Math.min(100, Number(saved?.ajaxSearchStyleId || 1))),
+    ajaxSearchDesktopPlacement:
+      saved?.ajaxSearchDesktopPlacement === 'inside_menu' ||
+      saved?.ajaxSearchDesktopPlacement === 'header_inline' ||
+      saved?.ajaxSearchDesktopPlacement === 'below_header' ||
+      saved?.ajaxSearchDesktopPlacement === 'bottom_floating_bar'
+        ? saved.ajaxSearchDesktopPlacement
+        : 'header_inline',
+    ajaxSearchMobilePlacement:
+      saved?.ajaxSearchMobilePlacement === 'inside_menu' ||
+      saved?.ajaxSearchMobilePlacement === 'header_inline' ||
+      saved?.ajaxSearchMobilePlacement === 'below_header' ||
+      saved?.ajaxSearchMobilePlacement === 'bottom_floating_bar'
+        ? saved.ajaxSearchMobilePlacement
+        : 'below_header',
+    cartWidgetStyleId: Math.max(1, Math.min(100, Number(saved?.cartWidgetStyleId || 1))),
+    cartDesktopPlacement:
+      saved?.cartDesktopPlacement === 'inside_menu' ||
+      saved?.cartDesktopPlacement === 'header_right' ||
+      saved?.cartDesktopPlacement === 'floating_corner' ||
+      saved?.cartDesktopPlacement === 'bottom_floating_bar'
+        ? saved.cartDesktopPlacement
+        : 'header_right',
+    cartMobilePlacement:
+      saved?.cartMobilePlacement === 'inside_menu' ||
+      saved?.cartMobilePlacement === 'header_right' ||
+      saved?.cartMobilePlacement === 'floating_corner' ||
+      saved?.cartMobilePlacement === 'bottom_floating_bar'
+        ? saved.cartMobilePlacement
+        : 'header_right',
+    buttonStyleId: Math.max(1, Math.min(100, Number(saved?.buttonStyleId || 1))),
+    productPageStyleId: Math.max(1, Math.min(100, Number(saved?.productPageStyleId || 1))),
+    productReviewStyleId: Math.max(1, Math.min(100, Number(saved?.productReviewStyleId || 1))),
+    productDescriptionStyleId: Math.max(
+      1,
+      Math.min(100, Number(saved?.productDescriptionStyleId || 1)),
+    ),
+    globalShowAddToCart:
+      typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
+    globalShowBuyNow:
+      typeof saved?.globalShowBuyNow === 'boolean' ? saved.globalShowBuyNow : true,
+    theme: sanitizeThemeConfig(saved?.theme),
     geolocationEnabled:
       typeof saved?.geolocationEnabled === 'boolean'
         ? saved.geolocationEnabled
@@ -1714,6 +1821,48 @@ function sanitizeHexColor(raw: unknown): string | undefined {
   return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : undefined;
 }
 
+function parseSizeChart(raw: unknown): ProductSizeChart | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const sc = raw as Record<string, unknown>;
+  const columns = Array.isArray(sc.columns)
+    ? sc.columns
+        .map((c) => String(c || '').trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 12)
+    : [];
+  if (columns.length === 0) return undefined;
+  const rows = Array.isArray(sc.rows)
+    ? sc.rows
+        .filter((r): r is unknown[] => Array.isArray(r))
+        .slice(0, 40)
+        .map((row) =>
+          columns.map((_, colIdx) => String(row[colIdx] ?? '').trim().slice(0, 80)),
+        )
+    : [];
+  const validPresets: SizeChartPresetKey[] = [
+    'shoes',
+    'shirt',
+    'tshirt',
+    'kurta_ethnic',
+    'ring_mala',
+    'custom',
+  ];
+  const presetKey = validPresets.includes(sc.presetKey as SizeChartPresetKey)
+    ? (sc.presetKey as SizeChartPresetKey)
+    : 'custom';
+  return {
+    enabled: sc.enabled !== false,
+    title: String(sc.title || 'Size Guide').trim().slice(0, 140) || 'Size Guide',
+    presetKey,
+    unitNote: sc.unitNote ? String(sc.unitNote).trim().slice(0, 240) : '',
+    columns,
+    rows,
+    linkedOptionName: sc.linkedOptionName
+      ? String(sc.linkedOptionName).trim().slice(0, 60)
+      : undefined,
+  };
+}
+
 function parseAttributes(raw: unknown): NonNullable<Product['attributes']> {
   if (!Array.isArray(raw)) return [];
   const out: NonNullable<Product['attributes']> = [];
@@ -1725,6 +1874,7 @@ function parseAttributes(raw: unknown): NonNullable<Product['attributes']> {
       usedForVariations?: unknown;
       visibleInSpecs?: unknown;
       displayStyle?: unknown;
+      sizeChart?: unknown;
     };
     const name = String(attr?.name || '').trim().slice(0, 60);
     if (!name) continue;
@@ -1782,6 +1932,7 @@ function parseAttributes(raw: unknown): NonNullable<Product['attributes']> {
       usedForVariations: attr.usedForVariations !== false,
       visibleInSpecs: attr.visibleInSpecs !== false,
       displayStyle,
+      sizeChart: parseSizeChart(attr.sizeChart),
     });
   }
   return out;
@@ -2348,6 +2499,18 @@ async function startServer() {
       desktopSideMenuEnabled: Boolean(db.settings.desktopSideMenuEnabled),
       desktopSideMenuPosition: db.settings.desktopSideMenuPosition || 'left',
       storeThemePresetId: db.settings.storeThemePresetId || 191,
+      ajaxSearchStyleId: db.settings.ajaxSearchStyleId || 1,
+      ajaxSearchDesktopPlacement: db.settings.ajaxSearchDesktopPlacement || 'header_inline',
+      ajaxSearchMobilePlacement: db.settings.ajaxSearchMobilePlacement || 'below_header',
+      cartWidgetStyleId: db.settings.cartWidgetStyleId || 1,
+      cartDesktopPlacement: db.settings.cartDesktopPlacement || 'header_right',
+      cartMobilePlacement: db.settings.cartMobilePlacement || 'header_right',
+      buttonStyleId: db.settings.buttonStyleId || 1,
+      productPageStyleId: db.settings.productPageStyleId || 1,
+      productReviewStyleId: db.settings.productReviewStyleId || 1,
+      productDescriptionStyleId: db.settings.productDescriptionStyleId || 1,
+      globalShowAddToCart: db.settings.globalShowAddToCart !== false,
+      globalShowBuyNow: db.settings.globalShowBuyNow !== false,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
       geolocationEnabled: db.settings.geolocationEnabled,
       hideOutOfStock: db.settings.hideOutOfStock,
@@ -4578,6 +4741,27 @@ async function startServer() {
               heightCm: db.settings.shiprocket.defaultHeightCm ?? 8,
               syncStatus: 'not_synced',
             },
+      sizeChart: parseSizeChart(body.sizeChart),
+      showAddToCartOverride:
+        body.showAddToCartOverride === 'show' || body.showAddToCartOverride === 'hide'
+          ? (body.showAddToCartOverride as ProductCtaOverride)
+          : 'inherit',
+      showBuyNowOverride:
+        body.showBuyNowOverride === 'show' || body.showBuyNowOverride === 'hide'
+          ? (body.showBuyNowOverride as ProductCtaOverride)
+          : 'inherit',
+      productPageStyleId:
+        Number(body.productPageStyleId) >= 1 && Number(body.productPageStyleId) <= 100
+          ? Number(body.productPageStyleId)
+          : undefined,
+      productReviewStyleId:
+        Number(body.productReviewStyleId) >= 1 && Number(body.productReviewStyleId) <= 100
+          ? Number(body.productReviewStyleId)
+          : undefined,
+      productDescriptionStyleId:
+        Number(body.productDescriptionStyleId) >= 1 && Number(body.productDescriptionStyleId) <= 100
+          ? Number(body.productDescriptionStyleId)
+          : undefined,
       status: (body.status === 'draft' ? 'draft' : 'published') as ProductStatus,
       createdAt: now,
       updatedAt: now,
@@ -4721,6 +4905,41 @@ async function startServer() {
         body.shiprocketSync && typeof body.shiprocketSync === 'object'
           ? (body.shiprocketSync as Product['shiprocketSync'])
           : existing.shiprocketSync,
+      sizeChart:
+        body.sizeChart !== undefined
+          ? parseSizeChart(body.sizeChart)
+          : existing.sizeChart,
+      showAddToCartOverride:
+        body.showAddToCartOverride === 'inherit' ||
+        body.showAddToCartOverride === 'show' ||
+        body.showAddToCartOverride === 'hide'
+          ? (body.showAddToCartOverride as ProductCtaOverride)
+          : existing.showAddToCartOverride || 'inherit',
+      showBuyNowOverride:
+        body.showBuyNowOverride === 'inherit' ||
+        body.showBuyNowOverride === 'show' ||
+        body.showBuyNowOverride === 'hide'
+          ? (body.showBuyNowOverride as ProductCtaOverride)
+          : existing.showBuyNowOverride || 'inherit',
+      productPageStyleId:
+        body.productPageStyleId !== undefined
+          ? Number(body.productPageStyleId) >= 1 && Number(body.productPageStyleId) <= 100
+            ? Number(body.productPageStyleId)
+            : undefined
+          : existing.productPageStyleId,
+      productReviewStyleId:
+        body.productReviewStyleId !== undefined
+          ? Number(body.productReviewStyleId) >= 1 && Number(body.productReviewStyleId) <= 100
+            ? Number(body.productReviewStyleId)
+            : undefined
+          : existing.productReviewStyleId,
+      productDescriptionStyleId:
+        body.productDescriptionStyleId !== undefined
+          ? Number(body.productDescriptionStyleId) >= 1 &&
+            Number(body.productDescriptionStyleId) <= 100
+            ? Number(body.productDescriptionStyleId)
+            : undefined
+          : existing.productDescriptionStyleId,
       status:
         body.status === 'draft' || body.status === 'published' ? body.status : existing.status,
       updatedAt: new Date().toISOString(),
@@ -5533,7 +5752,58 @@ async function startServer() {
         typeof body.storeThemePresetId === 'number'
           ? Math.max(1, Math.min(200, body.storeThemePresetId))
           : db.settings.storeThemePresetId,
-      theme: body.theme ?? db.settings.theme,
+      ajaxSearchStyleId:
+        typeof body.ajaxSearchStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.ajaxSearchStyleId))
+          : db.settings.ajaxSearchStyleId,
+      ajaxSearchDesktopPlacement:
+        typeof body.ajaxSearchDesktopPlacement === 'string'
+          ? (body.ajaxSearchDesktopPlacement as AjaxSearchPlacement)
+          : db.settings.ajaxSearchDesktopPlacement,
+      ajaxSearchMobilePlacement:
+        typeof body.ajaxSearchMobilePlacement === 'string'
+          ? (body.ajaxSearchMobilePlacement as AjaxSearchPlacement)
+          : db.settings.ajaxSearchMobilePlacement,
+      cartWidgetStyleId:
+        typeof body.cartWidgetStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.cartWidgetStyleId))
+          : db.settings.cartWidgetStyleId,
+      cartDesktopPlacement:
+        typeof body.cartDesktopPlacement === 'string'
+          ? (body.cartDesktopPlacement as CartWidgetPlacement)
+          : db.settings.cartDesktopPlacement,
+      cartMobilePlacement:
+        typeof body.cartMobilePlacement === 'string'
+          ? (body.cartMobilePlacement as CartWidgetPlacement)
+          : db.settings.cartMobilePlacement,
+      buttonStyleId:
+        typeof body.buttonStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.buttonStyleId))
+          : db.settings.buttonStyleId,
+      productPageStyleId:
+        typeof body.productPageStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.productPageStyleId))
+          : db.settings.productPageStyleId,
+      productReviewStyleId:
+        typeof body.productReviewStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.productReviewStyleId))
+          : db.settings.productReviewStyleId,
+      productDescriptionStyleId:
+        typeof body.productDescriptionStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.productDescriptionStyleId))
+          : db.settings.productDescriptionStyleId,
+      globalShowAddToCart:
+        typeof body.globalShowAddToCart === 'boolean'
+          ? body.globalShowAddToCart
+          : db.settings.globalShowAddToCart,
+      globalShowBuyNow:
+        typeof body.globalShowBuyNow === 'boolean'
+          ? body.globalShowBuyNow
+          : db.settings.globalShowBuyNow,
+      theme:
+        body.theme && typeof body.theme === 'object'
+          ? sanitizeThemeConfig(body.theme as Partial<ThemeTypographyAndColorConfig>)
+          : db.settings.theme,
       geolocationEnabled:
         typeof body.geolocationEnabled === 'boolean'
           ? body.geolocationEnabled

@@ -1,6 +1,7 @@
 import {
   Bell,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Download,
   ExternalLink,
@@ -9,13 +10,21 @@ import {
   MapPin,
   Minus,
   Plus,
+  Ruler,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Star,
   Truck,
+  X,
 } from 'lucide-react';
 import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {createPortal} from 'react-dom';
+import {
+  getProductDescriptionStylePreset,
+  getProductPageStylePreset,
+  getProductReviewStylePreset,
+} from '../lib/commerceDesignPresets.ts';
 import {
   CURRENCY_META,
   formatCurrency,
@@ -27,8 +36,11 @@ import {
   type Product,
   type ProductAttribute,
   type ProductReview,
+  type ProductSizeChart,
   type ReviewsSettingsConfig,
+  type ThemeTypographyAndColorConfig,
 } from '../lib/storeTypes.ts';
+import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 
@@ -72,6 +84,13 @@ interface ProductDetailViewProps {
   reviewsConfig?: ReviewsSettingsConfig;
   initialReviewToken?: string;
   initialOrderNumber?: string;
+  productPageStyleId?: number;
+  productDescriptionStyleId?: number;
+  productReviewStyleId?: number;
+  buttonStyleId?: number;
+  globalShowAddToCart?: boolean;
+  globalShowBuyNow?: boolean;
+  theme?: ThemeTypographyAndColorConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onSelectProduct: (slug: string) => void;
@@ -96,6 +115,12 @@ export function ProductDetailView({
   reviewsConfig = {enabled: true, verifiedBuyersOnly: false, requireAdminApproval: true},
   initialReviewToken = '',
   initialOrderNumber = '',
+  productPageStyleId = 1,
+  productDescriptionStyleId = 1,
+  productReviewStyleId = 1,
+  globalShowAddToCart = true,
+  globalShowBuyNow = true,
+  theme,
   onChangeCurrency,
   onBackHome,
   onSelectProduct,
@@ -126,6 +151,13 @@ export function ProductDetailView({
   );
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'significance' | 'specs' | 'vidhi'>('significance');
+  const [openAccordion, setOpenAccordion] = useState<string>('significance');
+  const [sizeChartModal, setSizeChartModal] = useState<{
+    chart: ProductSizeChart;
+    sourceLabel: string;
+    highlightValue?: string;
+  } | null>(null);
+  const [inlineSizeChartOpen, setInlineSizeChartOpen] = useState(false);
 
   // Shiprocket PIN code check state
   const [pinCode, setPinCode] = useState('');
@@ -149,6 +181,25 @@ export function ProductDetailView({
   const [revMsg, setRevMsg] = useState('');
   const [revErr, setRevErr] = useState('');
   const [revSubmitting, setRevSubmitting] = useState(false);
+
+  const pdpStyle = getProductPageStylePreset(product.productPageStyleId || productPageStyleId);
+  const descStyle = getProductDescriptionStylePreset(
+    product.productDescriptionStyleId || productDescriptionStyleId,
+  );
+  const revStyle = getProductReviewStylePreset(product.productReviewStyleId || productReviewStyleId);
+
+  const showAddToCart =
+    product.showAddToCartOverride === 'show'
+      ? true
+      : product.showAddToCartOverride === 'hide'
+        ? false
+        : globalShowAddToCart !== false;
+  const showBuyNow =
+    product.showBuyNowOverride === 'show'
+      ? true
+      : product.showBuyNowOverride === 'hide'
+        ? false
+        : globalShowBuyNow !== false;
 
   const matchedVariantByOptions = useMemo(() => {
     if (selectableAttributes.length === 0) return undefined;
@@ -530,35 +581,80 @@ export function ProductDetailView({
     }
   }
 
+  const ratingBreakdown = useMemo(() => {
+    const counts = [5, 4, 3, 2, 1].map((star) => ({
+      star,
+      count: reviews.filter((r) => Math.round(r.rating) === star).length,
+    }));
+    const verifiedCount = reviews.filter((r) => r.verifiedBuyer).length;
+    return {counts, verifiedCount};
+  }, [reviews]);
+
+  const isWideStageCenter = pdpStyle.archetype.buyBoxOrder === 'center';
+  const isLeftBuyBox = pdpStyle.archetype.buyBoxOrder === 'left';
+  const pdpPal = {
+    ...pdpStyle.palette,
+    bg: isThemeFieldOverridden(theme, 'pageBgColor')
+      ? theme?.pageBgColor || pdpStyle.palette.bg
+      : pdpStyle.palette.bg,
+    surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
+      ? theme?.surfaceBgColor || pdpStyle.palette.surface
+      : pdpStyle.palette.surface,
+    border: isThemeFieldOverridden(theme, 'cardBorderColor')
+      ? theme?.cardBorderColor || pdpStyle.palette.border
+      : pdpStyle.palette.border,
+    text: isThemeFieldOverridden(theme, 'bodyColor')
+      ? theme?.bodyColor || pdpStyle.palette.text
+      : pdpStyle.palette.text,
+    muted: isThemeFieldOverridden(theme, 'mutedTextColor')
+      ? theme?.mutedTextColor || pdpStyle.palette.muted
+      : pdpStyle.palette.muted,
+    accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
+      ? theme?.primaryAccentColor || pdpStyle.palette.accent
+      : pdpStyle.palette.accent,
+    accentText: isThemeFieldOverridden(theme, 'primaryBtnTextColor')
+      ? theme?.primaryBtnTextColor || pdpStyle.palette.accentText
+      : pdpStyle.palette.accentText,
+  };
+
   return (
-    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-8 lg:py-12">
+    <main
+      style={{backgroundColor: pdpPal.bg, color: pdpPal.text}}
+      className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-8 lg:py-12 transition-colors"
+    >
       {/* Breadcrumb & Currency Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
-        <nav className="flex items-center gap-2 text-xs text-[#6B5E52]" aria-label="Breadcrumb">
+        <nav style={{color: pdpPal.muted}} className="flex items-center gap-2 text-xs" aria-label="Breadcrumb">
           <button
             type="button"
             onClick={onBackHome}
-            className="hover:text-[#1F1A16] transition-colors cursor-pointer"
+            className="store-hyperlink hover:opacity-80 transition-opacity cursor-pointer"
           >
             Home
           </button>
           <ChevronRight className="w-3.5 h-3.5" />
-          <span>{product.category}</span>
+          <span className="store-product-category">{product.category}</span>
           <ChevronRight className="w-3.5 h-3.5" />
-          <span className="text-[#1F1A16] font-medium truncate">{product.name}</span>
+          <span style={{color: pdpPal.text}} className="font-medium truncate">
+            {product.name}
+          </span>
         </nav>
 
-        <div className="flex items-center gap-1 p-1 bg-[#F3ECE1] border border-[#E4D9C8] rounded-md">
+        <div
+          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+          className="flex items-center gap-1 p-1 border rounded-md"
+        >
           {activeCurrencies.map((code) => (
             <button
               key={code}
               type="button"
               onClick={() => onChangeCurrency(code)}
-              className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
+              style={
                 currency === code
-                  ? 'bg-white text-[#7A241D] shadow-xs'
-                  : 'text-[#6B5E52] hover:text-[#1F1A16]'
-              }`}
+                  ? {backgroundColor: pdpPal.accent, color: pdpPal.accentText}
+                  : {color: pdpPal.muted}
+              }
+              className="px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer"
             >
               {code} {CURRENCY_META[code].symbol}
             </button>
@@ -566,43 +662,134 @@ export function ProductDetailView({
         </div>
       </div>
 
-      {/* Two-Column Sticky PDP Layout */}
+      {/* Dynamic 100-Style PDP Media + Buy Box */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        <div className="lg:col-span-6 lg:sticky lg:top-28 space-y-4">
-          <div className="aspect-[4/3] w-full bg-[#F3ECE1] border border-[#E4D9C8] rounded-xl overflow-hidden">
-            <ResilientImage
-              src={selectedImage}
-              alt={product.name}
-              className="w-full h-full object-cover"
-            />
-          </div>
-
-          {gallery.length > 1 && (
-            <div className="grid grid-cols-4 sm:grid-cols-5 gap-3">
-              {gallery.map((imgUrl, idx) => (
+        <div
+          className={`${isWideStageCenter ? 'lg:col-span-12 max-w-5xl mx-auto w-full' : 'lg:col-span-6 lg:sticky lg:top-28'} ${
+            isLeftBuyBox ? 'lg:order-last' : ''
+          } space-y-4`}
+        >
+          {pdpStyle.archetype.galleryMode === 'vertical_rail_left' ? (
+            <div className="flex flex-col-reverse sm:flex-row gap-3 items-start">
+              {gallery.length > 1 && (
+                <div className="flex sm:flex-col gap-2.5 sm:w-20 shrink-0 overflow-x-auto sm:overflow-visible w-full">
+                  {gallery.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedImage(imgUrl)}
+                      style={{
+                        borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
+                      }}
+                      className={`w-16 sm:w-full aspect-square ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                        selectedImage === imgUrl ? 'ring-2' : 'opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <ResilientImage
+                        src={imgUrl}
+                        alt={`${product.name} view ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div
+                style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                className={`flex-1 aspect-[4/3] w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+              >
+                <ResilientImage
+                  src={selectedImage}
+                  alt={product.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+          ) : pdpStyle.archetype.galleryMode === 'grid_2x2' ? (
+            <div className="grid grid-cols-2 gap-3">
+              {(gallery.length >= 2 ? gallery.slice(0, 4) : [selectedImage]).map((imgUrl, idx) => (
                 <button
                   key={`${imgUrl}-${idx}`}
                   type="button"
                   onClick={() => setSelectedImage(imgUrl)}
-                  className={`aspect-[4/3] rounded-md overflow-hidden border transition-all cursor-pointer ${
-                    selectedImage === imgUrl
-                      ? 'border-[#7A241D] ring-1 ring-[#7A241D]'
-                      : 'border-[#E4D9C8] opacity-80 hover:opacity-100'
-                  }`}
+                  style={{
+                    backgroundColor: pdpPal.surface,
+                    borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
+                  }}
+                  className={`aspect-square w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-pointer`}
                 >
                   <ResilientImage
                     src={imgUrl}
-                    alt={`${product.name} view ${idx + 1}`}
-                    className="w-full h-full object-cover"
+                    alt={`${product.name} lookbook ${idx + 1}`}
+                    className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
                   />
                 </button>
               ))}
             </div>
+          ) : pdpStyle.archetype.galleryMode === 'vertical_stack' ? (
+            <div className="space-y-4">
+              {gallery.slice(0, 4).map((imgUrl, idx) => (
+                <div
+                  key={`${imgUrl}-${idx}`}
+                  style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                  className={`aspect-[4/3] w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                >
+                  <ResilientImage
+                    src={imgUrl}
+                    alt={`${product.name} angle ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div
+                style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                className={`${
+                  pdpStyle.archetype.galleryMode === 'wide_stage' ? 'aspect-[16/10]' : 'aspect-[4/3]'
+                } w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+              >
+                <ResilientImage
+                  src={selectedImage}
+                  alt={product.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              {gallery.length > 1 && (
+                <div className="grid grid-cols-4 sm:grid-cols-5 gap-3">
+                  {gallery.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedImage(imgUrl)}
+                      style={{
+                        borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
+                      }}
+                      className={`aspect-[4/3] ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer ${
+                        selectedImage === imgUrl ? 'ring-1' : 'opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <ResilientImage
+                        src={imgUrl}
+                        alt={`${product.name} view ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {/* Right: Contiguous Purchase Module */}
-        <div className="lg:col-span-6 space-y-6">
+        {/* Purchase Summary Column */}
+        <div
+          className={`${isWideStageCenter ? 'lg:col-span-12 max-w-4xl mx-auto w-full' : 'lg:col-span-6'} ${
+            isLeftBuyBox ? 'lg:order-first' : ''
+          } space-y-6`}
+        >
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B5E52] mb-2">
               <span>{product.origin}</span>
@@ -638,7 +825,14 @@ export function ProductDetailView({
               )}
             </div>
 
-            <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1F1A16] leading-tight mb-2 [text-wrap:balance]">
+            <h1
+              style={
+                isThemeFieldOverridden(theme, 'productTitleColor')
+                  ? {color: theme?.productTitleColor}
+                  : {color: pdpPal.text}
+              }
+              className="font-display text-3xl sm:text-4xl font-semibold leading-tight mb-2 [text-wrap:balance]"
+            >
               {product.name}
             </h1>
 
@@ -654,14 +848,21 @@ export function ProductDetailView({
                     />
                   ))}
                 </div>
-                <span className="text-xs font-semibold text-[#1F1A16]">
+                <span className="text-xs font-semibold" style={{color: pdpPal.text}}>
                   {averageRating.toFixed(1)} ({reviews.length} verified review
                   {reviews.length === 1 ? '' : 's'})
                 </span>
               </div>
             )}
 
-            <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
+            <p
+              style={
+                isThemeFieldOverridden(theme, 'productExcerptColor')
+                  ? {color: theme?.productExcerptColor}
+                  : {color: pdpPal.muted}
+              }
+              className="text-sm sm:text-base leading-relaxed"
+            >
               {product.shortDescription}
             </p>
           </div>
@@ -676,20 +877,46 @@ export function ProductDetailView({
           )}
 
           {/* Pricing Row */}
-          <div className="py-4 border-y border-[#E4D9C8] flex flex-wrap items-baseline gap-3 tabular-nums">
-            <span className="text-3xl font-bold text-[#1F1A16]">
+          <div
+            style={{borderColor: pdpPal.border}}
+            className="py-4 border-y flex flex-wrap items-baseline gap-3 tabular-nums"
+          >
+            <span
+              style={
+                isThemeFieldOverridden(theme, 'productPriceColor')
+                  ? {color: theme?.productPriceColor}
+                  : {color: pdpPal.text}
+              }
+              className="text-3xl font-bold"
+            >
               {formatCurrency(finalSalePrice, currency, rates)}
             </span>
             {finalRegularPrice > finalSalePrice && (
-              <span className="text-lg text-[#8C7E70] line-through">
+              <span
+                style={
+                  isThemeFieldOverridden(theme, 'productRegularPriceColor')
+                    ? {color: theme?.productRegularPriceColor}
+                    : {color: pdpPal.muted}
+                }
+                className="text-lg line-through"
+              >
                 {formatCurrency(finalRegularPrice, currency, rates)}
               </span>
             )}
             {discount > 0 && (
-              <span className="text-sm font-semibold text-[#7A241D]">Save {discount}%</span>
+              <span
+                style={
+                  isThemeFieldOverridden(theme, 'productDiscountColor')
+                    ? {color: theme?.productDiscountColor}
+                    : {color: pdpPal.accent}
+                }
+                className="text-sm font-semibold"
+              >
+                Save {discount}%
+              </span>
             )}
             {currency !== 'INR' && (
-              <span className="text-xs text-[#6B5E52] ml-auto">
+              <span style={{color: pdpPal.muted}} className="text-xs ml-auto">
                 Base INR: {formatINR(finalSalePrice)}
               </span>
             )}
@@ -736,7 +963,7 @@ export function ProductDetailView({
 
                     return (
                       <div key={attr.name} className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                           <label className="font-semibold text-[#1F1A16] flex items-center gap-2">
                             <span>{attr.name}:</span>
                             {chosenTerm?.colorCode && (
@@ -747,9 +974,29 @@ export function ProductDetailView({
                             )}
                             <span className="text-[#7A241D] font-bold">{chosenVal}</span>
                           </label>
-                          <span className="text-[11px] text-[#8C7E70]">
-                            {terms.length} option{terms.length === 1 ? '' : 's'}
-                          </span>
+                          <div className="flex items-center gap-2.5">
+                            {attr.sizeChart?.enabled &&
+                              attr.sizeChart.columns.length > 0 &&
+                              attr.sizeChart.rows.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSizeChartModal({
+                                      chart: attr.sizeChart!,
+                                      sourceLabel: `${attr.name} Size Chart`,
+                                      highlightValue: chosenVal,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#B58938] text-[11px] font-semibold text-[#7A241D] hover:bg-[#FFF8EC] transition-colors cursor-pointer"
+                                >
+                                  <Ruler className="w-3 h-3" />
+                                  <span>Size Chart</span>
+                                </button>
+                              )}
+                            <span className="text-[11px] text-[#8C7E70]">
+                              {terms.length} option{terms.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
                         </div>
 
                         {attr.displayStyle !== 'buttons' && (
@@ -947,25 +1194,131 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* Quantity & Buy CTAs OR External Link */}
+          {/* Single Inside-Product Size Chart Button + Expandable Card */}
+          {product.sizeChart?.enabled &&
+            product.sizeChart.columns.length > 0 &&
+            product.sizeChart.rows.length > 0 && (
+              <div
+                style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                className="border rounded-xl p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Ruler className="w-4 h-4" style={{color: pdpPal.accent}} />
+                    <span className="text-xs font-semibold">
+                      {product.sizeChart.title || 'Product Size Guide & Measurements'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInlineSizeChartOpen((p) => !p)}
+                      className="store-hyperlink text-[11px] font-semibold underline cursor-pointer"
+                      style={
+                        isThemeFieldOverridden(theme, 'linkColor')
+                          ? undefined
+                          : {color: pdpPal.accent}
+                      }
+                    >
+                      {inlineSizeChartOpen ? 'Hide Table' : 'View Inline'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSizeChartModal({
+                          chart: product.sizeChart!,
+                          sourceLabel: 'Product Size Chart',
+                          highlightValue:
+                            product.sizeChart?.linkedOptionName &&
+                            selectedOptions[product.sizeChart.linkedOptionName]
+                              ? selectedOptions[product.sizeChart.linkedOptionName]
+                              : Object.values(selectedOptions)[0],
+                        })
+                      }
+                      style={{
+                        backgroundColor: pdpPal.accent,
+                        color: pdpPal.accentText,
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Ruler className="w-3 h-3" />
+                      <span>Open Full Size Chart</span>
+                    </button>
+                  </div>
+                </div>
+
+                {inlineSizeChartOpen && (
+                  <div className="space-y-2 pt-1">
+                    {product.sizeChart.unitNote && (
+                      <p style={{color: pdpPal.muted}} className="text-[11px]">
+                        {product.sizeChart.unitNote}
+                      </p>
+                    )}
+                    <div className="overflow-x-auto border rounded-lg" style={{borderColor: pdpPal.border}}>
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead>
+                          <tr style={{backgroundColor: pdpPal.bg}}>
+                            {product.sizeChart.columns.map((col, ci) => (
+                              <th
+                                key={ci}
+                                style={{borderColor: pdpPal.border}}
+                                className="px-2.5 py-2 font-semibold border-b whitespace-nowrap"
+                              >
+                                {col}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {product.sizeChart.rows.map((row, ri) => (
+                            <tr key={ri} className="odd:bg-black/[0.02]">
+                              {product.sizeChart!.columns.map((_, ci) => (
+                                <td
+                                  key={ci}
+                                  style={{borderColor: pdpPal.border}}
+                                  className="px-2.5 py-1.5 border-b whitespace-nowrap tabular-nums"
+                                >
+                                  {row[ci] || '—'}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Quantity & Buy CTAs (Honor Per-Product & Global Add to Cart / Buy Now ON/OFF Toggles) */}
           {product.productType === 'external' && product.externalUrl ? (
             <a
               href={product.externalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors"
+              className="store-btn-primary w-full h-12 px-6 inline-flex items-center justify-center gap-2 text-sm transition-all"
             >
               <span>{product.externalButtonText || 'Buy from Partner Sanctum'}</span>
               <ExternalLink className="w-4 h-4" />
             </a>
+          ) : !showAddToCart && !showBuyNow ? (
+            <div
+              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+              className="border rounded-lg p-3.5 text-xs flex items-center justify-between gap-3"
+            >
+              <span style={{color: pdpPal.muted}}>
+                Catalog Inquiry Mode: Direct cart checkout is disabled for this offering.
+              </span>
+            </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <div className="inline-flex items-center justify-between border border-[#CDBEAA] bg-white rounded-md h-12 px-2 shrink-0">
+              <div className="inline-flex items-center justify-between border border-[#CDBEAA] bg-white rounded-md h-12 px-2 shrink-0 text-[#1F1A16]">
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   aria-label="Decrease quantity"
-                  className="w-8 h-8 flex items-center justify-center text-[#1F1A16] hover:bg-[#F3ECE1] rounded cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center hover:bg-[#F3ECE1] rounded cursor-pointer"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -980,48 +1333,56 @@ export function ProductDetailView({
                     )
                   }
                   aria-label="Increase quantity"
-                  className="w-8 h-8 flex items-center justify-center text-[#1F1A16] hover:bg-[#F3ECE1] rounded cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center hover:bg-[#F3ECE1] rounded cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
 
-              <button
-                type="button"
-                disabled={!canPurchase}
-                onClick={() =>
-                  onAddToCart(
-                    product,
-                    activeVariant?.id || selectedVariantId,
-                    quantity,
-                    false,
-                    selectedOptions,
-                    customVariantLabel,
-                  )
-                }
-                className="flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              >
-                <ShoppingBag className="w-4 h-4" />
-                <span>{backorderMode === 'allow' && effectiveStock <= 0 ? 'Backorder' : 'Add to Cart'}</span>
-              </button>
+              {showAddToCart && (
+                <button
+                  type="button"
+                  disabled={!canPurchase}
+                  onClick={() =>
+                    onAddToCart(
+                      product,
+                      activeVariant?.id || selectedVariantId,
+                      quantity,
+                      false,
+                      selectedOptions,
+                      customVariantLabel,
+                    )
+                  }
+                  className={`${
+                    showBuyNow
+                      ? 'store-secondary-btn flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold border rounded-md'
+                      : 'store-btn-primary flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm'
+                  } transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer`}
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>{backorderMode === 'allow' && effectiveStock <= 0 ? 'Backorder' : 'Add to Cart'}</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                disabled={!canPurchase}
-                onClick={() =>
-                  onAddToCart(
-                    product,
-                    activeVariant?.id || selectedVariantId,
-                    quantity,
-                    true,
-                    selectedOptions,
-                    customVariantLabel,
-                  )
-                }
-                className="flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              >
-                <span>Buy Now &amp; Checkout</span>
-              </button>
+              {showBuyNow && (
+                <button
+                  type="button"
+                  disabled={!canPurchase}
+                  onClick={() =>
+                    onAddToCart(
+                      product,
+                      activeVariant?.id || selectedVariantId,
+                      quantity,
+                      true,
+                      selectedOptions,
+                      customVariantLabel,
+                    )
+                  }
+                  className="store-btn-primary flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Buy Now &amp; Checkout</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1140,111 +1501,285 @@ export function ProductDetailView({
             </div>
           </div>
 
-          {/* Tabbed Details */}
-          <div className="border border-[#E4D9C8] bg-white rounded-lg overflow-hidden">
-            <div className="flex border-b border-[#E4D9C8] bg-[#FAF7F2]">
-              <button
-                type="button"
-                onClick={() => setActiveTab('significance')}
-                className={`px-4 py-3 text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'significance'
-                    ? 'bg-white text-[#7A241D] border-b-2 border-[#7A241D]'
-                    : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                }`}
-              >
-                Sacred Significance
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('specs')}
-                className={`px-4 py-3 text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'specs'
-                    ? 'bg-white text-[#7A241D] border-b-2 border-[#7A241D]'
-                    : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                }`}
-              >
-                Specifications &amp; Tags
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('vidhi')}
-                className={`px-4 py-3 text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'vidhi'
-                    ? 'bg-white text-[#7A241D] border-b-2 border-[#7A241D]'
-                    : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                }`}
-              >
-                Wearing Vidhi
-              </button>
-            </div>
+          {/* 100-Style Product Description & Specifications Block */}
+          {(() => {
+            const dPal = {
+              ...descStyle.palette,
+              bg: isThemeFieldOverridden(theme, 'pageBgColor')
+                ? theme?.pageBgColor || descStyle.palette.bg
+                : descStyle.palette.bg,
+              surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
+                ? theme?.surfaceBgColor || descStyle.palette.surface
+                : descStyle.palette.surface,
+              border: isThemeFieldOverridden(theme, 'cardBorderColor')
+                ? theme?.cardBorderColor || descStyle.palette.border
+                : descStyle.palette.border,
+              text: isThemeFieldOverridden(theme, 'bodyColor')
+                ? theme?.bodyColor || descStyle.palette.text
+                : descStyle.palette.text,
+              muted: isThemeFieldOverridden(theme, 'mutedTextColor')
+                ? theme?.mutedTextColor || descStyle.palette.muted
+                : descStyle.palette.muted,
+              accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
+                ? theme?.primaryAccentColor || descStyle.palette.accent
+                : descStyle.palette.accent,
+              accentText: isThemeFieldOverridden(theme, 'primaryBtnTextColor')
+                ? theme?.primaryBtnTextColor || descStyle.palette.accentText
+                : descStyle.palette.accentText,
+            };
+            const dKey = descStyle.archetype.key;
 
-            <div className="p-5 text-sm text-[#4A3F35] leading-relaxed">
-              {activeTab === 'significance' && <p>{product.description}</p>}
-              {activeTab === 'specs' && (
-                <div className="space-y-4">
-                  <dl className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs">
-                    <div>
-                      <dt className="text-[#8C7E70]">Origin</dt>
-                      <dd className="font-semibold text-[#1F1A16] mt-0.5">{product.origin}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[#8C7E70]">Dimensions / Grade</dt>
-                      <dd className="font-semibold text-[#1F1A16] mt-0.5">{product.weightOrSize}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[#8C7E70]">Catalog SKU</dt>
-                      <dd className="font-mono-tabular font-semibold text-[#1F1A16] mt-0.5">
-                        {activeVariant?.sku || product.sku}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-[#8C7E70]">Category</dt>
-                      <dd className="font-semibold text-[#1F1A16] mt-0.5">{product.category}</dd>
-                    </div>
-                    {product.attributes
-                      ?.filter((attr) => attr.visibleInSpecs !== false)
-                      .map((attr) => (
-                        <div key={attr.name}>
-                          <dt className="text-[#8C7E70]">{attr.name}</dt>
-                          <dd className="font-semibold text-[#1F1A16] mt-0.5">
-                            {getNormalizedTerms(attr)
-                              .map((t) => t.label)
-                              .join(', ')}
-                          </dd>
-                        </div>
-                      ))}
-                  </dl>
-                  {product.tags && product.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#F3ECE1]">
-                      {product.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-[11px] px-2 py-0.5 bg-[#FAF7F2] border border-[#E4D9C8] rounded text-[#6B5E52]"
+            const specsGridNode = (
+              <div className="space-y-4">
+                <dl className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs">
+                  <div>
+                    <dt style={{color: dPal.muted}}>Origin</dt>
+                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                      {product.origin}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt style={{color: dPal.muted}}>Dimensions / Grade</dt>
+                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                      {product.weightOrSize}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt style={{color: dPal.muted}}>Catalog SKU</dt>
+                    <dd style={{color: dPal.text}} className="font-mono-tabular font-semibold mt-0.5">
+                      {activeVariant?.sku || product.sku}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt style={{color: dPal.muted}}>Category</dt>
+                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                      {product.category}
+                    </dd>
+                  </div>
+                  {product.attributes
+                    ?.filter((attr) => attr.visibleInSpecs !== false)
+                    .map((attr) => (
+                      <div key={attr.name}>
+                        <dt style={{color: dPal.muted}}>{attr.name}</dt>
+                        <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                          {getNormalizedTerms(attr)
+                            .map((t) => t.label)
+                            .join(', ')}
+                        </dd>
+                      </div>
+                    ))}
+                </dl>
+                {product.tags && product.tags.length > 0 && (
+                  <div
+                    style={{borderColor: dPal.border}}
+                    className="flex flex-wrap gap-1.5 pt-2 border-t"
+                  >
+                    {product.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        style={{
+                          backgroundColor: dPal.bg,
+                          borderColor: dPal.border,
+                          color: dPal.muted,
+                        }}
+                        className="text-[11px] px-2 py-0.5 border rounded"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+
+            if (dKey === 'accordion_cards') {
+              const items = [
+                {id: 'significance', title: 'Sacred Significance & Description', body: <p>{product.description}</p>},
+                {id: 'specs', title: 'Specifications & Tags', body: specsGridNode},
+                {id: 'vidhi', title: 'Wearing & Care Vidhi', body: <p>{product.ritualNote}</p>},
+              ];
+              return (
+                <div className="space-y-2.5">
+                  {items.map((item) => {
+                    const isOpen = openAccordion === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                        className="border rounded-xl overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenAccordion(isOpen ? '' : item.id)}
+                          className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-left cursor-pointer"
                         >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                          <span>{item.title}</span>
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                          />
+                        </button>
+                        {isOpen && (
+                          <div
+                            style={{borderColor: dPal.border, color: dPal.text}}
+                            className="px-4 pb-4 pt-2 border-t text-sm leading-relaxed"
+                          >
+                            {item.body}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-              {activeTab === 'vidhi' && <p>{product.ritualNote}</p>}
-            </div>
-          </div>
+              );
+            }
+
+            if (dKey === 'stacked_chapters' || dKey === 'timeline_ritual') {
+              return (
+                <div
+                  style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                  className="border rounded-xl p-5 space-y-5"
+                >
+                  <div className="space-y-1.5">
+                    <span
+                      style={{color: dPal.accent}}
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                    >
+                      01 · Product Story
+                    </span>
+                    <p className="text-sm leading-relaxed">{product.description}</p>
+                  </div>
+                  <div style={{borderColor: dPal.border}} className="pt-4 border-t space-y-2">
+                    <span
+                      style={{color: dPal.accent}}
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                    >
+                      02 · Specifications
+                    </span>
+                    {specsGridNode}
+                  </div>
+                  <div style={{borderColor: dPal.border}} className="pt-4 border-t space-y-1.5">
+                    <span
+                      style={{color: dPal.accent}}
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                    >
+                      03 · Usage &amp; Care Guide
+                    </span>
+                    <p className="text-sm leading-relaxed">{product.ritualNote}</p>
+                  </div>
+                </div>
+              );
+            }
+
+            if (
+              dKey === 'two_col_story_specs' ||
+              dKey === 'split_sidebar_specs' ||
+              dKey === 'compact_cards_grid' ||
+              dKey === 'editorial_lead' ||
+              dKey === 'boxed_spec_table'
+            ) {
+              return (
+                <div
+                  style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                  className="border rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
+                >
+                  <div className="md:col-span-7 space-y-3">
+                    <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
+                      Product Story &amp; Usage
+                    </h3>
+                    <p className="text-sm leading-relaxed">{product.description}</p>
+                    <p
+                      style={{backgroundColor: dPal.bg, borderColor: dPal.border, color: dPal.muted}}
+                      className="text-xs p-3 rounded-lg border leading-relaxed"
+                    >
+                      <strong style={{color: dPal.text}}>Vidhi &amp; Care:</strong> {product.ritualNote}
+                    </p>
+                  </div>
+                  <div
+                    style={{borderColor: dPal.border}}
+                    className="md:col-span-5 md:border-l md:pl-4 space-y-2"
+                  >
+                    <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
+                      Specifications
+                    </h3>
+                    {specsGridNode}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                className="border rounded-lg overflow-hidden"
+              >
+                <div
+                  style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                  className={`flex border-b ${dKey === 'pill_tabs_clean' ? 'p-1.5 gap-1.5' : ''}`}
+                >
+                  {(
+                    [
+                      ['significance', 'Sacred Significance'],
+                      ['specs', 'Specifications & Tags'],
+                      ['vidhi', 'Wearing Vidhi'],
+                    ] as const
+                  ).map(([tabKey, tabLabel]) => {
+                    const active = activeTab === tabKey;
+                    return (
+                      <button
+                        key={tabKey}
+                        type="button"
+                        onClick={() => setActiveTab(tabKey)}
+                        style={
+                          active
+                            ? dKey === 'pill_tabs_clean'
+                              ? {backgroundColor: dPal.accent, color: dPal.accentText}
+                              : {
+                                  backgroundColor: dPal.surface,
+                                  color: dPal.accent,
+                                  borderColor: dPal.accent,
+                                }
+                            : {color: dPal.muted}
+                        }
+                        className={`px-4 py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          dKey === 'pill_tabs_clean'
+                            ? 'rounded-full flex-1'
+                            : active
+                              ? 'border-b-2'
+                              : ''
+                        }`}
+                      >
+                        {tabLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="p-5 text-sm leading-relaxed">
+                  {activeTab === 'significance' && <p>{product.description}</p>}
+                  {activeTab === 'specs' && specsGridNode}
+                  {activeTab === 'vidhi' && <p>{product.ritualNote}</p>}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
       {/* Product Upsells Section */}
       {upsellProducts.length > 0 && (
-        <section className="mt-14 pt-10 border-t border-[#E4D9C8]">
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16] mb-5">
+        <section style={{borderColor: pdpPal.border}} className="mt-14 pt-10 border-t">
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold mb-5">
             Recommended Sacred Upgrades (Upsells)
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-6">
             {upsellProducts.map((item) => (
               <div
                 key={item.id}
-                className="bg-white border border-[#E4D9C8] rounded-lg overflow-hidden flex flex-col"
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                }}
+                className="group border rounded-lg overflow-hidden flex flex-col"
               >
                 <button
                   type="button"
@@ -1261,13 +1796,13 @@ export function ProductDetailView({
                   <button
                     type="button"
                     onClick={() => onSelectProduct(item.slug)}
-                    className="font-display text-lg font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left mb-1 cursor-pointer"
+                    className="store-product-title font-display text-lg font-semibold text-left mb-1 cursor-pointer"
                   >
                     {item.name}
                   </button>
-                  <p className="text-xs text-[#6B5E52] mb-3">{item.category}</p>
+                  <p className="store-product-category text-xs mb-3">{item.category}</p>
                   <div className="mt-auto flex items-center justify-between">
-                    <span className="text-sm font-bold tabular-nums">
+                    <span className="store-product-price text-sm font-bold tabular-nums">
                       {formatCurrency(item.salePrice, currency, rates)}
                     </span>
                     <button
@@ -1275,7 +1810,7 @@ export function ProductDetailView({
                       onClick={() =>
                         onAddToCart(item, item.variants[0]?.id || 'var-standard', 1, false)
                       }
-                      className="px-3 py-1.5 text-xs font-semibold bg-[#7A241D] text-white rounded cursor-pointer"
+                      className="store-btn-primary px-3 py-1.5 text-xs cursor-pointer"
                     >
                       Add
                     </button>
@@ -1287,193 +1822,322 @@ export function ProductDetailView({
         </section>
       )}
 
-      {/* Customer Ratings & Verified Reviews Section (Honors Admin ON/OFF Toggle) */}
-      {reviewsConfig.enabled && (
-        <section id="reviews" className="mt-14 pt-10 border-t border-[#E4D9C8]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-7 space-y-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#9A6F26]">
-                  Verified Buyer Reflections
-                </p>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16]">
-                  Customer Ratings &amp; Reviews ({reviews.length})
-                </h2>
-              </div>
+      {/* Customer Ratings & Verified Reviews Section (100 Review Layouts x 10 Palettes) */}
+      {reviewsConfig.enabled && (() => {
+        const rPal = {
+          ...revStyle.palette,
+          bg: isThemeFieldOverridden(theme, 'pageBgColor')
+            ? theme?.pageBgColor || revStyle.palette.bg
+            : revStyle.palette.bg,
+          surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
+            ? theme?.surfaceBgColor || revStyle.palette.surface
+            : revStyle.palette.surface,
+          border: isThemeFieldOverridden(theme, 'cardBorderColor')
+            ? theme?.cardBorderColor || revStyle.palette.border
+            : revStyle.palette.border,
+          text: isThemeFieldOverridden(theme, 'bodyColor')
+            ? theme?.bodyColor || revStyle.palette.text
+            : revStyle.palette.text,
+          muted: isThemeFieldOverridden(theme, 'mutedTextColor')
+            ? theme?.mutedTextColor || revStyle.palette.muted
+            : revStyle.palette.muted,
+          accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
+            ? theme?.primaryAccentColor || revStyle.palette.accent
+            : revStyle.palette.accent,
+        };
+        const rKey = revStyle.archetype.key;
+        const topSpotlight =
+          reviews.length > 0
+            ? [...reviews].sort((a, b) => b.rating - a.rating)[0]
+            : null;
+        const use2ColCards =
+          rKey === 'verified_2col_grid' || rKey === 'card_masonry';
+        const isMinimalList = rKey === 'minimal_border_list';
+        const isCompact = rKey === 'compact_stream';
 
-              {reviews.length === 0 ? (
-                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 text-sm text-[#6B5E52]">
-                  No published reviews yet for {product.name}. Verified buyers receive an email
-                  invitation upon delivery.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {reviews.map((rev) => (
-                    <article
-                      key={rev.id}
-                      className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <div className="flex text-[#F59E0B]">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                              <Star
-                                key={s}
-                                className={`w-3.5 h-3.5 ${
-                                  s <= rev.rating ? 'fill-current' : 'opacity-25'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                          <span className="text-xs font-bold text-[#1F1A16]">{rev.title}</span>
-                        </div>
-                        {rev.verifiedBuyer && (
-                          <span className="text-[11px] font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2 py-0.5 rounded">
-                            Verified Buyer
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm text-[#3A3027] leading-relaxed">{rev.comment}</p>
-                      <p className="text-[11px] text-[#8C7E70]">
-                        {rev.customerName} · {new Date(rev.createdAt).toLocaleDateString('en-IN')}
-                      </p>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <form
-              onSubmit={handleReviewSubmit}
-              className="lg:col-span-5 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4"
-            >
-              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
-                Write a Product Review
-              </h3>
-              {reviewsConfig.verifiedBuyersOnly && (
-                <p className="text-xs text-[#9A6F26] bg-[#FFF8EC] border border-[#DFC48C] rounded p-2.5">
-                  Verified buyers only: use your order email ID or click the verification link sent
-                  in your delivery email.
-                </p>
-              )}
-              {initialReviewToken && (
-                <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 rounded p-2.5 font-medium">
-                  Delivery review verification link active!
-                </p>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Your Name *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={revName}
-                    onChange={(e) => setRevName(e.target.value)}
-                    placeholder="Devotee Name"
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Order Email ID *
-                  </label>
-                  <input
-                    required
-                    type="email"
-                    value={revEmail}
-                    onChange={(e) => setRevEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Order Number (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={revOrderNo}
-                    onChange={(e) => setRevOrderNo(e.target.value)}
-                    placeholder="ORD-1001"
-                    className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">Rating</label>
-                  <select
-                    value={revRating}
-                    onChange={(e) => setRevRating(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  >
-                    <option value={5}>5 Stars — Excellent</option>
-                    <option value={4}>4 Stars — Very Good</option>
-                    <option value={3}>3 Stars — Good</option>
-                    <option value={2}>2 Stars — Fair</option>
-                    <option value={1}>1 Star — Needs Improvement</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                  Review Headline
-                </label>
-                <input
-                  type="text"
-                  value={revTitle}
-                  onChange={(e) => setRevTitle(e.target.value)}
-                  placeholder="Genuine bead with clear X-ray report"
-                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                  Your Review *
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={revComment}
-                  onChange={(e) => setRevComment(e.target.value)}
-                  placeholder="Share your experience..."
-                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                />
-              </div>
-
-              {revMsg && (
-                <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 p-2.5 rounded font-medium">
-                  {revMsg}
-                </p>
-              )}
-              {revErr && (
-                <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 p-2.5 rounded font-medium">
-                  {revErr}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={revSubmitting}
-                className="w-full py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+        return (
+          <section
+            id="reviews"
+            style={{
+              backgroundColor: rPal.bg,
+              borderColor: rPal.border,
+              color: rPal.text,
+            }}
+            className="mt-14 pt-10 pb-8 px-4 sm:px-6 border-t rounded-xl"
+          >
+            {(rKey === 'histogram_scorecard' || rKey === 'top_summary_strip') && (
+              <div
+                style={{backgroundColor: rPal.surface, borderColor: rPal.border}}
+                className="mb-8 border rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-center"
               >
-                {revSubmitting ? 'Submitting Review...' : 'Submit Review'}
-              </button>
-            </form>
-          </div>
-        </section>
-      )}
+                <div className="md:col-span-4 space-y-1">
+                  <span style={{color: rPal.accent}} className="text-[11px] font-bold uppercase tracking-wider">
+                    Verified Rating Scorecard
+                  </span>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-4xl font-bold tabular-nums">
+                      {(averageRating || 5).toFixed(1)}
+                    </span>
+                    <span style={{color: rPal.muted}} className="text-xs">
+                      / 5.0 ({reviews.length} review{reviews.length === 1 ? '' : 's'})
+                    </span>
+                  </div>
+                  <p style={{color: rPal.muted}} className="text-xs">
+                    {ratingBreakdown.verifiedCount} Verified Buyer purchase review
+                    {ratingBreakdown.verifiedCount === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div className="md:col-span-8 space-y-1.5">
+                  {ratingBreakdown.counts.map((row) => {
+                    const pct =
+                      reviews.length > 0 ? Math.round((row.count / reviews.length) * 100) : 0;
+                    return (
+                      <div key={row.star} className="flex items-center gap-3 text-xs">
+                        <span className="w-11 font-semibold tabular-nums">{row.star} ★</span>
+                        <div
+                          style={{backgroundColor: rPal.bg, borderColor: rPal.border}}
+                          className="flex-1 h-2.5 rounded-full overflow-hidden border"
+                        >
+                          <div
+                            style={{backgroundColor: rPal.accent, width: `${pct}%`}}
+                            className="h-full rounded-full transition-all"
+                          />
+                        </div>
+                        <span style={{color: rPal.muted}} className="w-10 text-right tabular-nums">
+                          {pct}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {rKey === 'spotlight_quotes' && topSpotlight && (
+              <div
+                style={{backgroundColor: rPal.surface, borderColor: rPal.accent}}
+                className="mb-8 border-2 rounded-xl p-5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span style={{color: rPal.accent}} className="text-xs font-bold uppercase tracking-wider">
+                    Featured Verified Reflection
+                  </span>
+                  <span className="text-xs font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2 py-0.5 rounded">
+                    Top Rated · {topSpotlight.rating}/5 ★
+                  </span>
+                </div>
+                <p className="font-display text-xl font-semibold">&ldquo;{topSpotlight.title || topSpotlight.comment.slice(0, 60)}&rdquo;</p>
+                <p style={{color: rPal.muted}} className="text-sm">{topSpotlight.comment}</p>
+                <p style={{color: rPal.muted}} className="text-xs font-semibold">
+                  — {topSpotlight.customerName}
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                <div>
+                  <p
+                    style={{color: rPal.accent}}
+                    className="text-xs font-semibold uppercase tracking-wider"
+                  >
+                    Verified Buyer Reflections
+                  </p>
+                  <h2 style={{color: rPal.text}} className="font-display text-2xl sm:text-3xl font-semibold">
+                    Customer Ratings &amp; Reviews ({reviews.length})
+                  </h2>
+                </div>
+
+                {reviews.length === 0 ? (
+                  <div
+                    style={{backgroundColor: rPal.surface, borderColor: rPal.border, color: rPal.muted}}
+                    className="border rounded-xl p-6 text-sm"
+                  >
+                    No published reviews yet for {product.name}. Verified buyers receive an email
+                    invitation upon delivery.
+                  </div>
+                ) : (
+                  <div className={use2ColCards ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4'}>
+                    {reviews.map((rev) => (
+                      <article
+                        key={rev.id}
+                        style={{
+                          backgroundColor: isMinimalList ? 'transparent' : rPal.surface,
+                          borderColor: rPal.border,
+                        }}
+                        className={`${
+                          isMinimalList
+                            ? 'border-b pb-4 rounded-none'
+                            : rKey === 'card_masonry'
+                              ? 'border rounded-xl p-5 shadow-md'
+                              : isCompact
+                                ? 'border rounded-lg p-3.5'
+                                : 'border rounded-xl p-5'
+                        } space-y-2`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="flex text-[#F59E0B]">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3.5 h-3.5 ${
+                                    s <= rev.rating ? 'fill-current' : 'opacity-25'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span style={{color: rPal.text}} className="text-xs font-bold">
+                              {rev.title}
+                            </span>
+                          </div>
+                          {rev.verifiedBuyer && (
+                            <span className="text-[11px] font-semibold text-[#2E6F40] bg-[#2E6F40]/10 px-2 py-0.5 rounded">
+                              Verified Buyer
+                            </span>
+                          )}
+                        </div>
+                        <p style={{color: rPal.text}} className="text-sm leading-relaxed">
+                          {rev.comment}
+                        </p>
+                        <p style={{color: rPal.muted}} className="text-[11px]">
+                          {rev.customerName} · {new Date(rev.createdAt).toLocaleDateString('en-IN')}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <form
+                onSubmit={handleReviewSubmit}
+                style={{backgroundColor: rPal.surface, borderColor: rPal.border, color: rPal.text}}
+                className={`lg:col-span-5 border rounded-xl p-6 space-y-4 ${
+                  rKey === 'split_sticky_form' ? 'lg:sticky lg:top-24' : ''
+                }`}
+              >
+                <h3 className="font-display text-xl font-semibold">Write a Product Review</h3>
+                {reviewsConfig.verifiedBuyersOnly && (
+                  <p className="text-xs text-[#9A6F26] bg-[#FFF8EC] border border-[#DFC48C] rounded p-2.5">
+                    Verified buyers only: use your order email ID or click the verification link sent
+                    in your delivery email.
+                  </p>
+                )}
+                {initialReviewToken && (
+                  <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 rounded p-2.5 font-medium">
+                    Delivery review verification link active!
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Your Name *</label>
+                    <input
+                      required
+                      type="text"
+                      value={revName}
+                      onChange={(e) => setRevName(e.target.value)}
+                      placeholder="Devotee Name"
+                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                      className="w-full px-3 py-2 text-xs border rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Order Email ID *</label>
+                    <input
+                      required
+                      type="email"
+                      value={revEmail}
+                      onChange={(e) => setRevEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                      className="w-full px-3 py-2 text-xs border rounded"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Order Number (Optional)</label>
+                    <input
+                      type="text"
+                      value={revOrderNo}
+                      onChange={(e) => setRevOrderNo(e.target.value)}
+                      placeholder="ORD-1001"
+                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                      className="w-full px-3 py-2 text-xs font-mono-tabular border rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Rating</label>
+                    <select
+                      value={revRating}
+                      onChange={(e) => setRevRating(Number(e.target.value))}
+                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                      className="w-full px-3 py-2 text-xs border rounded"
+                    >
+                      <option value={5}>5 Stars — Excellent</option>
+                      <option value={4}>4 Stars — Very Good</option>
+                      <option value={3}>3 Stars — Good</option>
+                      <option value={2}>2 Stars — Fair</option>
+                      <option value={1}>1 Star — Needs Improvement</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Review Headline</label>
+                  <input
+                    type="text"
+                    value={revTitle}
+                    onChange={(e) => setRevTitle(e.target.value)}
+                    placeholder="Genuine quality and exact fit"
+                    style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                    className="w-full px-3 py-2 text-xs border rounded"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Your Review *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={revComment}
+                    onChange={(e) => setRevComment(e.target.value)}
+                    placeholder="Share your experience..."
+                    style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
+                    className="w-full px-3 py-2 text-xs border rounded"
+                  />
+                </div>
+
+                {revMsg && (
+                  <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 p-2.5 rounded font-medium">
+                    {revMsg}
+                  </p>
+                )}
+                {revErr && (
+                  <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 p-2.5 rounded font-medium">
+                    {revErr}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={revSubmitting}
+                  className="store-btn-primary w-full py-2.5 text-xs transition-all cursor-pointer"
+                >
+                  {revSubmitting ? 'Submitting Review...' : 'Submit Review'}
+                </button>
+              </form>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Related Offerings */}
       {relatedProducts.length > 0 && (
-        <section className="mt-16 pt-12 border-t border-[#E4D9C8]">
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1A16] mb-6">
+        <section style={{borderColor: pdpPal.border}} className="mt-16 pt-12 border-t">
+          <h2 style={{color: pdpPal.text}} className="font-display text-2xl sm:text-3xl font-semibold mb-6">
             Complementary Sacred Artifacts
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-6">
@@ -1482,7 +2146,8 @@ export function ProductDetailView({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectProduct(item.slug)}
-                className="group text-left bg-white border border-[#E4D9C8] rounded-lg overflow-hidden hover:shadow-md transition-all cursor-pointer"
+                style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                className="group text-left border rounded-lg overflow-hidden hover:shadow-md transition-all cursor-pointer"
               >
                 <div className="aspect-[4/3] bg-[#F3ECE1] overflow-hidden">
                   <ResilientImage
@@ -1492,13 +2157,27 @@ export function ProductDetailView({
                   />
                 </div>
                 <div className="p-4">
-                  <p className="text-xs text-[#6B5E52] mb-1">
+                  <p className="store-product-category text-xs mb-1">
                     {item.category} · {item.origin}
                   </p>
-                  <p className="font-display text-lg font-semibold text-[#1F1A16] group-hover:text-[#7A241D] mb-2">
+                  <p
+                    style={
+                      isThemeFieldOverridden(theme, 'productTitleColor')
+                        ? undefined
+                        : {color: pdpPal.text}
+                    }
+                    className="store-product-title font-display text-lg font-semibold mb-2"
+                  >
                     {item.name}
                   </p>
-                  <p className="text-sm font-bold text-[#1F1A16] tabular-nums">
+                  <p
+                    style={
+                      isThemeFieldOverridden(theme, 'productPriceColor')
+                        ? undefined
+                        : {color: pdpPal.accent}
+                    }
+                    className="store-product-price text-sm font-bold tabular-nums"
+                  >
                     {formatCurrency(item.salePrice, currency, rates)}
                   </p>
                 </div>
@@ -1507,6 +2186,112 @@ export function ProductDetailView({
           </div>
         </section>
       )}
+
+      {/* Interactive Size Chart Modal */}
+      {sizeChartModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSizeChartModal(null);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label={sizeChartModal.chart.title || 'Size Chart'}
+          >
+            <div className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden text-[#1F1A16]">
+              <div className="px-5 py-4 border-b border-[#E4D9C8] bg-[#FAF7F2] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A6F26]">
+                    {sizeChartModal.sourceLabel}
+                  </p>
+                  <h3 className="font-display text-xl font-semibold text-[#1F1A16] truncate">
+                    {sizeChartModal.chart.title || 'Size & Measurement Guide'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSizeChartModal(null)}
+                  aria-label="Close size chart"
+                  className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] rounded cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4">
+                {sizeChartModal.highlightValue && (
+                  <p className="text-xs text-[#4A3F35] bg-[#F8F2E6] border border-[#DFC48C] rounded-md px-3 py-2">
+                    Currently selected option:{' '}
+                    <strong className="text-[#7A241D]">{sizeChartModal.highlightValue}</strong>
+                  </p>
+                )}
+
+                <div className="overflow-x-auto border border-[#E4D9C8] rounded-lg">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#FAF7F2] border-b border-[#E4D9C8]">
+                        {sizeChartModal.chart.columns.map((col, ci) => (
+                          <th
+                            key={ci}
+                            className="px-3 py-2.5 font-semibold text-[#1F1A16] whitespace-nowrap"
+                          >
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sizeChartModal.chart.rows.map((row, ri) => {
+                        const hl = (sizeChartModal.highlightValue || '').trim().toLowerCase();
+                        const isMatched =
+                          Boolean(hl) &&
+                          (String(row[0] || '').toLowerCase() === hl ||
+                            String(row[0] || '').toLowerCase().includes(hl) ||
+                            hl.includes(String(row[0] || '').toLowerCase()));
+                        return (
+                          <tr
+                            key={ri}
+                            className={`border-b last:border-b-0 border-[#F3ECE1] ${
+                              isMatched ? 'bg-[#FFF8EC] font-semibold' : 'odd:bg-[#FAF7F2]/40'
+                            }`}
+                          >
+                            {sizeChartModal.chart.columns.map((_, ci) => (
+                              <td
+                                key={ci}
+                                className="px-3 py-2 text-[#1F1A16] whitespace-nowrap tabular-nums"
+                              >
+                                {row[ci] || '—'}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {sizeChartModal.chart.unitNote && (
+                  <p className="text-xs text-[#6B5E52] leading-relaxed">
+                    <strong>Measurement Note:</strong> {sizeChartModal.chart.unitNote}
+                  </p>
+                )}
+              </div>
+
+              <div className="px-5 py-3 border-t border-[#E4D9C8] bg-[#FAF7F2] flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSizeChartModal(null)}
+                  className="px-4 py-2 text-xs font-semibold bg-[#1F1A16] text-white rounded-md cursor-pointer"
+                >
+                  Close Size Guide
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </main>
   );
 }

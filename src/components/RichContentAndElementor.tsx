@@ -480,8 +480,8 @@ export function ElementorSectionRenderer({
                 }
               }}
               style={{
-                backgroundColor: widget.bgColor || '#7A241D',
-                color: widget.textColor || '#FAF7F2',
+                backgroundColor: widget.bgColor || 'var(--store-btn-bg, var(--theme-accent, #7A241D))',
+                color: widget.textColor || 'var(--store-btn-fg, #FAF7F2)',
                 borderRadius: styleObj.borderRadius || '8px',
               }}
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
@@ -512,7 +512,7 @@ export function ElementorSectionRenderer({
         return (
           <div key={widget.id} style={{padding: styleObj.padding}} className="space-y-4">
             {widget.title && (
-              <h3 className="font-display text-2xl font-semibold text-[#1F1A16]">{widget.title}</h3>
+              <h3 className="font-display text-2xl font-semibold">{widget.title}</h3>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {list.map((p) => (
@@ -520,7 +520,11 @@ export function ElementorSectionRenderer({
                   key={p.id}
                   type="button"
                   onClick={() => onSelectProduct(p.slug)}
-                  className="text-left bg-[#FAF7F2] border border-[#E4D9C8] hover:border-[#B58938] rounded-xl overflow-hidden flex flex-col transition-all cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--theme-surface-bg, #FAF7F2)',
+                    borderColor: 'var(--theme-border-color, #E4D9C8)',
+                  }}
+                  className="group text-left border hover:border-[#B58938] rounded-xl overflow-hidden flex flex-col transition-all cursor-pointer"
                 >
                   <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
                     <ResilientImage
@@ -530,15 +534,15 @@ export function ElementorSectionRenderer({
                     />
                   </div>
                   <div className="p-3.5 space-y-1.5 flex-1 flex flex-col">
-                    <p className="font-display text-base font-semibold text-[#1F1A16] line-clamp-1">
+                    <p className="store-product-title font-display text-base font-semibold line-clamp-1">
                       {p.name}
                     </p>
                     {p.shortDescription && (
-                      <p className="text-xs text-[#6B5E52] line-clamp-4 leading-relaxed flex-1">
+                      <p className="store-product-excerpt text-xs line-clamp-4 leading-relaxed flex-1">
                         {p.shortDescription}
                       </p>
                     )}
-                    <p className="text-xs font-bold text-[#7A241D] tabular-nums pt-1">
+                    <p className="store-product-price text-xs font-bold tabular-nums pt-1">
                       {formatCurrency(p.salePrice, currency, rates)}
                     </p>
                   </div>
@@ -620,12 +624,17 @@ export function ElementorSectionRenderer({
   return (
     <div className="space-y-6">
       {safeSections.map((sec) => {
-        const colGridClass =
-          sec.columns === 3
-            ? 'grid-cols-1 md:grid-cols-3'
-            : sec.columns === 2
-              ? 'grid-cols-1 md:grid-cols-2'
-              : 'grid-cols-1';
+        const colGridClassMap: Record<number, string> = {
+          1: 'grid-cols-1',
+          2: 'grid-cols-1 md:grid-cols-2',
+          3: 'grid-cols-1 md:grid-cols-3',
+          4: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+          5: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5',
+          6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
+          7: 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7',
+          8: 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-8',
+        };
+        const colGridClass = colGridClassMap[Number(sec.columns || 1)] || 'grid-cols-1';
 
         return (
           <section

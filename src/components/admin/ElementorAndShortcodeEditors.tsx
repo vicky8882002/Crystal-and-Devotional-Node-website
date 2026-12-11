@@ -18,6 +18,10 @@ import type {
   MenuIconKey,
 } from '../../lib/storeTypes.ts';
 import {createDefaultElementorSection, createDefaultElementorWidget} from '../../lib/themeAndBuilder.ts';
+import {
+  ELEMENTOR_SECTION_PRESETS_8,
+  createElementorPresetSection,
+} from '../../lib/commerceDesignPresets.ts';
 import {MenuIconGraphic, SACRED_ICON_OPTIONS} from '../SacredArt.tsx';
 
 const ICON_GROUPS = Array.from(new Set(SACRED_ICON_OPTIONS.map((i) => i.group)));
@@ -217,8 +221,15 @@ export function ElementorSectionsBuilder({
 }: ElementorSectionsBuilderProps) {
   const [dragSecIdx, setDragSecIdx] = useState<number | null>(null);
 
-  function addSection(cols: 1 | 2 | 3) {
+  function addSection(cols: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) {
     onChange([...sections, createDefaultElementorSection(cols)]);
+  }
+
+  function addPresetSection(sectionNum: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) {
+    onChange([
+      ...sections,
+      createElementorPresetSection(sectionNum, createDefaultElementorWidget),
+    ]);
   }
 
   function updateSection(idx: number, patch: Partial<ElementorSection>) {
@@ -313,41 +324,52 @@ export function ElementorSectionsBuilder({
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
-        <div className="flex items-center gap-2">
-          <LayoutGrid className="w-4 h-4 text-[#7A241D]" />
-          <span className="font-semibold text-[#1F1A16]">
-            Visual Elementor Block Builder ({sections.length} sections)
-          </span>
+      <div className="space-y-2.5 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <LayoutGrid className="w-4 h-4 text-[#7A241D]" />
+            <span className="font-semibold text-[#1F1A16]">
+              Visual Elementor Block Builder · Sections 1–8 ({sections.length} active)
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((colCount) => (
+              <button
+                key={colCount}
+                type="button"
+                onClick={() => addSection(colCount)}
+                className={`px-2 py-1 rounded border font-semibold cursor-pointer ${
+                  colCount === 3
+                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                    : 'bg-white border-[#CDBEAA] hover:border-[#7A241D]'
+                }`}
+              >
+                + {colCount}-Col
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => addSection(1)}
-            className="px-2.5 py-1.5 rounded bg-white border border-[#CDBEAA] font-semibold cursor-pointer hover:border-[#7A241D]"
-          >
-            + 1-Col Section
-          </button>
-          <button
-            type="button"
-            onClick={() => addSection(2)}
-            className="px-2.5 py-1.5 rounded bg-white border border-[#CDBEAA] font-semibold cursor-pointer hover:border-[#7A241D]"
-          >
-            + 2-Col Section
-          </button>
-          <button
-            type="button"
-            onClick={() => addSection(3)}
-            className="px-2.5 py-1.5 rounded bg-[#7A241D] text-white font-semibold cursor-pointer hover:bg-[#621B15]"
-          >
-            + 3-Col Section
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#E4D9C8]/70">
+          <span className="text-[11px] font-semibold text-[#6B5E52] mr-1">
+            Quick Add Section 1–8 Templates:
+          </span>
+          {ELEMENTOR_SECTION_PRESETS_8.map((tpl) => (
+            <button
+              key={tpl.sectionNumber}
+              type="button"
+              onClick={() => addPresetSection(tpl.sectionNumber)}
+              title={tpl.description}
+              className="px-2 py-1 rounded bg-white border border-[#DFC48C] hover:border-[#7A241D] text-[11px] font-semibold text-[#1F1A16] cursor-pointer"
+            >
+              + Section {tpl.sectionNumber}
+            </button>
+          ))}
         </div>
       </div>
 
       {sections.length === 0 && (
         <div className="p-6 border border-dashed border-[#CDBEAA] rounded-lg text-center text-[#6B5E52]">
-          No visual Elementor sections yet. Click &ldquo;+ 1-Col / 2-Col / 3-Col Section&rdquo; above to design rich multi-column layouts, headings, icon buttons, product grids, or embedded videos.
+          No visual Elementor sections yet. Click Section 1 through Section 8 above to design multi-column grids (1–8 cols), headings, icon buttons, product grids, or embedded videos.
         </div>
       )}
 
@@ -374,12 +396,18 @@ export function ElementorSectionsBuilder({
               />
               <select
                 value={sec.columns}
-                onChange={(e) => updateSection(secIdx, {columns: Number(e.target.value) as 1 | 2 | 3})}
+                onChange={(e) =>
+                  updateSection(secIdx, {
+                    columns: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8,
+                  })
+                }
                 className="px-2 py-1 rounded border border-[#E4D9C8] bg-white"
               >
-                <option value={1}>1 Column</option>
-                <option value={2}>2 Columns</option>
-                <option value={3}>3 Columns</option>
+                {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((n) => (
+                  <option key={n} value={n}>
+                    Section {n} ({n} {n === 1 ? 'Column' : 'Columns'})
+                  </option>
+                ))}
               </select>
               <label className="inline-flex items-center gap-1">
                 <span className="text-[11px] text-[#6B5E52]">BG:</span>

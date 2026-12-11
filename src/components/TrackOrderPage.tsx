@@ -50,23 +50,30 @@ export function TrackOrderPage() {
   return (
     <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12 space-y-8">
       <div>
-        <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#9A6F26] mb-1.5">
+        <p
+          style={{color: 'var(--theme-accent, #9A6F26)'}}
+          className="text-xs font-semibold tracking-[0.12em] uppercase mb-1.5"
+        >
           Shiprocket Live Tracking
         </p>
-        <h1 className="font-display text-4xl font-semibold text-[#1F1A16] mb-2">
+        <h1 className="font-display text-4xl font-semibold mb-2">
           Track Your Sacred Order
         </h1>
-        <p className="text-sm text-[#6B5E52]">
+        <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm">
           Enter your Order ID (e.g. ORD-1001) and the phone number or email used during checkout.
         </p>
       </div>
 
       <form
         onSubmit={handleTrack}
-        className="bg-white border border-[#E4D9C8] rounded-xl p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
+        style={{
+          backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+          borderColor: 'var(--theme-border-color, #E4D9C8)',
+        }}
+        className="border rounded-xl p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
       >
         <div>
-          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">Order Number *</label>
+          <label className="block text-xs font-semibold mb-1">Order Number *</label>
           <input
             required
             type="text"
@@ -77,7 +84,7 @@ export function TrackOrderPage() {
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+          <label className="block text-xs font-semibold mb-1">
             Phone or Email *
           </label>
           <input
@@ -92,7 +99,7 @@ export function TrackOrderPage() {
         <button
           type="submit"
           disabled={loading}
-          className="h-[42px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+          className="store-btn-primary h-[42px] inline-flex items-center justify-center gap-2 px-5 text-sm cursor-pointer"
         >
           <Search className="w-4 h-4" />
           <span>{loading ? 'Checking...' : 'Track Order'}</span>

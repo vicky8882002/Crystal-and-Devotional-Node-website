@@ -18,10 +18,13 @@ import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {TrackOrderPage} from './components/TrackOrderPage.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
+import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_SHIPPING_METHODS,
+  type AjaxSearchPlacement,
   type CartItem,
+  type CartWidgetPlacement,
   type CurrencyCode,
   type CustomerProfile,
   type EcommerceMenuPresetId,
@@ -37,7 +40,13 @@ import {
   type ThemeTypographyAndColorConfig,
 } from './lib/storeTypes.ts';
 import {DEFAULT_PORTAL_PATHS} from './lib/oauthMeta.ts';
-import {DEFAULT_THEME_CONFIG, resolveFontStack} from './lib/themeAndBuilder.ts';
+import {
+  DEFAULT_THEME_CONFIG,
+  isHexColorDark,
+  isThemeFieldOverridden,
+  resolveEffectiveColor,
+  resolveFontStack,
+} from './lib/themeAndBuilder.ts';
 
 const FALLBACK_MENU_ITEMS: MenuItemConfig[] = [
   {id: 'menu-home', label: 'Home', linkType: 'home', enabled: true},
@@ -310,6 +319,22 @@ export default function App() {
   const [sideMenuStyleId, setSideMenuStyleId] = useState<number>(1);
   const [desktopSideMenuEnabled, setDesktopSideMenuEnabled] = useState<boolean>(false);
   const [desktopSideMenuPosition, setDesktopSideMenuPosition] = useState<'left' | 'right'>('left');
+  const [ajaxSearchStyleId, setAjaxSearchStyleId] = useState<number>(1);
+  const [ajaxSearchDesktopPlacement, setAjaxSearchDesktopPlacement] =
+    useState<AjaxSearchPlacement>('header_inline');
+  const [ajaxSearchMobilePlacement, setAjaxSearchMobilePlacement] =
+    useState<AjaxSearchPlacement>('header_inline');
+  const [cartWidgetStyleId, setCartWidgetStyleId] = useState<number>(1);
+  const [cartDesktopPlacement, setCartDesktopPlacement] =
+    useState<CartWidgetPlacement>('header_right');
+  const [cartMobilePlacement, setCartMobilePlacement] =
+    useState<CartWidgetPlacement>('header_right');
+  const [buttonStyleId, setButtonStyleId] = useState<number>(1);
+  const [productPageStyleId, setProductPageStyleId] = useState<number>(1);
+  const [productReviewStyleId, setProductReviewStyleId] = useState<number>(1);
+  const [productDescriptionStyleId, setProductDescriptionStyleId] = useState<number>(1);
+  const [globalShowAddToCart, setGlobalShowAddToCart] = useState<boolean>(true);
+  const [globalShowBuyNow, setGlobalShowBuyNow] = useState<boolean>(true);
   const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
@@ -404,6 +429,18 @@ export default function App() {
           desktopSideMenuEnabled?: boolean;
           desktopSideMenuPosition?: 'left' | 'right';
           storeThemePresetId?: number;
+          ajaxSearchStyleId?: number;
+          ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
+          ajaxSearchMobilePlacement?: AjaxSearchPlacement;
+          cartWidgetStyleId?: number;
+          cartDesktopPlacement?: CartWidgetPlacement;
+          cartMobilePlacement?: CartWidgetPlacement;
+          buttonStyleId?: number;
+          productPageStyleId?: number;
+          productReviewStyleId?: number;
+          productDescriptionStyleId?: number;
+          globalShowAddToCart?: boolean;
+          globalShowBuyNow?: boolean;
           theme?: ThemeTypographyAndColorConfig;
           geolocationEnabled?: boolean;
           currency?: {
@@ -434,6 +471,30 @@ export default function App() {
         }
         if (cfg.desktopSideMenuPosition === 'right' || cfg.desktopSideMenuPosition === 'left') {
           setDesktopSideMenuPosition(cfg.desktopSideMenuPosition);
+        }
+        if (typeof cfg.ajaxSearchStyleId === 'number') setAjaxSearchStyleId(cfg.ajaxSearchStyleId);
+        if (cfg.ajaxSearchDesktopPlacement) {
+          setAjaxSearchDesktopPlacement(cfg.ajaxSearchDesktopPlacement);
+        }
+        if (cfg.ajaxSearchMobilePlacement) {
+          setAjaxSearchMobilePlacement(cfg.ajaxSearchMobilePlacement);
+        }
+        if (typeof cfg.cartWidgetStyleId === 'number') setCartWidgetStyleId(cfg.cartWidgetStyleId);
+        if (cfg.cartDesktopPlacement) setCartDesktopPlacement(cfg.cartDesktopPlacement);
+        if (cfg.cartMobilePlacement) setCartMobilePlacement(cfg.cartMobilePlacement);
+        if (typeof cfg.buttonStyleId === 'number') setButtonStyleId(cfg.buttonStyleId);
+        if (typeof cfg.productPageStyleId === 'number') setProductPageStyleId(cfg.productPageStyleId);
+        if (typeof cfg.productReviewStyleId === 'number') {
+          setProductReviewStyleId(cfg.productReviewStyleId);
+        }
+        if (typeof cfg.productDescriptionStyleId === 'number') {
+          setProductDescriptionStyleId(cfg.productDescriptionStyleId);
+        }
+        if (typeof cfg.globalShowAddToCart === 'boolean') {
+          setGlobalShowAddToCart(cfg.globalShowAddToCart);
+        }
+        if (typeof cfg.globalShowBuyNow === 'boolean') {
+          setGlobalShowBuyNow(cfg.globalShowBuyNow);
         }
         if (cfg.theme) setTheme({...DEFAULT_THEME_CONFIG, ...cfg.theme});
         if (typeof cfg.geolocationEnabled === 'boolean') {
@@ -682,6 +743,12 @@ export default function App() {
   }
 
   const totalBagCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const totalBagSubtotal = cartItems.reduce((sum, item) => {
+    const prod = products.find((p) => p.id === item.productId);
+    if (!prod) return sum;
+    const variant = prod.variants.find((v) => v.id === item.variantId) || prod.variants[0];
+    return sum + Math.max(1, prod.salePrice + (variant?.priceDelta || 0)) * item.quantity;
+  }, 0);
   const selectedProduct =
     products.find((p) => p.slug === activeProductSlug) || products[0] || null;
   const relatedProducts = selectedProduct
@@ -697,14 +764,45 @@ export default function App() {
           ? {page: 'page', slug: activeCmsSlug}
           : {page: activePage};
 
-  const isHexDark = (hex?: string) => {
-    const clean = (hex || '').replace('#', '');
-    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return (r * 299 + g * 587 + b * 114) / 1000 < 145;
-  };
+  const activeBtnPreset = getButtonStylePreset(buttonStyleId);
+  const usePresetBtnColors = buttonStyleId > 1;
+  const isOutlineBtn = activeBtnPreset.archetype.key === 'outline_refined';
+
+  const isSurfaceDark = isHexColorDark(theme.surfaceBgColor);
+  const isPageDark = isHexColorDark(theme.pageBgColor);
+  const defaultMuted = isSurfaceDark ? '#B6C0CE' : '#6B5E52';
+  const defaultBorder = isSurfaceDark
+    ? theme.headerBorderColor || '#334155'
+    : theme.headerBorderColor || '#E4D9C8';
+
+  const resolvedPrimaryBtnBg = resolveEffectiveColor(
+    theme,
+    'primaryBtnBgColor',
+    isOutlineBtn
+      ? activeBtnPreset.palette.surface
+      : usePresetBtnColors
+        ? activeBtnPreset.palette.accent
+        : theme.primaryAccentColor,
+  );
+  const resolvedPrimaryBtnText = resolveEffectiveColor(
+    theme,
+    'primaryBtnTextColor',
+    isOutlineBtn
+      ? activeBtnPreset.palette.accent
+      : usePresetBtnColors
+        ? activeBtnPreset.palette.accentText
+        : isHexColorDark(theme.primaryAccentColor)
+          ? '#FFFFFF'
+          : '#18181B',
+  );
+
+  const hasCatIconOverride =
+    isThemeFieldOverridden(theme, 'categoryIconColor') ||
+    isThemeFieldOverridden(theme, 'categoryIconAccentColor');
+  const hasCustomInputOverride =
+    isThemeFieldOverridden(theme, 'inputBgColor') ||
+    isThemeFieldOverridden(theme, 'inputBorderColor') ||
+    isThemeFieldOverridden(theme, 'inputTextColor');
 
   const themeCssVars =
     activePage === 'admin'
@@ -713,9 +811,9 @@ export default function App() {
           '--theme-page-bg': theme.pageBgColor,
           '--theme-surface-bg': theme.surfaceBgColor,
           '--theme-accent': theme.primaryAccentColor,
-          '--theme-accent-fg': isHexDark(theme.primaryAccentColor) ? '#FFFFFF' : '#18181B',
-          '--theme-border-color': theme.headerBorderColor || '#E4D9C8',
-          '--theme-muted-color': isHexDark(theme.surfaceBgColor) ? '#B6C0CE' : '#6B5E52',
+          '--theme-accent-fg': isHexColorDark(theme.primaryAccentColor) ? '#FFFFFF' : '#18181B',
+          '--theme-border-color': resolveEffectiveColor(theme, 'cardBorderColor', defaultBorder),
+          '--theme-muted-color': resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
           '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
           '--theme-h1-color': theme.h1Color,
           '--theme-h1-size': `${theme.h1SizePx}px`,
@@ -725,7 +823,259 @@ export default function App() {
           '--theme-body-font': resolveFontStack(theme.bodyFont, "'Plus Jakarta Sans', sans-serif"),
           '--theme-body-color': theme.bodyColor,
           '--theme-body-size': `${theme.bodySizePx}px`,
+          '--theme-product-title-color': resolveEffectiveColor(
+            theme,
+            'productTitleColor',
+            theme.h1Color || theme.bodyColor,
+          ),
+          '--theme-product-title-hover-color': resolveEffectiveColor(
+            theme,
+            'productTitleHoverColor',
+            theme.primaryAccentColor,
+          ),
+          '--theme-product-category-color': resolveEffectiveColor(
+            theme,
+            'productCategoryColor',
+            resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
+          ),
+          '--theme-product-excerpt-color': resolveEffectiveColor(
+            theme,
+            'productExcerptColor',
+            resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
+          ),
+          '--theme-product-price-color': resolveEffectiveColor(
+            theme,
+            'productPriceColor',
+            theme.bodyColor,
+          ),
+          '--theme-product-regular-price-color': resolveEffectiveColor(
+            theme,
+            'productRegularPriceColor',
+            isSurfaceDark ? '#94A3B8' : '#8C7E70',
+          ),
+          '--theme-product-discount-color': resolveEffectiveColor(
+            theme,
+            'productDiscountColor',
+            theme.primaryAccentColor,
+          ),
+          '--theme-product-badge-color': resolveEffectiveColor(
+            theme,
+            'productBadgeColor',
+            '#9A6F26',
+          ),
+          '--theme-link-color': resolveEffectiveColor(
+            theme,
+            'linkColor',
+            theme.primaryAccentColor,
+          ),
+          '--theme-link-hover-color': resolveEffectiveColor(
+            theme,
+            'linkHoverColor',
+            theme.headerAccentColor || theme.primaryAccentColor,
+          ),
+          '--theme-cat-icon-color': resolveEffectiveColor(
+            theme,
+            'categoryIconColor',
+            theme.primaryAccentColor,
+          ),
+          '--theme-cat-icon-accent': resolveEffectiveColor(
+            theme,
+            'categoryIconAccentColor',
+            '#B58938',
+          ),
+          '--theme-cat-icon-bg': resolveEffectiveColor(
+            theme,
+            'categoryIconBgColor',
+            isPageDark ? theme.surfaceBgColor : '#FAF7F2',
+          ),
+          '--theme-cat-icon-border': resolveEffectiveColor(
+            theme,
+            'categoryIconBorderColor',
+            isPageDark ? defaultBorder : '#DFC99B',
+          ),
+          '--theme-cat-icon-line': resolveEffectiveColor(
+            theme,
+            'categoryIconLineColor',
+            '#B58938',
+          ),
+          '--theme-cat-eyebrow-color': resolveEffectiveColor(
+            theme,
+            'categoryShowcaseEyebrowColor',
+            '#9A6F26',
+          ),
+          '--theme-cat-title-color': resolveEffectiveColor(
+            theme,
+            'categoryShowcaseTitleColor',
+            theme.h2Color || theme.bodyColor,
+          ),
+          '--theme-cat-subtitle-color': resolveEffectiveColor(
+            theme,
+            'categoryShowcaseSubtitleColor',
+            resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
+          ),
+          '--theme-cat-card-bg': resolveEffectiveColor(
+            theme,
+            'categoryCardBgColor',
+            theme.surfaceBgColor,
+          ),
+          '--theme-cat-card-title-color': resolveEffectiveColor(
+            theme,
+            'categoryCardTitleColor',
+            theme.h2Color || theme.bodyColor,
+          ),
+          '--theme-cat-card-subtitle-color': resolveEffectiveColor(
+            theme,
+            'categoryCardSubtitleColor',
+            resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
+          ),
+          '--theme-hero-bg': resolveEffectiveColor(
+            theme,
+            'heroBgColor',
+            isPageDark ? theme.surfaceBgColor : '#F3ECE1',
+          ),
+          '--theme-hero-border': resolveEffectiveColor(theme, 'heroBorderColor', defaultBorder),
+          '--theme-hero-eyebrow-color': resolveEffectiveColor(
+            theme,
+            'heroEyebrowColor',
+            '#9A6F26',
+          ),
+          '--theme-banner-eyebrow-color': resolveEffectiveColor(
+            theme,
+            'bannerEyebrowColor',
+            '#E8C67A',
+          ),
+          '--theme-banner-title-color': resolveEffectiveColor(
+            theme,
+            'bannerTitleColor',
+            '#FAF7F2',
+          ),
+          '--theme-banner-subtitle-color': resolveEffectiveColor(
+            theme,
+            'bannerSubtitleColor',
+            '#E4D9C8',
+          ),
+          '--theme-banner-cta-bg': resolveEffectiveColor(
+            theme,
+            'bannerCtaBgColor',
+            '#FAF7F2',
+          ),
+          '--theme-banner-cta-text': resolveEffectiveColor(
+            theme,
+            'bannerCtaTextColor',
+            '#1F1A16',
+          ),
+          '--theme-banner-split-cta-color': resolveEffectiveColor(
+            theme,
+            'bannerSplitCtaColor',
+            '#F2D89B',
+          ),
+          '--theme-banner-scrim-color': resolveEffectiveColor(
+            theme,
+            'bannerOverlayScrimColor',
+            '#1F1A16',
+          ),
+          '--theme-story-bg': resolveEffectiveColor(
+            theme,
+            'storyBannerBgColor',
+            theme.surfaceBgColor,
+          ),
+          '--theme-story-eyebrow-color': resolveEffectiveColor(
+            theme,
+            'storyBannerEyebrowColor',
+            '#9A6F26',
+          ),
+          '--theme-story-body-color': resolveEffectiveColor(
+            theme,
+            'storyBannerBodyColor',
+            theme.bodyColor,
+          ),
+          '--theme-secondary-btn-bg': resolveEffectiveColor(
+            theme,
+            'secondaryBtnBgColor',
+            isSurfaceDark ? theme.pageBgColor : '#FAF7F2',
+          ),
+          '--theme-secondary-btn-text': resolveEffectiveColor(
+            theme,
+            'secondaryBtnTextColor',
+            theme.bodyColor,
+          ),
+          '--theme-secondary-btn-border': resolveEffectiveColor(
+            theme,
+            'secondaryBtnBorderColor',
+            defaultBorder,
+          ),
+          '--theme-countdown-bg': resolveEffectiveColor(
+            theme,
+            'countdownBgColor',
+            isSurfaceDark ? theme.pageBgColor : '#FFF8EC',
+          ),
+          '--theme-countdown-border': resolveEffectiveColor(
+            theme,
+            'countdownBorderColor',
+            isSurfaceDark ? defaultBorder : '#DFC48C',
+          ),
+          '--theme-countdown-text': resolveEffectiveColor(
+            theme,
+            'countdownTextColor',
+            theme.primaryAccentColor,
+          ),
+          '--theme-countdown-box-bg': resolveEffectiveColor(
+            theme,
+            'countdownTimerBoxBgColor',
+            theme.surfaceBgColor,
+          ),
+          '--theme-countdown-num-color': resolveEffectiveColor(
+            theme,
+            'countdownTimerNumColor',
+            theme.bodyColor,
+          ),
+          '--theme-countdown-banner-bg': resolveEffectiveColor(
+            theme,
+            'countdownBannerBgColor',
+            '#2B1D16',
+          ),
+          '--theme-countdown-banner-text': resolveEffectiveColor(
+            theme,
+            'countdownBannerTextColor',
+            '#F2D89B',
+          ),
+          '--theme-trust-icon-color': resolveEffectiveColor(
+            theme,
+            'trustIconColor',
+            '#9A6F26',
+          ),
+          '--theme-trust-title-color': resolveEffectiveColor(
+            theme,
+            'trustTitleColor',
+            theme.bodyColor,
+          ),
+          '--theme-trust-subtitle-color': resolveEffectiveColor(
+            theme,
+            'trustSubtitleColor',
+            resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
+          ),
+          '--theme-input-bg': resolveEffectiveColor(theme, 'inputBgColor', theme.surfaceBgColor),
+          '--theme-input-border': resolveEffectiveColor(
+            theme,
+            'inputBorderColor',
+            defaultBorder,
+          ),
+          '--theme-input-text': resolveEffectiveColor(theme, 'inputTextColor', theme.bodyColor),
           '--store-page-px': `${Math.max(8, Math.min(140, homepage.layoutSpacing?.pageSidePaddingPx ?? 15))}px`,
+          '--store-btn-bg': resolvedPrimaryBtnBg,
+          '--store-btn-fg': resolvedPrimaryBtnText,
+          '--store-btn-radius': `${activeBtnPreset.archetype.radiusPx}px`,
+          '--store-btn-weight': `${activeBtnPreset.archetype.fontWeight}`,
+          '--store-btn-tracking': activeBtnPreset.archetype.letterSpacing,
+          '--store-btn-transform': activeBtnPreset.archetype.uppercase ? 'uppercase' : 'none',
+          '--store-btn-shadow': activeBtnPreset.archetype.shadowCss,
+          '--store-btn-border':
+            activeBtnPreset.archetype.borderMode === 'double'
+              ? `3px double ${activeBtnPreset.palette.accentText}`
+              : activeBtnPreset.archetype.borderMode === 'solid' ||
+                  activeBtnPreset.archetype.borderMode === 'offset'
+                ? `1.5px solid ${resolvedPrimaryBtnBg}`
+                : '1px solid transparent',
         } as Record<string, string>);
 
   const showDesktopSideMenu = desktopSideMenuEnabled && activePage !== 'admin';
@@ -733,6 +1083,8 @@ export default function App() {
   return (
     <div
       id={activePage === 'admin' ? undefined : 'storefront-shell'}
+      data-cat-icon-override={hasCatIconOverride ? 'true' : undefined}
+      data-custom-inputs={hasCustomInputOverride ? 'true' : undefined}
       style={themeCssVars}
       className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative overflow-x-hidden"
     >
@@ -743,6 +1095,7 @@ export default function App() {
         websiteName={websiteName}
         websiteTagline={websiteTagline}
         cartCount={totalBagCount}
+        cartSubtotal={totalBagSubtotal}
         activeRoute={navbarRoute}
         currency={currency}
         enabledCurrencies={enabledCurrencies}
@@ -755,6 +1108,13 @@ export default function App() {
         headerPreset={headerPreset}
         menuStyleId={menuStyleId}
         sideMenuStyleId={sideMenuStyleId}
+        ajaxSearchStyleId={ajaxSearchStyleId}
+        ajaxSearchDesktopPlacement={ajaxSearchDesktopPlacement}
+        ajaxSearchMobilePlacement={ajaxSearchMobilePlacement}
+        cartWidgetStyleId={cartWidgetStyleId}
+        cartDesktopPlacement={cartDesktopPlacement}
+        cartMobilePlacement={cartMobilePlacement}
+        buttonStyleId={buttonStyleId}
         supportPhone={supportPhone}
         theme={theme}
         topHeader={homepage.topHeader}
@@ -765,6 +1125,7 @@ export default function App() {
         onChangeCurrency={setCurrency}
         onChangeLanguage={setLanguage}
         onOpenCart={() => setDrawerOpen(true)}
+        onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
         onNavigate={handleNavigateRoute}
         onSelectProduct={handleSelectProduct}
       />
@@ -826,9 +1187,12 @@ export default function App() {
             currency={currency}
             rates={rates}
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
+            globalShowAddToCart={globalShowAddToCart}
+            globalShowBuyNow={globalShowBuyNow}
             onSelectProduct={handleSelectProduct}
             onSelectCategory={handleOpenCategory}
             onQuickAdd={(product) => handleAddToCart(product, undefined, 1, false)}
+            onBuyNow={(product) => handleAddToCart(product, undefined, 1, true)}
             onOpenAbout={() => handleNavigateRoute({page: 'about'})}
           />
         )}
@@ -842,10 +1206,13 @@ export default function App() {
             enabledCurrencies={enabledCurrencies}
             rates={rates}
             pageCountdown={homepage.pageCountdown}
+            globalShowAddToCart={globalShowAddToCart}
+            globalShowBuyNow={globalShowBuyNow}
             onChangeCurrency={setCurrency}
             onSelectCategory={handleOpenCategory}
             onSelectProduct={handleSelectProduct}
             onQuickAdd={(product) => handleAddToCart(product, undefined, 1, false)}
+            onBuyNow={(product) => handleAddToCart(product, undefined, 1, true)}
           />
         )}
 
@@ -861,6 +1228,13 @@ export default function App() {
             reviewsConfig={reviewsConfig}
             initialReviewToken={reviewToken}
             initialOrderNumber={reviewOrderNumber}
+            productPageStyleId={productPageStyleId}
+            productDescriptionStyleId={productDescriptionStyleId}
+            productReviewStyleId={productReviewStyleId}
+            buttonStyleId={buttonStyleId}
+            globalShowAddToCart={globalShowAddToCart}
+            globalShowBuyNow={globalShowBuyNow}
+            theme={theme}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onSelectProduct={handleSelectProduct}
@@ -970,6 +1344,8 @@ export default function App() {
         products={products}
         currency={currency}
         rates={rates}
+        cartWidgetStyleId={cartWidgetStyleId}
+        buttonStyleId={buttonStyleId}
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}

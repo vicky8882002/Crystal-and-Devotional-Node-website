@@ -684,7 +684,7 @@ export interface ElementorWidget {
 export interface ElementorSection {
   id: string;
   title: string;
-  columns: 1 | 2 | 3;
+  columns: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   bgColor?: string;
   textColor?: string;
   paddingY?: number;
@@ -737,6 +737,69 @@ export interface ThemeTypographyAndColorConfig {
   bodyFont: string;
   bodyColor: string;
   bodySizePx: number;
+  // Override Controls
+  overrideAllColors?: boolean;
+  lockOverridesOnThemeShift?: boolean;
+  overriddenFields?: string[];
+  // Product Card & Product Detail Colors
+  productTitleColor?: string;
+  productTitleHoverColor?: string;
+  productCategoryColor?: string;
+  productExcerptColor?: string;
+  productPriceColor?: string;
+  productRegularPriceColor?: string;
+  productDiscountColor?: string;
+  productBadgeColor?: string;
+  // Hyperlinks, Borders & Muted Text
+  linkColor?: string;
+  linkHoverColor?: string;
+  mutedTextColor?: string;
+  cardBorderColor?: string;
+  // Category Showcase Banner Name & Left/Right Icons
+  categoryIconColor?: string;
+  categoryIconAccentColor?: string;
+  categoryIconBgColor?: string;
+  categoryIconBorderColor?: string;
+  categoryIconLineColor?: string;
+  categoryShowcaseEyebrowColor?: string;
+  categoryShowcaseTitleColor?: string;
+  categoryShowcaseSubtitleColor?: string;
+  categoryCardBgColor?: string;
+  categoryCardTitleColor?: string;
+  categoryCardSubtitleColor?: string;
+  // Banner Overlay ("Text Upon Banner") & Hero / Story Containers
+  heroBgColor?: string;
+  heroBorderColor?: string;
+  heroEyebrowColor?: string;
+  bannerEyebrowColor?: string;
+  bannerTitleColor?: string;
+  bannerSubtitleColor?: string;
+  bannerCtaBgColor?: string;
+  bannerCtaTextColor?: string;
+  bannerSplitCtaColor?: string;
+  bannerOverlayScrimColor?: string;
+  storyBannerBgColor?: string;
+  storyBannerEyebrowColor?: string;
+  storyBannerBodyColor?: string;
+  // Buttons, Countdowns, Trust Strip & Form Inputs
+  primaryBtnBgColor?: string;
+  primaryBtnTextColor?: string;
+  secondaryBtnBgColor?: string;
+  secondaryBtnTextColor?: string;
+  secondaryBtnBorderColor?: string;
+  countdownBgColor?: string;
+  countdownBorderColor?: string;
+  countdownTextColor?: string;
+  countdownTimerBoxBgColor?: string;
+  countdownTimerNumColor?: string;
+  countdownBannerBgColor?: string;
+  countdownBannerTextColor?: string;
+  trustIconColor?: string;
+  trustTitleColor?: string;
+  trustSubtitleColor?: string;
+  inputBgColor?: string;
+  inputBorderColor?: string;
+  inputTextColor?: string;
 }
 
 export type EcommerceMenuPresetId =
@@ -1215,6 +1278,38 @@ export interface CmsPostPage {
   updatedAt: string;
 }
 
+export type AjaxSearchPlacement =
+  | 'inside_menu'
+  | 'header_inline'
+  | 'below_header'
+  | 'bottom_floating_bar';
+
+export type CartWidgetPlacement =
+  | 'inside_menu'
+  | 'header_right'
+  | 'floating_corner'
+  | 'bottom_floating_bar';
+
+export type ProductCtaOverride = 'inherit' | 'show' | 'hide';
+
+export type SizeChartPresetKey =
+  | 'shoes'
+  | 'shirt'
+  | 'tshirt'
+  | 'kurta_ethnic'
+  | 'ring_mala'
+  | 'custom';
+
+export interface ProductSizeChart {
+  enabled: boolean;
+  title: string;
+  presetKey: SizeChartPresetKey;
+  unitNote?: string;
+  columns: string[];
+  rows: string[][];
+  linkedOptionName?: string;
+}
+
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
@@ -1224,6 +1319,18 @@ export interface StoreSettings {
   desktopSideMenuEnabled?: boolean;
   desktopSideMenuPosition?: 'left' | 'right';
   storeThemePresetId?: number; // 1..200
+  ajaxSearchStyleId?: number; // 1..100
+  ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
+  ajaxSearchMobilePlacement?: AjaxSearchPlacement;
+  cartWidgetStyleId?: number; // 1..100
+  cartDesktopPlacement?: CartWidgetPlacement;
+  cartMobilePlacement?: CartWidgetPlacement;
+  buttonStyleId?: number; // 1..100
+  productPageStyleId?: number; // 1..100
+  productReviewStyleId?: number; // 1..100
+  productDescriptionStyleId?: number; // 1..100
+  globalShowAddToCart?: boolean;
+  globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;
   geolocationEnabled: boolean;
   hideOutOfStock: boolean;
@@ -1274,6 +1381,7 @@ export interface ProductAttribute {
   usedForVariations?: boolean;
   visibleInSpecs?: boolean;
   displayStyle?: 'dropdown' | 'swatch_dropdown' | 'buttons';
+  sizeChart?: ProductSizeChart;
 }
 
 export interface Product {
@@ -1330,6 +1438,12 @@ export interface Product {
     lastSyncedAt?: string;
     syncStatus?: 'not_synced' | 'synced' | 'queued';
   };
+  sizeChart?: ProductSizeChart;
+  showAddToCartOverride?: ProductCtaOverride;
+  showBuyNowOverride?: ProductCtaOverride;
+  productPageStyleId?: number;
+  productReviewStyleId?: number;
+  productDescriptionStyleId?: number;
   vendorId?: string;
   vendorName?: string;
   vendorApprovalStatus?: 'approved' | 'pending' | 'rejected';

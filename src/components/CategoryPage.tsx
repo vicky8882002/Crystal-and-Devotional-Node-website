@@ -23,10 +23,13 @@ interface CategoryPageProps {
   enabledCurrencies?: CurrencyCode[];
   rates: Record<CurrencyCode, number>;
   pageCountdown?: {enabled: boolean; label: string; endsAt: string; pages?: string[]};
+  globalShowAddToCart?: boolean;
+  globalShowBuyNow?: boolean;
   onChangeCurrency: (c: CurrencyCode) => void;
   onSelectCategory: (slug: string) => void;
   onSelectProduct: (slug: string) => void;
   onQuickAdd: (product: Product) => void;
+  onBuyNow?: (product: Product) => void;
 }
 
 export function CategoryPage({
@@ -37,10 +40,13 @@ export function CategoryPage({
   enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
   rates,
   pageCountdown,
+  globalShowAddToCart = true,
+  globalShowBuyNow = true,
   onChangeCurrency,
   onSelectCategory,
   onSelectProduct,
   onQuickAdd,
+  onBuyNow,
 }: CategoryPageProps) {
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [searchQuery, setSearchQuery] = useState('');
@@ -247,7 +253,11 @@ export function CategoryPage({
             return (
               <article
                 key={product.id}
-                className="group bg-white border border-[#E4D9C8] rounded-lg overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                }}
+                className="group border rounded-lg overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
               >
                 <button
                   type="button"
@@ -262,14 +272,14 @@ export function CategoryPage({
                 </button>
 
                 <div className="p-5 flex-1 flex flex-col">
-                  <div className="flex items-center gap-2 text-xs text-[#6B5E52] mb-1.5">
+                  <div className="store-product-category flex items-center gap-2 text-xs mb-1.5">
                     <span>{product.category}</span>
                     <span aria-hidden="true">·</span>
                     <span>{product.origin}</span>
                     {product.badge && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-[#9A6F26] font-medium">{product.badge}</span>
+                        <span className="store-product-badge font-medium">{product.badge}</span>
                       </>
                     )}
                   </div>
@@ -277,14 +287,14 @@ export function CategoryPage({
                   <button
                     type="button"
                     onClick={() => onSelectProduct(product.slug)}
-                    className="text-left font-display text-xl font-semibold text-[#1F1A16] group-hover:text-[#7A241D] transition-colors leading-snug mb-2 cursor-pointer"
+                    className="store-product-title text-left font-display text-xl font-semibold transition-colors leading-snug mb-2 cursor-pointer"
                   >
                     {product.name}
                   </button>
 
                   {product.countdownEnabled ? (
                     <>
-                      <p className="text-sm text-[#6B5E52] line-clamp-2 mb-4">
+                      <p className="store-product-excerpt text-sm line-clamp-2 mb-4">
                         {product.shortDescription}
                       </p>
                       <CountdownTimer
@@ -295,7 +305,7 @@ export function CategoryPage({
                       />
                     </>
                   ) : (
-                    <p className="text-sm text-[#6B5E52] line-clamp-5 leading-relaxed mb-4 flex-1">
+                    <p className="store-product-excerpt text-sm line-clamp-5 leading-relaxed mb-4 flex-1">
                       {product.shortDescription}
                       {product.description && product.shortDescription.trim().length < 150
                         ? ` ${product.description.trim()}`
@@ -303,44 +313,82 @@ export function CategoryPage({
                     </p>
                   )}
 
-                  <div className="mt-auto pt-4 border-t border-[#F3ECE1] flex items-center justify-between gap-3">
+                  <div
+                    style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
+                    className="mt-auto pt-4 border-t flex items-center justify-between gap-3"
+                  >
                     <div className="flex items-baseline gap-2 tabular-nums">
-                      <span className="text-base font-bold text-[#1F1A16]">
+                      <span className="store-product-price text-base font-bold">
                         {formatCurrency(product.salePrice, currency, rates)}
                       </span>
                       {product.regularPrice > product.salePrice && (
-                        <span className="text-xs text-[#8C7E70] line-through">
+                        <span className="store-product-regular-price text-xs line-through">
                           {formatCurrency(product.regularPrice, currency, rates)}
                         </span>
                       )}
                       {discount > 0 && (
-                        <span className="text-xs font-semibold text-[#7A241D]">
+                        <span className="store-product-discount text-xs font-semibold">
                           {discount}% off
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(product.slug)}
-                        className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] border border-[#E4D9C8] hover:border-[#9A6F26] rounded transition-colors cursor-pointer"
-                      >
-                        View
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onQuickAdd(product)}
-                        disabled={product.stock <= (product.outOfStockThreshold ?? 0) && product.backorderMode !== 'allow'}
-                        className="px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded transition-colors cursor-pointer"
-                      >
-                        {product.stock > (product.outOfStockThreshold ?? 0)
-                          ? 'Add to Cart'
-                          : product.backorderMode === 'allow'
-                            ? 'Backorder'
-                            : 'Out of Stock'}
-                      </button>
-                    </div>
+                    {(() => {
+                      const showAdd =
+                        product.showAddToCartOverride === 'show'
+                          ? true
+                          : product.showAddToCartOverride === 'hide'
+                            ? false
+                            : globalShowAddToCart !== false;
+                      const showBuy =
+                        product.showBuyNowOverride === 'show'
+                          ? true
+                          : product.showBuyNowOverride === 'hide'
+                            ? false
+                            : globalShowBuyNow !== false;
+                      const unavailable =
+                        product.stock <= (product.outOfStockThreshold ?? 0) &&
+                        product.backorderMode !== 'allow';
+
+                      return (
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(product.slug)}
+                            className="store-secondary-btn px-2.5 py-1.5 text-xs font-semibold border rounded transition-colors cursor-pointer"
+                          >
+                            View
+                          </button>
+                          {showAdd && (
+                            <button
+                              type="button"
+                              onClick={() => onQuickAdd(product)}
+                              disabled={unavailable}
+                              className="store-btn-primary px-3 py-1.5 text-xs disabled:opacity-50 transition-all cursor-pointer"
+                            >
+                              {product.stock > (product.outOfStockThreshold ?? 0)
+                                ? 'Add to Cart'
+                                : product.backorderMode === 'allow'
+                                  ? 'Backorder'
+                                  : 'Out of Stock'}
+                            </button>
+                          )}
+                          {showBuy && onBuyNow && !unavailable && (
+                            <button
+                              type="button"
+                              onClick={() => onBuyNow(product)}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                                showAdd
+                                  ? 'store-secondary-btn border'
+                                  : 'store-btn-primary'
+                              }`}
+                            >
+                              Buy Now
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </article>

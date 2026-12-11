@@ -75,7 +75,7 @@ export function CmsPageView({
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B5E52] hover:text-[#7A241D] cursor-pointer"
+          className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to {websiteName}</span>
@@ -114,13 +114,19 @@ export function CmsPageView({
           <button
             type="button"
             onClick={onBackHome}
-            className="px-5 py-2.5 text-xs font-semibold text-white bg-[#7A241D] rounded-md cursor-pointer"
+            className="store-btn-primary px-5 py-2.5 text-xs cursor-pointer"
           >
             Return Home
           </button>
         </div>
       ) : (
-        <article className="bg-white border border-[#E4D9C8] rounded-2xl overflow-hidden shadow-xs">
+        <article
+          style={{
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className="border rounded-2xl overflow-hidden shadow-xs"
+        >
           {page.featuredImageUrl && (
             <div className="w-full h-64 sm:h-96 bg-[#F3ECE1] overflow-hidden">
               <ResilientImage

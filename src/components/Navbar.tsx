@@ -12,10 +12,16 @@ import {
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  getAjaxSearchStylePreset,
+  getCartWidgetStylePreset,
+} from '../lib/commerceDesignPresets.ts';
+import {
   CURRENCY_META,
   formatCurrency,
+  type AjaxSearchPlacement,
   type BrandLogoPreset,
   type BrandLogoStyleConfig,
+  type CartWidgetPlacement,
   type CurrencyCode,
   type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
@@ -30,6 +36,7 @@ import {
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
   getMenuPresetSpec,
+  isThemeFieldOverridden,
   STORE_PAGE_CONTAINER_CLASS,
 } from '../lib/themeAndBuilder.ts';
 import {getMenuStylePreset, getSideMenuStylePreset} from '../lib/designPresets.ts';
@@ -56,6 +63,7 @@ interface NavbarProps {
   websiteName?: string;
   websiteTagline?: string;
   cartCount: number;
+  cartSubtotal?: number;
   activeRoute: ActiveRoute;
   currency: CurrencyCode;
   enabledCurrencies?: CurrencyCode[];
@@ -68,6 +76,13 @@ interface NavbarProps {
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number;
   sideMenuStyleId?: number;
+  ajaxSearchStyleId?: number;
+  ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
+  ajaxSearchMobilePlacement?: AjaxSearchPlacement;
+  cartWidgetStyleId?: number;
+  cartDesktopPlacement?: CartWidgetPlacement;
+  cartMobilePlacement?: CartWidgetPlacement;
+  buttonStyleId?: number;
   supportPhone?: string;
   theme?: ThemeTypographyAndColorConfig;
   topHeader?: TopHeaderCmsConfig;
@@ -78,6 +93,7 @@ interface NavbarProps {
   onChangeCurrency: (currency: CurrencyCode) => void;
   onChangeLanguage?: (lang: string) => void;
   onOpenCart: () => void;
+  onQuickAddProduct?: (product: Product) => void;
   onNavigate: (route: ActiveRoute) => void;
   onSelectProduct: (slug: string) => void;
 }
@@ -86,6 +102,7 @@ export function Navbar({
   websiteName = 'Advitya Sanatani Store',
   websiteTagline = 'Sacred Relics & Brass',
   cartCount,
+  cartSubtotal = 0,
   activeRoute,
   currency,
   enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
@@ -98,6 +115,12 @@ export function Navbar({
   headerPreset = 'sanctum_classic',
   menuStyleId = 1,
   sideMenuStyleId = 1,
+  ajaxSearchStyleId = 1,
+  ajaxSearchDesktopPlacement = 'header_inline',
+  ajaxSearchMobilePlacement = 'header_inline',
+  cartWidgetStyleId = 1,
+  cartDesktopPlacement = 'header_right',
+  cartMobilePlacement = 'header_right',
   supportPhone,
   theme,
   topHeader,
@@ -108,12 +131,14 @@ export function Navbar({
   onChangeCurrency,
   onChangeLanguage,
   onOpenCart,
+  onQuickAddProduct,
   onNavigate,
   onSelectProduct,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchCategoryFilter, setSearchCategoryFilter] = useState<string>('all');
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [expandedMobileMenuIds, setExpandedMobileMenuIds] = useState<Record<string, boolean>>({});
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -122,6 +147,8 @@ export function Navbar({
   const preset = getMenuPresetSpec(headerPreset);
   const menuStyle = getMenuStylePreset(menuStyleId);
   const drawerSideStyle = getSideMenuStylePreset(sideMenuStyleId);
+  const ajaxStyle = getAjaxSearchStylePreset(ajaxSearchStyleId);
+  const cartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
   const hasCustomMenuStyle = (menuStyleId || 1) > 1;
   const activeTheme = theme || DEFAULT_THEME_CONFIG;
   const activeTopHeader = {...DEFAULT_TOP_HEADER_CMS, ...(topHeader || {})};
@@ -167,13 +194,27 @@ export function Navbar({
     return () => document.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
+  const availableSearchCategories = useMemo(() => {
+    const cats = new Set<string>();
+    products
+      .filter((p) => p.status === 'published')
+      .forEach((p) => {
+        if (p.category) cats.add(p.category);
+      });
+    return Array.from(cats).slice(0, 8);
+  }, [products]);
+
   const searchPreviewItems = useMemo(() => {
     const published = products.filter((p) => p.status === 'published');
+    const byCat =
+      searchCategoryFilter === 'all'
+        ? published
+        : published.filter((p) => p.category === searchCategoryFilter);
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
-      return published.slice(0, 6);
+      return byCat.slice(0, ajaxStyle.archetype.dropdownLayout === 'grid_cards' ? 6 : 6);
     }
-    return published
+    return byCat
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -181,8 +222,8 @@ export function Navbar({
           p.sku.toLowerCase().includes(q) ||
           p.shortDescription.toLowerCase().includes(q),
       )
-      .slice(0, 8);
-  }, [products, searchQuery]);
+      .slice(0, 9);
+  }, [products, searchQuery, searchCategoryFilter, ajaxStyle.archetype.dropdownLayout]);
 
   function resolveIsActive(
     linkType: MenuLinkType,
@@ -225,13 +266,31 @@ export function Navbar({
     onSelectProduct(slug);
   }
 
+  const effectiveHeaderTextColor =
+    isThemeFieldOverridden(activeTheme, 'headerTextColor') || !hasCustomMenuStyle
+      ? activeTheme.headerTextColor
+      : menuStyle.textColor;
+  const effectiveHeaderAccentColor =
+    isThemeFieldOverridden(activeTheme, 'headerAccentColor') || !hasCustomMenuStyle
+      ? activeTheme.headerAccentColor
+      : menuStyle.accentColor;
+  const effectiveHeaderBorderColor =
+    isThemeFieldOverridden(activeTheme, 'headerBorderColor') || !hasCustomMenuStyle
+      ? activeTheme.headerBorderColor
+      : menuStyle.borderColor;
+  const effectiveHeaderBarBgColor = isThemeFieldOverridden(activeTheme, 'headerBgColor')
+    ? activeTheme.headerBgColor
+    : hasCustomMenuStyle
+      ? menuStyle.barBgColor
+      : activeTheme.headerBgColor;
+
   const shortcodeCtx: MenuShortcodeContext = {
     cartCount,
     currency,
     enabledCurrencies: activeCurrencies,
     supportPhone,
-    accentColor: hasCustomMenuStyle ? menuStyle.accentColor : activeTheme.headerAccentColor,
-    textColor: hasCustomMenuStyle ? menuStyle.textColor : activeTheme.headerTextColor,
+    accentColor: effectiveHeaderAccentColor,
+    textColor: effectiveHeaderTextColor,
     onChangeCurrency,
     onOpenCart,
     onOpenSearch: () => setSearchOpen(true),
@@ -248,8 +307,9 @@ export function Navbar({
       preset.uppercaseLinks || menuStyle.archetype.uppercase
         ? 'uppercase tracking-wider text-[11px]'
         : 'text-[13px]';
-    const textCol = hasCustomMenuStyle ? menuStyle.textColor : activeTheme.headerTextColor;
-    const accentCol = hasCustomMenuStyle ? menuStyle.accentColor : activeTheme.headerAccentColor;
+    const textCol = effectiveHeaderTextColor;
+    const accentCol = effectiveHeaderAccentColor;
+    const borderCol = effectiveHeaderBorderColor;
 
     if (shape === 'pill' || shape === 'floating_tab' || shape === 'cta_pill') {
       return {
@@ -257,7 +317,12 @@ export function Navbar({
           isActive ? 'font-semibold shadow-xs' : 'hover:bg-black/5'
         }`,
         style: isActive
-          ? {backgroundColor: menuStyle.activeBgColor, color: menuStyle.activeTextColor}
+          ? {
+              backgroundColor: isThemeFieldOverridden(activeTheme, 'headerAccentColor')
+                ? activeTheme.headerAccentColor
+                : menuStyle.activeBgColor,
+              color: menuStyle.activeTextColor,
+            }
           : {color: textCol},
       };
     }
@@ -267,11 +332,13 @@ export function Navbar({
         className: `rounded-none border-r last:border-r-0 ${menuStyle.archetype.denseSpacing ? 'px-3 py-1.5' : 'px-4 py-2'} font-semibold transition-colors ${textCaseClass}`,
         style: isActive
           ? {
-              backgroundColor: menuStyle.activeBgColor,
+              backgroundColor: isThemeFieldOverridden(activeTheme, 'headerAccentColor')
+                ? activeTheme.headerAccentColor
+                : menuStyle.activeBgColor,
               color: menuStyle.activeTextColor,
-              borderColor: menuStyle.borderColor,
+              borderColor: borderCol,
             }
-          : {color: textCol, borderColor: menuStyle.borderColor},
+          : {color: textCol, borderColor: borderCol},
       };
     }
 
@@ -289,12 +356,14 @@ export function Navbar({
         className: `rounded-lg px-2.5 py-1.5 font-medium border transition-colors ${textCaseClass}`,
         style: isActive
           ? {
-              backgroundColor: menuStyle.activeBgColor,
+              backgroundColor: isThemeFieldOverridden(activeTheme, 'headerAccentColor')
+                ? activeTheme.headerAccentColor
+                : menuStyle.activeBgColor,
               color: menuStyle.activeTextColor,
-              borderColor: menuStyle.accentColor,
+              borderColor: accentCol,
             }
           : {
-              borderColor: menuStyle.borderColor,
+              borderColor: borderCol,
               color: textCol,
             },
       };
@@ -324,15 +393,15 @@ export function Navbar({
 
       const baseLinkColor = darkTextSurface
         ? active
-          ? '#F2D89B'
-          : '#FAF7F2'
+          ? isThemeFieldOverridden(activeTheme, 'headerAccentColor')
+            ? activeTheme.headerAccentColor
+            : '#F2D89B'
+          : isThemeFieldOverridden(activeTheme, 'headerTextColor')
+            ? activeTheme.headerTextColor
+            : '#FAF7F2'
         : active || isOpen
-          ? hasCustomMenuStyle
-            ? menuStyle.accentColor
-            : activeTheme.headerAccentColor
-          : hasCustomMenuStyle
-            ? menuStyle.textColor
-            : activeTheme.headerTextColor;
+          ? effectiveHeaderAccentColor
+          : effectiveHeaderTextColor;
 
       const shapeVisual = darkTextSurface
         ? {
@@ -590,8 +659,12 @@ export function Navbar({
         {activeTopHeader.enabled !== false && (
           <div
             style={{
-              backgroundColor: activeTopHeader.bgColor || activeTheme.announcementBgColor,
-              color: activeTopHeader.textColor || activeTheme.announcementTextColor,
+              backgroundColor: isThemeFieldOverridden(activeTheme, 'announcementBgColor')
+                ? activeTheme.announcementBgColor
+                : activeTopHeader.bgColor || activeTheme.announcementBgColor,
+              color: isThemeFieldOverridden(activeTheme, 'announcementTextColor')
+                ? activeTheme.announcementTextColor
+                : activeTopHeader.textColor || activeTheme.announcementTextColor,
             }}
             className="text-xs py-2 px-3.5 sm:px-5 md:px-4 min-[1501px]:px-8"
           >
@@ -654,7 +727,7 @@ export function Navbar({
                         className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                           currency === code
                             ? 'bg-[#B58938] text-[#1F1A16]'
-                            : 'text-[#CDBEAA] hover:text-white'
+                            : 'opacity-80 hover:opacity-100'
                         }`}
                       >
                         {code}
@@ -667,7 +740,12 @@ export function Navbar({
                   <button
                     type="button"
                     onClick={() => handleNavAction('track')}
-                    className="hidden md:inline-flex items-center text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    style={{
+                      color: isThemeFieldOverridden(activeTheme, 'linkColor')
+                        ? activeTheme.linkColor
+                        : undefined,
+                    }}
+                    className="hidden md:inline-flex items-center text-[11px] font-medium opacity-90 hover:opacity-100 hover:underline transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Track Order
                   </button>
@@ -677,7 +755,12 @@ export function Navbar({
                   <button
                     type="button"
                     onClick={() => onNavigate({page: 'account', mode: 'seller'})}
-                    className="hidden md:inline-flex items-center text-[11px] font-semibold text-[#E8C67A] hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    style={{
+                      color: isThemeFieldOverridden(activeTheme, 'linkColor')
+                        ? activeTheme.linkColor
+                        : activeTopHeader.highlightColor || '#E8C67A',
+                    }}
+                    className="hidden md:inline-flex items-center text-[11px] font-semibold hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Seller Portal
                   </button>
@@ -687,7 +770,12 @@ export function Navbar({
                   <button
                     type="button"
                     onClick={() => onNavigate({page: 'account', mode: 'customer'})}
-                    className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#E4D9C8] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    style={{
+                      color: isThemeFieldOverridden(activeTheme, 'linkColor')
+                        ? activeTheme.linkColor
+                        : undefined,
+                    }}
+                    className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium opacity-90 hover:opacity-100 hover:underline transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <User className="w-3 h-3" />
                     <span>{customerName ? customerName.split(' ')[0] : tUi(language, 'signIn')}</span>
@@ -783,13 +871,207 @@ export function Navbar({
               aria-label="Single row primary navigation"
             >
               {renderNavItems(false, 6)}
+              {ajaxSearchDesktopPlacement === 'inside_menu' && (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((prev) => !prev)}
+                  style={{
+                    backgroundColor: ajaxStyle.palette.surface,
+                    color: ajaxStyle.palette.text,
+                    borderColor: ajaxStyle.palette.border,
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-xs font-semibold cursor-pointer ${ajaxStyle.archetype.shapeClass}`}
+                >
+                  <Search className="w-3.5 h-3.5" style={{color: ajaxStyle.palette.accent}} />
+                  <span>{tUi(language, 'search')}</span>
+                </button>
+              )}
+              {cartDesktopPlacement === 'inside_menu' && (
+                <button
+                  type="button"
+                  onClick={onOpenCart}
+                  style={{
+                    backgroundColor: cartStyle.palette.surface,
+                    color: cartStyle.palette.text,
+                    borderColor: cartStyle.palette.border,
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-xs font-semibold cursor-pointer ${cartStyle.archetype.buttonShape}`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" style={{color: cartStyle.palette.accent}} />
+                  <span>{cartCount}</span>
+                </button>
+              )}
             </nav>
           )}
 
-          {preset.showInlineSearch && !isSingleRowInline && (
-            <div className="hidden md:flex flex-1 max-w-md mx-2">
-              <div className="w-full flex items-center gap-2 bg-white border border-[#CDBEAA] rounded-full px-3.5 py-1.5 focus-within:border-[#7A241D]">
-                <Search className="w-4 h-4 text-[#7A241D] shrink-0" />
+          {(preset.showInlineSearch || ajaxStyle.archetype.triggerLabelMode === 'pill_input') &&
+            !isSingleRowInline &&
+            ajaxSearchDesktopPlacement === 'header_inline' && (
+              <div className="hidden md:flex flex-1 max-w-md mx-2">
+                <div
+                  style={{
+                    backgroundColor: ajaxStyle.palette.surface,
+                    borderColor: ajaxStyle.palette.border,
+                    color: ajaxStyle.palette.text,
+                  }}
+                  className={`w-full flex items-center gap-2 border px-3.5 py-1.5 ${ajaxStyle.archetype.shapeClass}`}
+                >
+                  <Search
+                    className="w-4 h-4 shrink-0"
+                    style={{color: ajaxStyle.palette.accent}}
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setSearchOpen(true);
+                    }}
+                    placeholder={`Search ${websiteName}...`}
+                    style={{color: ajaxStyle.palette.text}}
+                    className="flex-1 bg-transparent text-xs focus:outline-none min-w-0"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      style={{color: ajaxStyle.palette.muted}}
+                      className="text-[11px] hover:opacity-80 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {/* Right Zone: CTA button + AJAX Search Trigger (styled 1..100) + Cart Bag (styled 1..100) */}
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {preset.highlightCtaLabel && (
+              <button
+                type="button"
+                onClick={() => handleNavAction('category', 'all')}
+                className="store-btn-primary hidden xl:inline-flex items-center px-3.5 py-2 text-xs transition-opacity whitespace-nowrap cursor-pointer"
+              >
+                {preset.highlightCtaLabel}
+              </button>
+            )}
+
+            {(ajaxSearchMobilePlacement === 'header_inline' ||
+              ajaxSearchDesktopPlacement === 'header_inline') && (
+              <button
+                type="button"
+                onClick={() => setSearchOpen((prev) => !prev)}
+                aria-expanded={searchOpen}
+                aria-label="Toggle product search"
+                style={
+                  searchOpen
+                    ? {
+                        backgroundColor: ajaxStyle.palette.accent,
+                        color: ajaxStyle.palette.accentText,
+                        borderColor: ajaxStyle.palette.accent,
+                      }
+                    : {
+                        backgroundColor: ajaxStyle.palette.surface,
+                        color: ajaxStyle.palette.text,
+                        borderColor: ajaxStyle.palette.border,
+                      }
+                }
+                className={`${
+                  ajaxSearchMobilePlacement === 'header_inline' ? 'inline-flex' : 'hidden'
+                } ${
+                  ajaxSearchDesktopPlacement === 'header_inline'
+                    ? (preset.showInlineSearch || ajaxStyle.archetype.triggerLabelMode === 'pill_input') &&
+                      !isSingleRowInline
+                      ? 'md:hidden'
+                      : 'lg:inline-flex'
+                    : 'lg:hidden'
+                } items-center gap-1.5 px-2.5 sm:px-3 py-2 border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${ajaxStyle.archetype.shapeClass}`}
+              >
+                {searchOpen ? (
+                  <X className="w-4 h-4" />
+                ) : (
+                  <Search
+                    className="w-4 h-4"
+                    style={{color: searchOpen ? ajaxStyle.palette.accentText : ajaxStyle.palette.accent}}
+                  />
+                )}
+                {ajaxStyle.archetype.triggerLabelMode !== 'icon_only' && (
+                  <span className="hidden sm:inline">{tUi(language, 'search')}</span>
+                )}
+              </button>
+            )}
+
+            {(cartMobilePlacement === 'header_right' || cartDesktopPlacement === 'header_right') && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                aria-label={cartCount > 0 ? `Open cart with ${cartCount} items` : 'Open cart'}
+                style={{
+                  backgroundColor: cartStyle.palette.surface,
+                  color: cartStyle.palette.text,
+                  borderColor: cartStyle.palette.border,
+                }}
+                className={`${
+                  cartMobilePlacement === 'header_right' ? 'inline-flex' : 'hidden'
+                } ${
+                  cartDesktopPlacement === 'header_right' ? 'lg:inline-flex' : 'lg:hidden'
+                } relative items-center justify-center gap-2 ${
+                  cartStyle.archetype.showTextLabel || cartStyle.archetype.showBadgeSubtotal
+                    ? 'px-3 h-10'
+                    : 'w-10 h-10'
+                } ${cartStyle.archetype.buttonShape} border transition-colors shrink-0 cursor-pointer`}
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" style={{color: cartStyle.palette.accent}} />
+                {cartStyle.archetype.showTextLabel && (
+                  <span className="hidden sm:inline text-xs font-semibold">Bag</span>
+                )}
+                {cartStyle.archetype.showBadgeSubtotal && cartCount > 0 && (
+                  <span
+                    style={{color: cartStyle.palette.accent}}
+                    className="hidden md:inline text-[11px] font-bold tabular-nums"
+                  >
+                    {formatCurrency(cartSubtotal, currency, rates)}
+                  </span>
+                )}
+                {cartCount > 0 && (
+                  <span
+                    style={{
+                      backgroundColor: cartStyle.palette.accent,
+                      color: cartStyle.palette.accentText,
+                    }}
+                    className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full tabular-nums shadow-xs"
+                  >
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Optional Below-Header Search Row (Mobile &/or Desktop) */}
+        {(ajaxSearchMobilePlacement === 'below_header' ||
+          ajaxSearchDesktopPlacement === 'below_header') && (
+          <div
+            style={{
+              backgroundColor: ajaxStyle.palette.bg,
+              borderColor: ajaxStyle.palette.border,
+            }}
+            className={`${ajaxSearchMobilePlacement === 'below_header' ? 'block' : 'hidden'} ${
+              ajaxSearchDesktopPlacement === 'below_header' ? 'lg:block' : 'lg:hidden'
+            } border-t py-2`}
+          >
+            <div className={STORE_PAGE_CONTAINER_CLASS}>
+              <div
+                style={{
+                  backgroundColor: ajaxStyle.palette.surface,
+                  borderColor: ajaxStyle.palette.border,
+                }}
+                className={`flex items-center gap-2 border px-3.5 py-1.5 ${ajaxStyle.archetype.shapeClass}`}
+              >
+                <Search className="w-4 h-4 shrink-0" style={{color: ajaxStyle.palette.accent}} />
                 <input
                   type="search"
                   value={searchQuery}
@@ -798,82 +1080,35 @@ export function Navbar({
                     setSearchQuery(e.target.value);
                     setSearchOpen(true);
                   }}
-                  placeholder={`Search ${websiteName}...`}
-                  className="flex-1 bg-transparent text-xs text-[#1F1A16] placeholder:text-[#8C7E70] focus:outline-none min-w-0"
+                  placeholder={`Live Search ${websiteName}... (${ajaxStyle.code})`}
+                  style={{color: ajaxStyle.palette.text}}
+                  className="flex-1 bg-transparent text-xs focus:outline-none min-w-0"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="text-[11px] text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                    style={{color: ajaxStyle.palette.muted}}
+                    className="text-xs cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
             </div>
-          )}
-
-          {/* Right Zone: CTA button (for CTA presets) + Search trigger + Cart Bag */}
-          <div className="flex items-center gap-2 shrink-0 ml-auto">
-            {preset.highlightCtaLabel && (
-              <button
-                type="button"
-                onClick={() => handleNavAction('category', 'all')}
-                style={{backgroundColor: activeTheme.headerAccentColor}}
-                className="hidden xl:inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
-              >
-                {preset.highlightCtaLabel}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setSearchOpen((prev) => !prev)}
-              aria-expanded={searchOpen}
-              aria-label="Toggle product search"
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                preset.showInlineSearch ? 'md:hidden' : ''
-              } ${
-                searchOpen
-                  ? 'bg-[#1F1A16] text-[#FAF7F2] border-[#1F1A16]'
-                  : 'bg-white text-[#1F1A16] border-[#E4D9C8] hover:border-[#9A6F26]'
-              }`}
-            >
-              {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4 text-[#7A241D]" />}
-              <span className="hidden sm:inline">{tUi(language, 'search')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenCart}
-              aria-label={cartCount > 0 ? `Open cart with ${cartCount} items` : 'Open cart'}
-              className="relative inline-flex items-center justify-center w-10 h-10 rounded-md bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] text-[#1F1A16] transition-colors shrink-0 cursor-pointer"
-            >
-              <ShoppingBag className="w-5 h-5 text-[#7A241D]" />
-              {cartCount > 0 && (
-                <span
-                  style={{backgroundColor: activeTheme.headerAccentColor}}
-                  className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full text-[#FAF7F2] tabular-nums shadow-sm"
-                >
-                  {cartCount}
-                </span>
-              )}
-            </button>
           </div>
-        </div>
+        )}
 
-        {/* Dedicated Desktop Second Row (Adapts across 15 Layouts x 100 Menu Styles) */}
+        {/* Dedicated Desktop Second Row (Adapts across 15 Layouts x 100 Menu Styles + Inside-Menu Search/Cart) */}
         {!isSingleRowInline && !isCenteredLogoSplit && !isDrawerOnly && (
           <div
             ref={dropdownContainerRef}
             style={{
-              backgroundColor: isDarkNavBar
-                ? '#141210'
-                : hasCustomMenuStyle
-                  ? menuStyle.barBgColor
-                  : activeTheme.headerBgColor,
-              borderColor: hasCustomMenuStyle ? menuStyle.borderColor : activeTheme.headerBorderColor,
+              backgroundColor:
+                isDarkNavBar && !isThemeFieldOverridden(activeTheme, 'headerBgColor')
+                  ? '#141210'
+                  : effectiveHeaderBarBgColor,
+              borderColor: effectiveHeaderBorderColor,
             }}
             className={`hidden lg:block border-t ${
               menuStyle.archetype.linkShape === 'double_rule' ? 'border-b-2' : ''
@@ -885,31 +1120,91 @@ export function Navbar({
               } py-1.5`}
               aria-label="Main navigation"
             >
-              {renderNavItems(isDarkNavBar || (hasCustomMenuStyle && menuStyle.isDark))}
+              {renderNavItems(
+                isDarkNavBar ||
+                  (hasCustomMenuStyle &&
+                    menuStyle.isDark &&
+                    !isThemeFieldOverridden(activeTheme, 'headerBgColor')),
+              )}
+              {ajaxSearchDesktopPlacement === 'inside_menu' && (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((prev) => !prev)}
+                  style={{
+                    backgroundColor: ajaxStyle.palette.surface,
+                    color: ajaxStyle.palette.text,
+                    borderColor: ajaxStyle.palette.border,
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 ml-1 border text-xs font-semibold cursor-pointer ${ajaxStyle.archetype.shapeClass}`}
+                >
+                  <Search className="w-3.5 h-3.5" style={{color: ajaxStyle.palette.accent}} />
+                  <span>{tUi(language, 'search')}</span>
+                </button>
+              )}
+              {cartDesktopPlacement === 'inside_menu' && (
+                <button
+                  type="button"
+                  onClick={onOpenCart}
+                  style={{
+                    backgroundColor: cartStyle.palette.surface,
+                    color: cartStyle.palette.text,
+                    borderColor: cartStyle.palette.border,
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 ml-1 border text-xs font-semibold cursor-pointer ${cartStyle.archetype.buttonShape}`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" style={{color: cartStyle.palette.accent}} />
+                  <span>Bag ({cartCount})</span>
+                  {cartStyle.archetype.showBadgeSubtotal && cartCount > 0 && (
+                    <span className="font-bold tabular-nums" style={{color: cartStyle.palette.accent}}>
+                      · {formatCurrency(cartSubtotal, currency, rates)}
+                    </span>
+                  )}
+                </button>
+              )}
             </nav>
           </div>
         )}
 
-        {/* Expanded Search Bar With Brand Logo & Live Thumbnail + Header Preview */}
+        {/* Expanded AJAX Search Panel (100 Archetypes & Palettes) */}
         {searchOpen && (
-          <div className="border-t border-[#E4D9C8] bg-[#FAF7F2] shadow-xl">
+          <div
+            style={{
+              backgroundColor: ajaxStyle.palette.bg,
+              borderColor: ajaxStyle.palette.border,
+              color: ajaxStyle.palette.text,
+            }}
+            className="border-t shadow-xl"
+          >
             <div className="w-full px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-5xl min-[1501px]:mx-auto py-4 space-y-3">
-              <div className="flex items-center gap-3 bg-white border border-[#CDBEAA] rounded-lg px-3.5 py-2.5 focus-within:border-[#7A241D]">
-                <BrandLogoMark logoUrl={brandLogoUrl} logoPreset={brandLogoPreset} alt={websiteName} size="sm" />
+              <div
+                style={{
+                  backgroundColor: ajaxStyle.palette.surface,
+                  borderColor: ajaxStyle.palette.border,
+                }}
+                className={`flex items-center gap-3 border px-3.5 py-2.5 ${ajaxStyle.archetype.shapeClass}`}
+              >
+                <BrandLogoMark
+                  logoUrl={brandLogoUrl}
+                  logoPreset={brandLogoPreset}
+                  alt={websiteName}
+                  size="sm"
+                />
                 <input
                   ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Nirakar Rudraksha, Brass Ganesha, Sphatik Shivling..."
-                  aria-label="Search sacred catalog products"
-                  className="flex-1 bg-transparent text-sm text-[#1F1A16] placeholder:text-[#8C7E70] focus:outline-none min-w-0"
+                  placeholder="Search products, SKU, category..."
+                  aria-label="Search store catalog products"
+                  style={{color: ajaxStyle.palette.text}}
+                  className="flex-1 bg-transparent text-sm focus:outline-none min-w-0"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="text-xs font-medium text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                    style={{color: ajaxStyle.palette.muted}}
+                    className="text-xs font-medium hover:opacity-80 cursor-pointer"
                   >
                     Clear
                   </button>
@@ -918,45 +1213,281 @@ export function Navbar({
                   type="button"
                   onClick={() => setSearchOpen(false)}
                   aria-label="Close search"
-                  className="p-1 text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                  style={{color: ajaxStyle.palette.muted}}
+                  className="p-1 hover:opacity-80 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="bg-white border border-[#E4D9C8] rounded-lg divide-y divide-[#F3ECE1] max-h-80 overflow-y-auto">
+              {ajaxStyle.archetype.showCategoryFilterPill && availableSearchCategories.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setSearchCategoryFilter('all')}
+                    style={
+                      searchCategoryFilter === 'all'
+                        ? {
+                            backgroundColor: ajaxStyle.palette.accent,
+                            color: ajaxStyle.palette.accentText,
+                            borderColor: ajaxStyle.palette.accent,
+                          }
+                        : {
+                            backgroundColor: ajaxStyle.palette.surface,
+                            color: ajaxStyle.palette.text,
+                            borderColor: ajaxStyle.palette.border,
+                          }
+                    }
+                    className="px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer"
+                  >
+                    All
+                  </button>
+                  {availableSearchCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSearchCategoryFilter(cat)}
+                      style={
+                        searchCategoryFilter === cat
+                          ? {
+                              backgroundColor: ajaxStyle.palette.accent,
+                              color: ajaxStyle.palette.accentText,
+                              borderColor: ajaxStyle.palette.accent,
+                            }
+                          : {
+                              backgroundColor: ajaxStyle.palette.surface,
+                              color: ajaxStyle.palette.text,
+                              borderColor: ajaxStyle.palette.border,
+                            }
+                      }
+                      className="px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer"
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  backgroundColor: ajaxStyle.palette.surface,
+                  borderColor: ajaxStyle.palette.border,
+                }}
+                className={`border ${ajaxStyle.archetype.shapeClass} max-h-88 overflow-y-auto`}
+              >
                 {searchPreviewItems.length === 0 ? (
-                  <div className="p-5 text-center text-xs text-[#6B5E52]">
-                    No offerings matched &ldquo;{searchQuery}&rdquo;. Try Rudraksha, Brass, Mala, or Shivling.
+                  <div style={{color: ajaxStyle.palette.muted}} className="p-5 text-center text-xs">
+                    No offerings matched &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                ) : ajaxStyle.archetype.dropdownLayout === 'grid_cards' ? (
+                  <div className="p-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    {searchPreviewItems.map((p) => (
+                      <div
+                        key={p.id}
+                        style={{borderColor: ajaxStyle.palette.border, backgroundColor: ajaxStyle.palette.bg}}
+                        className="border rounded-lg p-2.5 flex flex-col gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreviewProduct(p.slug)}
+                          className="text-left space-y-2 cursor-pointer"
+                        >
+                          <div className="aspect-[4/3] rounded overflow-hidden bg-black/5">
+                            <ResilientImage
+                              src={p.imageUrl}
+                              alt={p.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <p
+                            style={{color: ajaxStyle.palette.text}}
+                            className="font-display text-sm font-semibold truncate"
+                          >
+                            {p.name}
+                          </p>
+                        </button>
+                        <div className="mt-auto flex items-center justify-between gap-2">
+                          <span
+                            style={{color: ajaxStyle.palette.accent}}
+                            className="text-xs font-bold tabular-nums"
+                          >
+                            {formatCurrency(p.salePrice, currency, rates)}
+                          </span>
+                          {ajaxStyle.archetype.showQuickAdd && onQuickAddProduct && (
+                            <button
+                              type="button"
+                              onClick={() => onQuickAddProduct(p)}
+                              style={{
+                                backgroundColor: ajaxStyle.palette.accent,
+                                color: ajaxStyle.palette.accentText,
+                              }}
+                              className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer"
+                            >
+                              + Add
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : ajaxStyle.archetype.dropdownLayout === 'split_featured' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-12">
+                    <div
+                      style={{borderColor: ajaxStyle.palette.border, backgroundColor: ajaxStyle.palette.bg}}
+                      className="md:col-span-5 p-4 border-b md:border-b-0 md:border-r space-y-2.5"
+                    >
+                      <span
+                        style={{color: ajaxStyle.palette.accent}}
+                        className="text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        Top Match
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPreviewProduct(searchPreviewItems[0].slug)}
+                        className="w-full text-left space-y-2 cursor-pointer"
+                      >
+                        <div className="aspect-[4/3] rounded-lg overflow-hidden bg-black/5">
+                          <ResilientImage
+                            src={searchPreviewItems[0].imageUrl}
+                            alt={searchPreviewItems[0].name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <p
+                          style={{color: ajaxStyle.palette.text}}
+                          className="font-display text-lg font-semibold"
+                        >
+                          {searchPreviewItems[0].name}
+                        </p>
+                        <p style={{color: ajaxStyle.palette.muted}} className="text-xs line-clamp-2">
+                          {searchPreviewItems[0].shortDescription}
+                        </p>
+                        <p
+                          style={{color: ajaxStyle.palette.accent}}
+                          className="text-sm font-bold tabular-nums"
+                        >
+                          {formatCurrency(searchPreviewItems[0].salePrice, currency, rates)}
+                        </p>
+                      </button>
+                    </div>
+                    <div className="md:col-span-7 divide-y" style={{borderColor: ajaxStyle.palette.border}}>
+                      {searchPreviewItems.slice(1).map((p) => (
+                        <div
+                          key={p.id}
+                          style={{borderColor: ajaxStyle.palette.border}}
+                          className="flex items-center gap-3 p-2.5 hover:bg-black/5 transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleSelectPreviewProduct(p.slug)}
+                            className="flex-1 flex items-center gap-3 text-left min-w-0 cursor-pointer"
+                          >
+                            <div className="w-10 h-10 rounded overflow-hidden shrink-0">
+                              <ResilientImage
+                                src={p.imageUrl}
+                                alt={p.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p
+                                style={{color: ajaxStyle.palette.text}}
+                                className="text-xs font-semibold truncate"
+                              >
+                                {p.name}
+                              </p>
+                              <p style={{color: ajaxStyle.palette.muted}} className="text-[10px] truncate">
+                                {p.category} · {p.sku}
+                              </p>
+                            </div>
+                            <span
+                              style={{color: ajaxStyle.palette.accent}}
+                              className="text-xs font-bold tabular-nums shrink-0"
+                            >
+                              {formatCurrency(p.salePrice, currency, rates)}
+                            </span>
+                          </button>
+                          {ajaxStyle.archetype.showQuickAdd && onQuickAddProduct && (
+                            <button
+                              type="button"
+                              onClick={() => onQuickAddProduct(p)}
+                              style={{
+                                backgroundColor: ajaxStyle.palette.accent,
+                                color: ajaxStyle.palette.accentText,
+                              }}
+                              className="px-2 py-1 rounded text-[10px] font-semibold shrink-0 cursor-pointer"
+                            >
+                              + Add
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ) : (
-                  searchPreviewItems.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSelectPreviewProduct(p.slug)}
-                      className="w-full flex items-center gap-3.5 p-2.5 hover:bg-[#FAF7F2] transition-colors text-left cursor-pointer"
-                    >
-                      <div className="w-12 h-12 rounded-md overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8] shrink-0">
-                        <ResilientImage
-                          src={p.imageUrl}
-                          alt={p.name}
-                          className="w-full h-full object-cover"
-                        />
+                  <div className="divide-y" style={{borderColor: ajaxStyle.palette.border}}>
+                    {searchPreviewItems.map((p) => (
+                      <div
+                        key={p.id}
+                        style={{borderColor: ajaxStyle.palette.border}}
+                        className={`flex items-center gap-3 ${
+                          ajaxStyle.archetype.dropdownLayout === 'compact_rows' ? 'p-2' : 'p-2.5'
+                        } hover:bg-black/5 transition-colors`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreviewProduct(p.slug)}
+                          className="flex-1 flex items-center gap-3 text-left min-w-0 cursor-pointer"
+                        >
+                          <div
+                            className={`${
+                              ajaxStyle.archetype.dropdownLayout === 'compact_rows'
+                                ? 'w-9 h-9'
+                                : 'w-12 h-12'
+                            } rounded-md overflow-hidden bg-black/5 border shrink-0`}
+                            style={{borderColor: ajaxStyle.palette.border}}
+                          >
+                            <ResilientImage
+                              src={p.imageUrl}
+                              alt={p.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              style={{color: ajaxStyle.palette.text}}
+                              className="font-display text-base font-semibold truncate"
+                            >
+                              {p.name}
+                            </p>
+                            <p style={{color: ajaxStyle.palette.muted}} className="text-[11px] truncate">
+                              {p.category} · {p.origin} · SKU {p.sku}
+                            </p>
+                          </div>
+                          <span
+                            style={{color: ajaxStyle.palette.accent}}
+                            className="text-xs font-bold tabular-nums shrink-0"
+                          >
+                            {formatCurrency(p.salePrice, currency, rates)}
+                          </span>
+                        </button>
+                        {ajaxStyle.archetype.showQuickAdd && onQuickAddProduct && (
+                          <button
+                            type="button"
+                            onClick={() => onQuickAddProduct(p)}
+                            style={{
+                              backgroundColor: ajaxStyle.palette.accent,
+                              color: ajaxStyle.palette.accentText,
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold shrink-0 cursor-pointer"
+                          >
+                            + Add
+                          </button>
+                        )}
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-display text-base font-semibold text-[#1F1A16] truncate">
-                          {p.name}
-                        </p>
-                        <p className="text-[11px] text-[#6B5E52] truncate">
-                          {p.category} · {p.origin}
-                        </p>
-                      </div>
-                      <span className="text-xs font-bold text-[#7A241D] tabular-nums shrink-0">
-                        {formatCurrency(p.salePrice, currency, rates)} ({CURRENCY_META[currency].symbol})
-                      </span>
-                    </button>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
@@ -1016,6 +1547,74 @@ export function Navbar({
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-1.5">
+                {/* Inside-Menu Mobile AJAX Search & Cart (when configured to inside_menu or always handy) */}
+                {ajaxSearchMobilePlacement === 'inside_menu' && (
+                  <div
+                    style={{
+                      backgroundColor: ajaxStyle.palette.surface,
+                      borderColor: ajaxStyle.palette.border,
+                    }}
+                    className={`mb-2 p-2 border ${ajaxStyle.archetype.shapeClass} space-y-2`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Search className="w-4 h-4 shrink-0" style={{color: ajaxStyle.palette.accent}} />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search products..."
+                        style={{color: ajaxStyle.palette.text}}
+                        className="flex-1 bg-transparent text-xs focus:outline-none min-w-0"
+                      />
+                    </div>
+                    {searchQuery.trim().length > 0 && (
+                      <div className="max-h-40 overflow-y-auto divide-y" style={{borderColor: ajaxStyle.palette.border}}>
+                        {searchPreviewItems.slice(0, 4).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              handleSelectPreviewProduct(p.slug);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 py-1.5 text-left text-xs cursor-pointer"
+                          >
+                            <span style={{color: ajaxStyle.palette.text}} className="truncate font-medium">
+                              {p.name}
+                            </span>
+                            <span style={{color: ajaxStyle.palette.accent}} className="font-bold tabular-nums shrink-0">
+                              {formatCurrency(p.salePrice, currency, rates)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {cartMobilePlacement === 'inside_menu' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenCart();
+                    }}
+                    style={{
+                      backgroundColor: cartStyle.palette.accent,
+                      color: cartStyle.palette.accentText,
+                    }}
+                    className={`w-full mb-2 flex items-center justify-between px-3 py-2.5 text-xs font-semibold cursor-pointer ${cartStyle.archetype.buttonShape}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Open Cart ({cartCount})</span>
+                    </span>
+                    <span className="tabular-nums font-bold">
+                      {formatCurrency(cartSubtotal, currency, rates)}
+                    </span>
+                  </button>
+                )}
+
                 {visibleMenu.map((item) => {
                   const subItems = (item.children || []).filter((s) => s.enabled !== false);
                   const hasSub = subItems.length > 0;
@@ -1197,6 +1796,103 @@ export function Navbar({
               </div>
             </div>
           </div>,
+          document.body,
+        )}
+
+      {/* Floating Corner / Compact Bottom Bar Controls for AJAX Search & Cart (Outside Menu) */}
+      {typeof document !== 'undefined' &&
+        (ajaxSearchDesktopPlacement === 'bottom_floating_bar' ||
+          ajaxSearchMobilePlacement === 'bottom_floating_bar' ||
+          cartDesktopPlacement === 'floating_corner' ||
+          cartDesktopPlacement === 'bottom_floating_bar' ||
+          cartMobilePlacement === 'floating_corner' ||
+          cartMobilePlacement === 'bottom_floating_bar') &&
+        activeRoute.page !== 'admin' &&
+        createPortal(
+          <>
+            {(cartMobilePlacement === 'floating_corner' ||
+              cartDesktopPlacement === 'floating_corner') && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                aria-label="Open cart bag"
+                style={{
+                  backgroundColor: cartStyle.palette.accent,
+                  color: cartStyle.palette.accentText,
+                }}
+                className={`${
+                  cartMobilePlacement === 'floating_corner' ? 'flex' : 'hidden'
+                } ${
+                  cartDesktopPlacement === 'floating_corner' ? 'lg:flex' : 'lg:hidden'
+                } fixed bottom-16 left-4 z-40 items-center gap-2 px-3.5 py-2.5 shadow-xl cursor-pointer ${cartStyle.archetype.buttonShape}`}
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span className="text-xs font-semibold tabular-nums">
+                  Bag ({cartCount})
+                </span>
+              </button>
+            )}
+
+            {(ajaxSearchMobilePlacement === 'bottom_floating_bar' ||
+              ajaxSearchDesktopPlacement === 'bottom_floating_bar' ||
+              cartMobilePlacement === 'bottom_floating_bar' ||
+              cartDesktopPlacement === 'bottom_floating_bar') && (
+              <div
+                style={{
+                  backgroundColor: cartStyle.palette.surface,
+                  borderColor: cartStyle.palette.border,
+                }}
+                className={`${
+                  ajaxSearchMobilePlacement === 'bottom_floating_bar' ||
+                  cartMobilePlacement === 'bottom_floating_bar'
+                    ? 'flex'
+                    : 'hidden'
+                } ${
+                  ajaxSearchDesktopPlacement === 'bottom_floating_bar' ||
+                  cartDesktopPlacement === 'bottom_floating_bar'
+                    ? 'lg:flex'
+                    : 'lg:hidden'
+                } fixed bottom-0 inset-x-0 z-40 h-12 border-t shadow-xl items-center justify-around px-3 gap-2`}
+              >
+                {(ajaxSearchMobilePlacement === 'bottom_floating_bar' ||
+                  ajaxSearchDesktopPlacement === 'bottom_floating_bar') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(true);
+                      window.scrollTo({top: 0, behavior: 'smooth'});
+                    }}
+                    style={{
+                      backgroundColor: ajaxStyle.palette.bg,
+                      color: ajaxStyle.palette.text,
+                      borderColor: ajaxStyle.palette.border,
+                    }}
+                    className={`flex-1 max-w-xs h-8 px-3 border flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer ${ajaxStyle.archetype.shapeClass}`}
+                  >
+                    <Search className="w-3.5 h-3.5" style={{color: ajaxStyle.palette.accent}} />
+                    <span>Quick Search</span>
+                  </button>
+                )}
+                {(cartMobilePlacement === 'bottom_floating_bar' ||
+                  cartDesktopPlacement === 'bottom_floating_bar') && (
+                  <button
+                    type="button"
+                    onClick={onOpenCart}
+                    style={{
+                      backgroundColor: cartStyle.palette.accent,
+                      color: cartStyle.palette.accentText,
+                    }}
+                    className={`flex-1 max-w-xs h-8 px-3 flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer ${cartStyle.archetype.buttonShape}`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>
+                      Bag ({cartCount}) · {formatCurrency(cartSubtotal, currency, rates)}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </>,
           document.body,
         )}
     </>

@@ -86,8 +86,10 @@ import {
   type PortalPathsConfig,
   type Product,
   type ProductAttribute,
+  type ProductCtaOverride,
   type ProductNotificationSubscriber,
   type ProductReview,
+  type ProductSizeChart,
   type ProductStatus,
   type ProductType,
   type ProductVariant,
@@ -114,6 +116,7 @@ import {
   THEME_FONT_OPTIONS,
   buildEffectiveHomepageSections,
   createDefaultElementorSection,
+  createDefaultElementorWidget,
 } from '../lib/themeAndBuilder.ts';
 import {
   MENU_ARCHETYPES_10,
@@ -123,6 +126,10 @@ import {
   getMenuStylePreset,
   getSideMenuStylePreset,
 } from '../lib/designPresets.ts';
+import {
+  ELEMENTOR_SECTION_PRESETS_8,
+  createElementorPresetSection,
+} from '../lib/commerceDesignPresets.ts';
 import {
   ECOMMERCE_THEME_SHIFTS_200,
   THEME_INDUSTRY_FILTERS,
@@ -135,6 +142,7 @@ import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
 import {MENU_SHORTCODE_TEMPLATES} from './MenuShortcodeRenderer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
+import {ThemeColorsAdminEditor} from './ThemeColorsAdminEditor.tsx';
 import {
   AnalyticsAndFeedsTab,
   CmsPagesAndPostsTab,
@@ -149,6 +157,11 @@ import {
   ShippingAndTaxTab,
   downloadAuthenticatedBlob,
 } from './admin/AdminOperationsTabs.tsx';
+import {
+  AjaxCartButton100Studio,
+  ProductDesignAndCtaStudio,
+  SizeChartEditorPanel,
+} from './admin/CommerceStudioAndSizeChartEditors.tsx';
 import {
   FooterStudioAndBuilderTab,
   MultiSellerAdminTab,
@@ -366,6 +379,12 @@ const EMPTY_FORM = {
     lastSyncedAt: '',
     syncStatus: 'not_synced' as 'not_synced' | 'synced' | 'queued',
   },
+  sizeChart: undefined as ProductSizeChart | undefined,
+  showAddToCartOverride: 'inherit' as ProductCtaOverride,
+  showBuyNowOverride: 'inherit' as ProductCtaOverride,
+  productPageStyleId: '',
+  productReviewStyleId: '',
+  productDescriptionStyleId: '',
   status: 'published' as ProductStatus,
   variants: [
     {id: 'var-1', label: 'Natural Bead (Silk Thread)', priceDelta: 0, stock: 20, galleryUrls: []},
@@ -1138,6 +1157,16 @@ export function AdminPanel({
         lastSyncedAt: product.shiprocketSync?.lastSyncedAt || '',
         syncStatus: product.shiprocketSync?.syncStatus || 'not_synced',
       },
+      sizeChart: product.sizeChart,
+      showAddToCartOverride: product.showAddToCartOverride || 'inherit',
+      showBuyNowOverride: product.showBuyNowOverride || 'inherit',
+      productPageStyleId: product.productPageStyleId ? String(product.productPageStyleId) : '',
+      productReviewStyleId: product.productReviewStyleId
+        ? String(product.productReviewStyleId)
+        : '',
+      productDescriptionStyleId: product.productDescriptionStyleId
+        ? String(product.productDescriptionStyleId)
+        : '',
       status: product.status,
       variants:
         product.variants.length > 0
@@ -1168,6 +1197,7 @@ export function AdminPanel({
             usedForVariations: a.usedForVariations !== false,
             visibleInSpecs: a.visibleInSpecs !== false,
             displayStyle: a.displayStyle || 'swatch_dropdown',
+            sizeChart: a.sizeChart,
           };
         });
       const payload = {
@@ -1216,6 +1246,16 @@ export function AdminPanel({
         countdownLabel: form.countdownLabel,
         countdownEndsAt: form.countdownEndsAt,
         shiprocketSync: form.shiprocketSync,
+        sizeChart: form.sizeChart,
+        showAddToCartOverride: form.showAddToCartOverride,
+        showBuyNowOverride: form.showBuyNowOverride,
+        productPageStyleId: form.productPageStyleId ? Number(form.productPageStyleId) : undefined,
+        productReviewStyleId: form.productReviewStyleId
+          ? Number(form.productReviewStyleId)
+          : undefined,
+        productDescriptionStyleId: form.productDescriptionStyleId
+          ? Number(form.productDescriptionStyleId)
+          : undefined,
         status: form.status,
         variants: form.variants,
       };
@@ -3757,6 +3797,20 @@ export function AdminPanel({
                             >
                               + Add Value to {attr.name || 'Option Group'}
                             </button>
+
+                            <div className="pt-2 border-t border-[#E4D9C8]">
+                              <SizeChartEditorPanel
+                                heading={`Size Chart Attached to Option "${attr.name || 'Size'}"`}
+                                subtitle="Load Shoes, Shirt, T-Shirt, Kurta or Custom chart directly for this option group."
+                                value={attr.sizeChart}
+                                defaultOptionName={attr.name || 'Size'}
+                                onChange={(sc) => {
+                                  const next = [...form.attributes];
+                                  next[aIdx] = {...attr, sizeChart: sc};
+                                  setForm((prev) => ({...prev, attributes: next}));
+                                }}
+                              />
+                            </div>
                           </div>
                         </div>
                       );
@@ -4419,7 +4473,107 @@ export function AdminPanel({
                     />
                     <span>Feature in Storefront Highlights</span>
                   </label>
+
+                  {/* Per-Product Add-to-Cart & Buy-Now ON/OFF Overrides */}
+                  <div className="pt-3 border-t border-[#F3ECE1] space-y-2.5 text-xs">
+                    <p className="font-semibold text-[#1F1A16]">
+                      Add to Cart &amp; Buy Now Button Controls
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-[#6B5E52] mb-1">Add to Cart</label>
+                        <select
+                          value={form.showAddToCartOverride}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              showAddToCartOverride: e.target.value as ProductCtaOverride,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          <option value="inherit">Inherit Global Setting</option>
+                          <option value="show">Force ON (Show)</option>
+                          <option value="hide">Force OFF (Hide)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[#6B5E52] mb-1">Buy Now Button</label>
+                        <select
+                          value={form.showBuyNowOverride}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              showBuyNowOverride: e.target.value as ProductCtaOverride,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          <option value="inherit">Inherit Global Setting</option>
+                          <option value="show">Force ON (Show)</option>
+                          <option value="hide">Force OFF (Hide)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[10px] text-[#6B5E52] mb-0.5">PDP Style (1-100)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          placeholder="Global"
+                          value={form.productPageStyleId}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, productPageStyleId: e.target.value}))
+                          }
+                          className="w-full px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-[#6B5E52] mb-0.5">Desc Style (1-100)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          placeholder="Global"
+                          value={form.productDescriptionStyleId}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              productDescriptionStyleId: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-[#6B5E52] mb-0.5">Review Style (1-100)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          placeholder="Global"
+                          value={form.productReviewStyleId}
+                          onChange={(e) =>
+                            setForm((prev) => ({...prev, productReviewStyleId: e.target.value}))
+                          }
+                          className="w-full px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
+
+                {/* Single-Product Dedicated Size Chart (Inside Product) */}
+                <SizeChartEditorPanel
+                  heading="Single Size Chart Inside Product"
+                  subtitle="Create a dedicated size guide for shoes, shirts, t-shirts, kurtas, rings, or custom dimensions."
+                  value={form.sizeChart}
+                  optionNames={form.attributes.map((a) => a.name.trim()).filter(Boolean)}
+                  onChange={(sc) => setForm((prev) => ({...prev, sizeChart: sc}))}
+                />
 
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-3">
                   <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
@@ -5169,15 +5323,6 @@ export function AdminPanel({
                 ...DEFAULT_THEME_CONFIG,
                 ...(settings.theme || {}),
               };
-              const patchTheme = <K extends keyof ThemeTypographyAndColorConfig>(
-                k: K,
-                v: ThemeTypographyAndColorConfig[K],
-              ) => {
-                setSettings({
-                  ...settings,
-                  theme: {...activeTheme, [k]: v},
-                });
-              };
 
               return (
                 <>
@@ -5217,10 +5362,15 @@ export function AdminPanel({
                         >
                           + Add Custom Banner
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const sec = createDefaultElementorSection(2);
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            const n = Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+                            if (!n) return;
+                            const sec = createElementorPresetSection(
+                              n,
+                              createDefaultElementorWidget,
+                            );
                             const newSec: HomepageSectionItem = {
                               id: `sec-el-${Date.now().toString(36)}`,
                               type: 'elementor_section',
@@ -5233,8 +5383,13 @@ export function AdminPanel({
                           }}
                           className="px-3 py-1.5 rounded bg-[#7A241D] text-white font-semibold hover:bg-[#621B15] cursor-pointer"
                         >
-                          + Add Elementor Section
-                        </button>
+                          <option value="">+ Add Elementor Section (1–8)...</option>
+                          {ELEMENTOR_SECTION_PRESETS_8.map((tpl) => (
+                            <option key={tpl.sectionNumber} value={tpl.sectionNumber}>
+                              + {tpl.label}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
@@ -5499,13 +5654,33 @@ export function AdminPanel({
 
                     const applyThemeShift = (presetId: number) => {
                       const preset = getEcommerceThemeShift(presetId);
+                      const keepOverrides = activeTheme.lockOverridesOnThemeShift !== false;
+                      const lockedKeys = Array.isArray(activeTheme.overriddenFields)
+                        ? activeTheme.overriddenFields
+                        : [];
+                      const mergedTheme: ThemeTypographyAndColorConfig = {
+                        ...DEFAULT_THEME_CONFIG,
+                        ...preset.theme,
+                        lockOverridesOnThemeShift: activeTheme.lockOverridesOnThemeShift !== false,
+                        overrideAllColors: keepOverrides ? Boolean(activeTheme.overrideAllColors) : false,
+                        overriddenFields: keepOverrides ? [...lockedKeys] : [],
+                      };
+                      if (keepOverrides) {
+                        for (const k of lockedKeys) {
+                          const key = k as keyof ThemeTypographyAndColorConfig;
+                          const val = activeTheme[key];
+                          if (typeof val === 'string' && val.trim()) {
+                            (mergedTheme as unknown as Record<string, unknown>)[key] = val;
+                          }
+                        }
+                      }
                       const nextSettings: StoreSettings = {
                         ...settings,
                         storeThemePresetId: preset.id,
                         headerPreset: preset.headerPreset,
                         menuStyleId: preset.menuStyleId,
                         sideMenuStyleId: preset.sideMenuStyleId,
-                        theme: {...preset.theme},
+                        theme: mergedTheme,
                         ...(applyThemeIdentity
                           ? {
                               websiteName: preset.sampleStoreName,
@@ -5714,132 +5889,15 @@ export function AdminPanel({
                     );
                   })()}
 
-                  {/* Theme Colors & Typography Customizer (Header, Footer, H1, H2, Paragraph Fonts & Colors) */}
-                  <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
-                      <div className="flex items-center gap-2">
-                        <Palette className="w-5 h-5 text-[#7A241D]" />
-                        <div>
-                          <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                            Storefront Theme Colors &amp; Typography (Header, Footer, H1, H2, Paragraph)
-                          </h2>
-                          <p className="text-xs text-[#6B5E52]">
-                            Customize website header colors, announcement bar, footer colors, page background, and H1 / H2 / paragraph font families, colors, and sizes.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSettings({...settings, theme: DEFAULT_THEME_CONFIG})}
-                        className="px-3 py-1.5 rounded bg-[#FAF7F2] border border-[#CDBEAA] font-semibold cursor-pointer"
-                      >
-                        Reset Theme Defaults
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                      {(
-                        [
-                          ['headerBgColor', 'Header BG'],
-                          ['headerTextColor', 'Header Text'],
-                          ['headerAccentColor', 'Header Accent'],
-                          ['headerBorderColor', 'Header Border'],
-                          ['announcementBgColor', 'Top Bar BG'],
-                          ['announcementTextColor', 'Top Bar Text'],
-                          ['footerBgColor', 'Footer BG'],
-                          ['footerTextColor', 'Footer Text'],
-                          ['footerLinkColor', 'Footer Links'],
-                          ['pageBgColor', 'Page Canvas BG'],
-                          ['surfaceBgColor', 'Card Surface'],
-                          ['primaryAccentColor', 'Primary Accent'],
-                        ] as Array<[keyof ThemeTypographyAndColorConfig, string]>
-                      ).map(([field, label]) => (
-                        <label
-                          key={field}
-                          className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]"
-                        >
-                          <span className="font-medium text-[#1F1A16]">{label}</span>
-                          <input
-                            type="color"
-                            value={String(activeTheme[field])}
-                            onChange={(e) => patchTheme(field, e.target.value)}
-                            className="w-7 h-6 rounded cursor-pointer border border-[#CDBEAA]"
-                          />
-                        </label>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#F3ECE1]">
-                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-                        <p className="font-semibold text-[#7A241D]">H1 Main Hero Headings</p>
-                        <select
-                          value={activeTheme.h1Font}
-                          onChange={(e) => patchTheme('h1Font', e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-                        >
-                          {THEME_FONT_OPTIONS.map((f) => (
-                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-2">
-                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>Color</span>
-                            <input type="color" value={activeTheme.h1Color} onChange={(e) => patchTheme('h1Color', e.target.value)} className="w-6 h-5 cursor-pointer" />
-                          </label>
-                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>px</span>
-                            <input type="number" min={24} max={84} value={activeTheme.h1SizePx} onChange={(e) => patchTheme('h1SizePx', Number(e.target.value) || 44)} className="w-12 text-right tabular-nums" />
-                          </label>
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-                        <p className="font-semibold text-[#7A241D]">H2 Section Headings</p>
-                        <select
-                          value={activeTheme.h2Font}
-                          onChange={(e) => patchTheme('h2Font', e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-                        >
-                          {THEME_FONT_OPTIONS.map((f) => (
-                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-2">
-                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>Color</span>
-                            <input type="color" value={activeTheme.h2Color} onChange={(e) => patchTheme('h2Color', e.target.value)} className="w-6 h-5 cursor-pointer" />
-                          </label>
-                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>px</span>
-                            <input type="number" min={18} max={64} value={activeTheme.h2SizePx} onChange={(e) => patchTheme('h2SizePx', Number(e.target.value) || 30)} className="w-12 text-right tabular-nums" />
-                          </label>
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-                        <p className="font-semibold text-[#7A241D]">Paragraph &amp; Body Copy</p>
-                        <select
-                          value={activeTheme.bodyFont}
-                          onChange={(e) => patchTheme('bodyFont', e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-                        >
-                          {THEME_FONT_OPTIONS.map((f) => (
-                            <option key={f.name} value={f.name}>{f.name} ({f.category})</option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-2">
-                          <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>Color</span>
-                            <input type="color" value={activeTheme.bodyColor} onChange={(e) => patchTheme('bodyColor', e.target.value)} className="w-6 h-5 cursor-pointer" />
-                          </label>
-                          <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-                            <span>px</span>
-                            <input type="number" min={12} max={24} value={activeTheme.bodySizePx} onChange={(e) => patchTheme('bodySizePx', Number(e.target.value) || 15)} className="w-12 text-right tabular-nums" />
-                          </label>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  {/* Theme Colors, Overrides & Typography Customizer (Header, Footer, H1, H2, Paragraph, Products, Hyperlinks, Category Icons, Banners) */}
+                  <ThemeColorsAdminEditor
+                    activeTheme={activeTheme}
+                    saving={savingSettings}
+                    onUpdateTheme={(nextTheme) =>
+                      setSettings({...settings, theme: nextTheme})
+                    }
+                    onSaveNow={() => void handleSaveSettings(settings)}
+                  />
                 </>
               );
             })()}
@@ -7634,6 +7692,13 @@ export function AdminPanel({
               onSaveSettings={handleSaveSettings}
               savingSettings={savingSettings}
             />
+
+            <ProductDesignAndCtaStudio
+              settings={settings}
+              setSettings={setSettings}
+              onSaveSettings={handleSaveSettings}
+              savingSettings={savingSettings}
+            />
           </div>
         )}
 
@@ -8484,6 +8549,13 @@ export function AdminPanel({
                 })}
               </div>
             </div>
+
+            <AjaxCartButton100Studio
+              settings={settings}
+              setSettings={setSettings}
+              onSaveSettings={handleSaveSettings}
+              savingSettings={savingSettings}
+            />
 
             {/* Add New Menu Link, CTA Button, or Interactive Shortcode */}
             <form
@@ -11302,6 +11374,7 @@ export function AdminPanel({
           <ReviewsManagerTab
             token={token}
             reviews={reviews}
+            products={products}
             settings={settings}
             onSaveSettings={handleSaveSettings}
             onRefreshReviews={() => fetchAdminData(token)}

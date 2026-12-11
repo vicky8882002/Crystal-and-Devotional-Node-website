@@ -76,7 +76,183 @@ export const DEFAULT_THEME_CONFIG: ThemeTypographyAndColorConfig = {
   bodyFont: 'Plus Jakarta Sans',
   bodyColor: '#1F1A16',
   bodySizePx: 15,
+  overrideAllColors: false,
+  lockOverridesOnThemeShift: true,
+  overriddenFields: [],
+  productTitleColor: '#1F1A16',
+  productTitleHoverColor: '#7A241D',
+  productCategoryColor: '#6B5E52',
+  productExcerptColor: '#6B5E52',
+  productPriceColor: '#1F1A16',
+  productRegularPriceColor: '#8C7E70',
+  productDiscountColor: '#7A241D',
+  productBadgeColor: '#9A6F26',
+  linkColor: '#7A241D',
+  linkHoverColor: '#5B1813',
+  mutedTextColor: '#6B5E52',
+  cardBorderColor: '#E4D9C8',
+  categoryIconColor: '#7A241D',
+  categoryIconAccentColor: '#B58938',
+  categoryIconBgColor: '#FAF7F2',
+  categoryIconBorderColor: '#DFC99B',
+  categoryIconLineColor: '#B58938',
+  categoryShowcaseEyebrowColor: '#9A6F26',
+  categoryShowcaseTitleColor: '#1F1A16',
+  categoryShowcaseSubtitleColor: '#6B5E52',
+  categoryCardBgColor: '#FAF7F2',
+  categoryCardTitleColor: '#1F1A16',
+  categoryCardSubtitleColor: '#6B5E52',
+  heroBgColor: '#F3ECE1',
+  heroBorderColor: '#DFC99B',
+  heroEyebrowColor: '#9A6F26',
+  bannerEyebrowColor: '#E8C67A',
+  bannerTitleColor: '#FAF7F2',
+  bannerSubtitleColor: '#E4D9C8',
+  bannerCtaBgColor: '#FAF7F2',
+  bannerCtaTextColor: '#1F1A16',
+  bannerSplitCtaColor: '#F2D89B',
+  bannerOverlayScrimColor: '#1F1A16',
+  storyBannerBgColor: '#FFFFFF',
+  storyBannerEyebrowColor: '#9A6F26',
+  storyBannerBodyColor: '#4A3F35',
+  primaryBtnBgColor: '#7A241D',
+  primaryBtnTextColor: '#FAF7F2',
+  secondaryBtnBgColor: '#FAF7F2',
+  secondaryBtnTextColor: '#1F1A16',
+  secondaryBtnBorderColor: '#CDBEAA',
+  countdownBgColor: '#FFF8EC',
+  countdownBorderColor: '#DFC48C',
+  countdownTextColor: '#7A241D',
+  countdownTimerBoxBgColor: '#FFFFFF',
+  countdownTimerNumColor: '#1F1A16',
+  countdownBannerBgColor: '#2B1D16',
+  countdownBannerTextColor: '#F2D89B',
+  trustIconColor: '#9A6F26',
+  trustTitleColor: '#1F1A16',
+  trustSubtitleColor: '#6B5E52',
+  inputBgColor: '#FFFFFF',
+  inputBorderColor: '#E4D9C8',
+  inputTextColor: '#1F1A16',
 };
+
+export type ThemeStringField = {
+  [K in keyof ThemeTypographyAndColorConfig]-?: NonNullable<
+    ThemeTypographyAndColorConfig[K]
+  > extends string
+    ? K
+    : never;
+}[keyof ThemeTypographyAndColorConfig];
+
+export function isHexColorDark(hex?: string): boolean {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 < 145;
+}
+
+export function isThemeFieldOverridden(
+  theme: ThemeTypographyAndColorConfig | undefined,
+  field: ThemeStringField,
+): boolean {
+  if (!theme) return false;
+  if (theme.overrideAllColors) return true;
+  if (Array.isArray(theme.overriddenFields) && theme.overriddenFields.includes(field)) {
+    return true;
+  }
+  const cur = theme[field];
+  const def = DEFAULT_THEME_CONFIG[field];
+  if (typeof cur === 'string' && typeof def === 'string') {
+    return cur.trim().toLowerCase() !== def.trim().toLowerCase();
+  }
+  return false;
+}
+
+export function resolveEffectiveColor(
+  theme: ThemeTypographyAndColorConfig | undefined,
+  field: ThemeStringField,
+  smartFallback: string,
+): string {
+  if (!theme) return smartFallback;
+  const raw = theme[field];
+  if (typeof raw === 'string' && raw.trim() && isThemeFieldOverridden(theme, field)) {
+    return raw;
+  }
+  return smartFallback;
+}
+
+export const THEME_COLOR_OVERRIDE_KEYS: ThemeStringField[] = [
+  'headerBgColor',
+  'headerTextColor',
+  'headerAccentColor',
+  'headerBorderColor',
+  'announcementBgColor',
+  'announcementTextColor',
+  'footerBgColor',
+  'footerTextColor',
+  'footerLinkColor',
+  'pageBgColor',
+  'surfaceBgColor',
+  'primaryAccentColor',
+  'h1Color',
+  'h2Color',
+  'bodyColor',
+  'productTitleColor',
+  'productTitleHoverColor',
+  'productCategoryColor',
+  'productExcerptColor',
+  'productPriceColor',
+  'productRegularPriceColor',
+  'productDiscountColor',
+  'productBadgeColor',
+  'linkColor',
+  'linkHoverColor',
+  'mutedTextColor',
+  'cardBorderColor',
+  'categoryIconColor',
+  'categoryIconAccentColor',
+  'categoryIconBgColor',
+  'categoryIconBorderColor',
+  'categoryIconLineColor',
+  'categoryShowcaseEyebrowColor',
+  'categoryShowcaseTitleColor',
+  'categoryShowcaseSubtitleColor',
+  'categoryCardBgColor',
+  'categoryCardTitleColor',
+  'categoryCardSubtitleColor',
+  'heroBgColor',
+  'heroBorderColor',
+  'heroEyebrowColor',
+  'bannerEyebrowColor',
+  'bannerTitleColor',
+  'bannerSubtitleColor',
+  'bannerCtaBgColor',
+  'bannerCtaTextColor',
+  'bannerSplitCtaColor',
+  'bannerOverlayScrimColor',
+  'storyBannerBgColor',
+  'storyBannerEyebrowColor',
+  'storyBannerBodyColor',
+  'primaryBtnBgColor',
+  'primaryBtnTextColor',
+  'secondaryBtnBgColor',
+  'secondaryBtnTextColor',
+  'secondaryBtnBorderColor',
+  'countdownBgColor',
+  'countdownBorderColor',
+  'countdownTextColor',
+  'countdownTimerBoxBgColor',
+  'countdownTimerNumColor',
+  'countdownBannerBgColor',
+  'countdownBannerTextColor',
+  'trustIconColor',
+  'trustTitleColor',
+  'trustSubtitleColor',
+  'inputBgColor',
+  'inputBorderColor',
+  'inputTextColor',
+];
 
 export interface FontOption {
   name: string;
@@ -565,18 +741,44 @@ export function createDefaultElementorWidget(type: ElementorWidgetType): Element
   }
 }
 
-export function createDefaultElementorSection(columns: 1 | 2 | 3 = 2): ElementorSection {
+export function createDefaultElementorSection(
+  columns: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 2,
+): ElementorSection {
   const widgetColumns: ElementorWidget[][] = [];
   for (let i = 0; i < columns; i++) {
-    widgetColumns.push(
-      i === 0
-        ? [createDefaultElementorWidget('heading'), createDefaultElementorWidget('text'), createDefaultElementorWidget('button')]
-        : [createDefaultElementorWidget('image')],
-    );
+    if (columns === 2) {
+      widgetColumns.push(
+        i === 0
+          ? [createDefaultElementorWidget('heading'), createDefaultElementorWidget('text'), createDefaultElementorWidget('button')]
+          : [createDefaultElementorWidget('image')],
+      );
+    } else if (columns === 1) {
+      widgetColumns.push([
+        createDefaultElementorWidget('heading'),
+        createDefaultElementorWidget('text'),
+        createDefaultElementorWidget('button'),
+      ]);
+    } else {
+      widgetColumns.push([
+        {
+          ...createDefaultElementorWidget('heading'),
+          tag: 'h3',
+          fontSizePx: columns >= 6 ? 15 : 18,
+          text: `Column ${i + 1}`,
+          align: 'center',
+        },
+        {
+          ...createDefaultElementorWidget('text'),
+          fontSizePx: 12,
+          text: 'Edit this column block text or icon.',
+          align: 'center',
+        },
+      ]);
+    }
   }
   return {
     id: `el-sec-${Date.now().toString(36)}`,
-    title: 'Visual Builder Section',
+    title: `Section ${columns} (${columns} Col${columns > 1 ? 's' : ''})`,
     columns,
     bgColor: '#FFFFFF',
     textColor: '#1F1A16',

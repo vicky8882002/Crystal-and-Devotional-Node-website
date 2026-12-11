@@ -693,10 +693,304 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     });
   });
 
-  // Admin Reviews Moderation (Publish / Unpublish / Delete)
+  // Admin Reviews Moderation, Fake Verified Creation, Bulk Export & Bulk Import
+  function escapeReviewCsvCell(val: unknown): string {
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
+  function parseReviewCsvMatrix(csvText: string): string[][] {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let cell = '';
+    let inQuotes = false;
+    const text = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            cell += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell);
+        cell = '';
+      } else if (ch === '\n') {
+        row.push(cell);
+        if (row.some((c) => c.trim() !== '')) rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+    row.push(cell);
+    if (row.some((c) => c.trim() !== '')) rows.push(row);
+    return rows;
+  }
+
   app.get('/api/admin/reviews', requireAdmin, (_req, res) => {
     const db = loadDatabase();
     res.json({reviews: db.reviews});
+  });
+
+  app.post('/api/admin/reviews', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const body = req.body as {
+      productId?: string;
+      customerName?: string;
+      customerEmail?: string;
+      orderNumber?: string;
+      rating?: number;
+      title?: string;
+      comment?: string;
+      verifiedBuyer?: boolean;
+      status?: string;
+      createdAt?: string;
+    };
+    const key = String(body.productId || '').trim().toLowerCase();
+    const product =
+      db.products.find(
+        (p) =>
+          p.id.toLowerCase() === key ||
+          p.slug.toLowerCase() === key ||
+          p.sku.toLowerCase() === key ||
+          p.name.toLowerCase() === key,
+      ) || db.products[0];
+    if (!product) {
+      res.status(404).json({error: 'Target product not found.'});
+      return;
+    }
+    const comment = String(body.comment || '').trim();
+    if (!comment) {
+      res.status(400).json({error: 'Review comment text is required.'});
+      return;
+    }
+    const customerName = String(body.customerName || 'Verified Buyer').trim().slice(0, 80);
+    const rawEmail = String(body.customerEmail || '').trim().toLowerCase();
+    const customerEmail = isValidEmail(rawEmail)
+      ? rawEmail
+      : `verified.${crypto.randomUUID().slice(0, 6)}@customer.local`;
+    const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating || 5))));
+    const parsedDate = body.createdAt ? Date.parse(String(body.createdAt)) : NaN;
+    const createdAt = !Number.isNaN(parsedDate)
+      ? new Date(parsedDate).toISOString()
+      : new Date().toISOString();
+
+    const review: ProductReview = {
+      id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+      productId: product.id,
+      productName: product.name,
+      orderNumber: body.orderNumber ? String(body.orderNumber).trim().slice(0, 40) : undefined,
+      customerName,
+      customerEmail,
+      rating,
+      title: String(body.title || `${rating}-Star Review`).trim().slice(0, 120),
+      comment: comment.slice(0, 1500),
+      verifiedBuyer: body.verifiedBuyer !== false,
+      status: body.status === 'pending' ? 'pending' : 'published',
+      createdAt,
+    };
+    db.reviews.unshift(review);
+    saveDatabase(db);
+    res.status(201).json({review});
+  });
+
+  app.get('/api/admin/reviews/export', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const format = String(req.query.format || 'csv').toLowerCase();
+    const productIdFilter = String(req.query.productId || '').trim();
+    const list = productIdFilter
+      ? db.reviews.filter((r) => r.productId === productIdFilter)
+      : db.reviews;
+
+    if (format === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="product-reviews-export.json"');
+      res.send(JSON.stringify(list, null, 2));
+      return;
+    }
+
+    const headers = [
+      'id',
+      'productId',
+      'productName',
+      'customerName',
+      'customerEmail',
+      'orderNumber',
+      'rating',
+      'title',
+      'comment',
+      'verifiedBuyer',
+      'status',
+      'createdAt',
+    ];
+    const lines = [headers.join(',')];
+    for (const r of list) {
+      lines.push(
+        [
+          r.id,
+          r.productId,
+          r.productName,
+          r.customerName,
+          r.customerEmail,
+          r.orderNumber || '',
+          r.rating,
+          r.title,
+          r.comment,
+          r.verifiedBuyer ? 'true' : 'false',
+          r.status,
+          r.createdAt,
+        ]
+          .map(escapeReviewCsvCell)
+          .join(','),
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="product-reviews-export.csv"');
+    res.send(lines.join('\n'));
+  });
+
+  app.post('/api/admin/reviews/import', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const body = req.body as {
+      format?: 'json' | 'csv';
+      content?: string;
+      rows?: Array<Record<string, unknown>>;
+      forceVerified?: boolean;
+      forceStatus?: 'published' | 'pending';
+    };
+
+    let records: Array<Record<string, unknown>> = [];
+    try {
+      if (Array.isArray(body.rows)) {
+        records = body.rows;
+      } else if (typeof body.content === 'string') {
+        const trimmed = body.content.trim();
+        if (!trimmed) {
+          res.status(400).json({error: 'Import content is empty.'});
+          return;
+        }
+        if (body.format === 'json' || trimmed.startsWith('[') || trimmed.startsWith('{')) {
+          const parsed = JSON.parse(trimmed) as unknown;
+          if (Array.isArray(parsed)) {
+            records = parsed as Array<Record<string, unknown>>;
+          } else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as {reviews?: unknown}).reviews)) {
+            records = (parsed as {reviews: Array<Record<string, unknown>>}).reviews;
+          }
+        } else {
+          const matrix = parseReviewCsvMatrix(trimmed);
+          if (matrix.length < 2) {
+            res.status(400).json({error: 'CSV needs a header row and at least one review row.'});
+            return;
+          }
+          const headerMap = matrix[0].map((h) => h.trim().toLowerCase());
+          records = matrix.slice(1).map((cols) => {
+            const obj: Record<string, unknown> = {};
+            headerMap.forEach((h, i) => {
+              obj[h] = cols[i] ?? '';
+            });
+            return obj;
+          });
+        }
+      }
+    } catch {
+      res.status(400).json({error: 'Could not parse JSON/CSV import payload.'});
+      return;
+    }
+
+    let importedCount = 0;
+    let skippedCount = 0;
+    const errors: string[] = [];
+
+    for (let idx = 0; idx < Math.min(records.length, 500); idx++) {
+      const rec = records[idx];
+      const comment = String(rec.comment ?? rec.review ?? rec.body ?? '').trim();
+      if (!comment) {
+        skippedCount++;
+        errors.push(`Row ${idx + 1}: missing review comment.`);
+        continue;
+      }
+      const pKey = String(
+        rec.productId ?? rec.productid ?? rec.productSlug ?? rec.sku ?? rec.productName ?? rec.productname ?? '',
+      )
+        .trim()
+        .toLowerCase();
+      const matchedProd =
+        (pKey
+          ? db.products.find(
+              (p) =>
+                p.id.toLowerCase() === pKey ||
+                p.slug.toLowerCase() === pKey ||
+                p.sku.toLowerCase() === pKey ||
+                p.name.toLowerCase() === pKey,
+            )
+          : undefined) || db.products[0];
+      if (!matchedProd) {
+        skippedCount++;
+        continue;
+      }
+
+      const rawVer = rec.verifiedBuyer ?? rec.verifiedbuyer ?? rec.verified;
+      const isVerified =
+        body.forceVerified === true
+          ? true
+          : typeof rawVer === 'boolean'
+            ? rawVer
+            : ['true', '1', 'yes', 'verified'].includes(String(rawVer || '').trim().toLowerCase());
+      const rawStatus = String(rec.status || '').trim().toLowerCase();
+      const status: 'published' | 'pending' =
+        body.forceStatus === 'pending'
+          ? 'pending'
+          : body.forceStatus === 'published'
+            ? 'published'
+            : rawStatus === 'pending'
+              ? 'pending'
+              : 'published';
+      const rating = Math.max(1, Math.min(5, Math.round(Number(rec.rating || 5))));
+      const rawDate = rec.createdAt ?? rec.createdat ?? rec.date;
+      const parsedTs = rawDate ? Date.parse(String(rawDate)) : NaN;
+      const createdAt = !Number.isNaN(parsedTs)
+        ? new Date(parsedTs).toISOString()
+        : new Date().toISOString();
+      const rawEmail = String(rec.customerEmail ?? rec.customeremail ?? rec.email ?? '')
+        .trim()
+        .toLowerCase();
+
+      db.reviews.unshift({
+        id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+        productId: matchedProd.id,
+        productName: matchedProd.name,
+        orderNumber: rec.orderNumber || rec.ordernumber ? String(rec.orderNumber ?? rec.ordernumber).trim().slice(0, 40) : undefined,
+        customerName: String(rec.customerName ?? rec.customername ?? rec.author ?? 'Verified Devotee').trim().slice(0, 80) || 'Verified Devotee',
+        customerEmail: isValidEmail(rawEmail)
+          ? rawEmail
+          : `imported.${crypto.randomUUID().slice(0, 5)}@customer.local`,
+        rating,
+        title: String(rec.title ?? `${rating}-Star Review`).trim().slice(0, 120) || `${rating}-Star Review`,
+        comment: comment.slice(0, 1500),
+        verifiedBuyer: isVerified,
+        status,
+        createdAt,
+      });
+      importedCount++;
+    }
+
+    if (importedCount > 0) {
+      saveDatabase(db);
+    }
+    res.status(201).json({importedCount, skippedCount, errors: errors.slice(0, 10)});
   });
 
   app.patch('/api/admin/reviews/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
@@ -706,11 +1000,42 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       res.status(404).json({error: 'Review not found.'});
       return;
     }
-    const status = (req.body as {status?: string}).status;
-    if (status === 'published' || status === 'pending') {
-      rev.status = status;
-      saveDatabase(db);
+    const body = req.body as {
+      status?: string;
+      verifiedBuyer?: boolean;
+      rating?: number;
+      title?: string;
+      comment?: string;
+      customerName?: string;
+      orderNumber?: string;
+      createdAt?: string;
+    };
+    if (body.status === 'published' || body.status === 'pending') {
+      rev.status = body.status;
     }
+    if (typeof body.verifiedBuyer === 'boolean') {
+      rev.verifiedBuyer = body.verifiedBuyer;
+    }
+    if (typeof body.rating === 'number' && Number.isFinite(body.rating)) {
+      rev.rating = Math.max(1, Math.min(5, Math.round(body.rating)));
+    }
+    if (typeof body.title === 'string' && body.title.trim()) {
+      rev.title = body.title.trim().slice(0, 120);
+    }
+    if (typeof body.comment === 'string' && body.comment.trim()) {
+      rev.comment = body.comment.trim().slice(0, 1500);
+    }
+    if (typeof body.customerName === 'string' && body.customerName.trim()) {
+      rev.customerName = body.customerName.trim().slice(0, 80);
+    }
+    if (typeof body.orderNumber === 'string') {
+      rev.orderNumber = body.orderNumber.trim().slice(0, 40) || undefined;
+    }
+    if (typeof body.createdAt === 'string' && body.createdAt.trim()) {
+      const parsed = Date.parse(body.createdAt);
+      if (!Number.isNaN(parsed)) rev.createdAt = new Date(parsed).toISOString();
+    }
+    saveDatabase(db);
     res.json({review: rev});
   });
 
