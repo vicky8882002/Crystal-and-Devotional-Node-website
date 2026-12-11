@@ -381,6 +381,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     const db = loadDatabase();
     const items = Array.isArray(body.items) ? body.items : [];
     const email = String(body.email || '').trim().toLowerCase();
+    const rawCurrency = String((req.body as {displayCurrency?: string; currency?: string}).displayCurrency || (req.body as {currency?: string}).currency || 'INR').toUpperCase();
+    const displayCurrency = (['INR', 'USD', 'EUR', 'GBP'].includes(rawCurrency)
+      ? rawCurrency
+      : 'INR') as 'INR' | 'USD' | 'EUR' | 'GBP';
+    const paymentMethod =
+      (req.body as {paymentMethod?: string}).paymentMethod === 'cod' ? 'cod' : 'prepaid';
 
     const preTotals = calculateCartTotals({
       items,
@@ -394,6 +400,9 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       destinationPin: body.pinCode || '',
       selectedCarrier: body.selectedCarrier || '',
       selectedShippingMethodId: body.selectedShippingMethodId || body.selectedCarrier || '',
+      displayCurrency,
+      currencyRates: db.settings.currency.rates,
+      paymentMethod,
     });
 
     let appliedCoupon: Coupon | null = null;
@@ -426,6 +435,9 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       destinationPin: body.pinCode || '',
       selectedCarrier: body.selectedCarrier || '',
       selectedShippingMethodId: body.selectedShippingMethodId || body.selectedCarrier || '',
+      displayCurrency,
+      currencyRates: db.settings.currency.rates,
+      paymentMethod,
     });
 
     res.json({

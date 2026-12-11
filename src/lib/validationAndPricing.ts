@@ -1,13 +1,17 @@
-import type {
-  CartItem,
-  Coupon,
-  OrderLineItem,
-  Product,
-  ShippingClassRule,
-  ShippingMethodOption,
-  ShippingZone,
-  TaxMode,
-  TaxSettingsConfig,
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  resolveProductOfferPriceInr,
+  type CartItem,
+  type Coupon,
+  type CurrencyCode,
+  type OrderLineItem,
+  type PaymentMethod,
+  type Product,
+  type ShippingClassRule,
+  type ShippingMethodOption,
+  type ShippingZone,
+  type TaxMode,
+  type TaxSettingsConfig,
 } from './storeTypes.ts';
 
 export interface PhoneValidationResult {
@@ -145,6 +149,9 @@ export interface PricingCalculationInput {
   selectedShippingMethodId?: string;
   customShippingFeeOverride?: number;
   isManualPriceOverride?: boolean;
+  displayCurrency?: CurrencyCode;
+  currencyRates?: Record<CurrencyCode, number>;
+  paymentMethod?: PaymentMethod;
 }
 
 export interface PricingCalculationOutput {
@@ -242,6 +249,9 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     selectedCarrier = '',
     selectedShippingMethodId = '',
     customShippingFeeOverride,
+    displayCurrency = 'INR',
+    currencyRates = DEFAULT_CURRENCY_CONFIG.rates,
+    paymentMethod = 'prepaid',
   } = input;
 
   let subtotal = 0;
@@ -351,6 +361,54 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
         digitalFileUrl: product.digitalFileUrl,
       },
     });
+
+    // Paired product offers (free gift or discounted offer product in active currency)
+    if (Array.isArray(product.productOffers) && product.productOffers.length > 0) {
+      for (const offer of product.productOffers) {
+        if (offer.prepaidOnly && paymentMethod !== 'prepaid') continue;
+        const offerProd = products.find((p) => p.id === offer.offerProductId);
+        if (!offerProd) continue;
+        const offerUnitPrice = resolveProductOfferPriceInr(
+          offer,
+          offerProd,
+          displayCurrency,
+          currencyRates,
+        );
+        const offerLineTotal = Math.round(offerUnitPrice * qty * 100) / 100;
+        subtotal += offerLineTotal;
+        if (offerProd.salePrice > offerUnitPrice) {
+          savings += (offerProd.salePrice - offerUnitPrice) * qty;
+        }
+        const oRate = resolveTaxRatePercent(
+          offerProd.taxClass,
+          taxConfig,
+          taxConfig.calculateBasedOn === 'shop' ? taxConfig.shopCountry : destinationCountry,
+          taxConfig.calculateBasedOn === 'shop' ? taxConfig.shopState : destinationState,
+        );
+        const oMode: TaxMode = offerProd.taxMode || taxConfig.defaultTaxMode || 'inclusive';
+        resolvedLines.push({
+          product: offerProd,
+          taxRate: oRate,
+          taxMode: oMode,
+          line: {
+            productId: offerProd.id,
+            productName: offerProd.name,
+            sku: offerProd.sku,
+            variantLabel: offer.isFree
+              ? `Free Offer with ${product.name}`
+              : `${offer.label || 'Paired Offer'} with ${product.name}`,
+            unitPrice: offerUnitPrice,
+            quantity: qty,
+            lineTotal: offerLineTotal,
+            taxRatePercent: oRate,
+            taxMode: oMode,
+            imageUrl: offerProd.imageUrl,
+            isFreeGift: Boolean(offer.isFree),
+            digitalFileUrl: offerProd.digitalFileUrl,
+          },
+        });
+      }
+    }
   }
 
   // Coupon discount calculation

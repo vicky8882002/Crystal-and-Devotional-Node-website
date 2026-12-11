@@ -45,6 +45,7 @@ import {
   type PaymentMethod,
   type Product,
   type ProductNotificationSubscriber,
+  type ProductOfferConfig,
   type ProductReview,
   type ProductStatus,
   type ProductVariant,
@@ -957,7 +958,18 @@ const DEFAULT_PRODUCTS: Product[] = [
       {id: 'var-energized', label: 'Temple Prana-Pratishtha (+Sankalp Puja)', priceDelta: 251},
       {id: 'var-gold-cap', label: 'Antique Gold-Capped Pendant', priceDelta: 650},
     ],
-    prepaidBonusEligible: true,
+    prepaidBonusEligible: false,
+    productOffers: [
+      {
+        id: 'offer-default-5m',
+        offerProductId: 'prod-five-mukhi-rudraksha',
+        isFree: true,
+        offerPriceInr: 0,
+        currencyPrices: {INR: 0, USD: 0, EUR: 0, GBP: 0},
+        prepaidOnly: true,
+        label: 'Complimentary Prepaid Offer',
+      },
+    ],
     featured: true,
     countdownEnabled: true,
     countdownLabel: '60% Off + Free 5 Mukhi Ends In',
@@ -1020,7 +1032,7 @@ const DEFAULT_PRODUCTS: Product[] = [
       {id: 'var-7inch', label: '7 Inch (2.1 kg) Altar Size', priceDelta: 0},
       {id: 'var-9inch', label: '9 Inch (3.4 kg) Sanctum Size', priceDelta: 2400},
     ],
-    prepaidBonusEligible: true,
+    prepaidBonusEligible: false,
     featured: true,
     countdownEnabled: true,
     countdownLabel: 'Foundry Casting Batch Ends In',
@@ -1053,7 +1065,7 @@ const DEFAULT_PRODUCTS: Product[] = [
       {id: 'var-6mm', label: '6 mm Beads (Lightweight)', priceDelta: -200},
       {id: 'var-8mm', label: '8 mm Beads (Standard)', priceDelta: 0},
     ],
-    prepaidBonusEligible: true,
+    prepaidBonusEligible: false,
     featured: false,
     status: 'published',
     createdAt: '2026-11-18T08:00:00.000Z',
@@ -1083,7 +1095,7 @@ const DEFAULT_PRODUCTS: Product[] = [
       {id: 'var-3inch', label: '3.5 Inch + Engraved Brass Base', priceDelta: 0},
       {id: 'var-4inch', label: '4.5 Inch + Engraved Brass Base', priceDelta: 1100},
     ],
-    prepaidBonusEligible: true,
+    prepaidBonusEligible: false,
     featured: false,
     countdownEnabled: true,
     countdownLabel: 'Sanctum Quartz Batch Ends In',
@@ -1455,6 +1467,12 @@ function hydrateProducts(savedProducts?: Product[]): Product[] {
       attributes: Array.isArray(p.attributes) ? p.attributes : [],
       upsellProductIds: Array.isArray(p.upsellProductIds) ? p.upsellProductIds : [],
       crossSellProductIds: Array.isArray(p.crossSellProductIds) ? p.crossSellProductIds : [],
+      prepaidBonusEligible: false,
+      productOffers: Array.isArray(p.productOffers)
+        ? p.productOffers
+        : def?.productOffers
+          ? def.productOffers
+          : [],
       countdownEnabled:
         typeof p.countdownEnabled === 'boolean' ? p.countdownEnabled : Boolean(def?.countdownEnabled),
       countdownLabel: p.countdownLabel || def?.countdownLabel,
@@ -1985,6 +2003,59 @@ function parseVariants(raw: unknown): ProductVariant[] {
   return clean.length > 0
     ? clean
     : [{id: 'var-standard', label: 'Standard Edition', priceDelta: 0, enabled: true}];
+}
+
+function parseProductOffers(
+  raw: unknown,
+  allProducts: Product[],
+  selfProductId?: string,
+): ProductOfferConfig[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProductOfferConfig[] = [];
+  const seenOfferProductIds = new Set<string>();
+  const validCurr: CurrencyCode[] = ['INR', 'USD', 'EUR', 'GBP'];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<ProductOfferConfig>;
+    const offerProductId = String(obj.offerProductId || '').trim();
+    if (!offerProductId || offerProductId === selfProductId || seenOfferProductIds.has(offerProductId)) {
+      continue;
+    }
+    const targetProd = allProducts.find((p) => p.id === offerProductId);
+    if (!targetProd) continue;
+    seenOfferProductIds.add(offerProductId);
+    const isFree = Boolean(obj.isFree);
+    const currencyPrices: Partial<Record<CurrencyCode, number>> = {};
+    if (obj.currencyPrices && typeof obj.currencyPrices === 'object') {
+      for (const code of validCurr) {
+        const val = (obj.currencyPrices as Record<string, unknown>)[code];
+        if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+          currencyPrices[code] = Math.round(val * 100) / 100;
+        }
+      }
+    }
+    const offerPriceInr = isFree
+      ? 0
+      : typeof obj.offerPriceInr === 'number' && Number.isFinite(obj.offerPriceInr) && obj.offerPriceInr >= 0
+        ? Math.round(obj.offerPriceInr * 100) / 100
+        : typeof currencyPrices.INR === 'number'
+          ? currencyPrices.INR
+          : targetProd.salePrice;
+    out.push({
+      id:
+        typeof obj.id === 'string' && obj.id.trim()
+          ? obj.id.trim().slice(0, 80)
+          : `offer-${out.length + 1}`,
+      offerProductId,
+      isFree,
+      offerPriceInr,
+      currencyPrices,
+      prepaidOnly: Boolean(obj.prepaidOnly),
+      label: typeof obj.label === 'string' ? obj.label.trim().slice(0, 80) : undefined,
+    });
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 function isValidEmail(email: string): boolean {
@@ -3928,8 +3999,10 @@ async function startServer() {
       db.settings.gateways[0];
 
     const cartItems: CartItem[] = [];
-    let qualifiesForPrepaidBonus = false;
     const downloadGrants: DigitalDownloadGrant[] = [];
+    const normalizedCurrency: CurrencyCode = ['INR', 'USD', 'EUR', 'GBP'].includes(requestedCurrency)
+      ? requestedCurrency
+      : 'INR';
 
     for (const rawItem of rawItems) {
       const itemObj = rawItem as {
@@ -3977,9 +4050,6 @@ async function startServer() {
         });
         return;
       }
-      if (product.prepaidBonusEligible) {
-        qualifiesForPrepaidBonus = true;
-      }
       cartItems.push({
         productId: product.id,
         variantId: variant?.id || 'var-standard',
@@ -4018,6 +4088,9 @@ async function startServer() {
       destinationPin: pinCode,
       selectedCarrier,
       selectedShippingMethodId,
+      displayCurrency: normalizedCurrency,
+      currencyRates: db.settings.currency.rates,
+      paymentMethod,
     });
 
     let appliedCoupon: Coupon | null = null;
@@ -4049,25 +4122,13 @@ async function startServer() {
       destinationPin: pinCode,
       selectedCarrier,
       selectedShippingMethodId,
+      displayCurrency: normalizedCurrency,
+      currencyRates: db.settings.currency.rates,
+      paymentMethod,
     });
 
     const lineItems: OrderLineItem[] = [...calc.lineItems];
-    let finalSavings = calc.savings;
-
-    if (paymentMethod === 'prepaid' && (qualifiesForPrepaidBonus || calc.subtotal >= 999)) {
-      lineItems.push({
-        productId: 'bonus-5-mukhi',
-        productName: 'FREE 5 Mukhi Nepali Rudraksha (Prepaid Gift)',
-        sku: 'GIFT-RUD-005',
-        variantLabel: 'Worth ₹841 · Included Free',
-        unitPrice: 0,
-        quantity: 1,
-        lineTotal: 0,
-        imageUrl: '/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg',
-        isFreeGift: true,
-      });
-      finalSavings += 841;
-    }
+    const finalSavings = calc.savings;
 
     // Deduct stock per product and per variation
     for (const ci of cartItems) {
@@ -4725,7 +4786,8 @@ async function startServer() {
       imageUrl,
       galleryUrls,
       variants: parseVariants(body.variants),
-      prepaidBonusEligible: Boolean(body.prepaidBonusEligible),
+      prepaidBonusEligible: false,
+      productOffers: parseProductOffers(body.productOffers, db.products),
       featured: Boolean(body.featured),
       countdownEnabled: Boolean(body.countdownEnabled),
       countdownLabel: String(body.countdownLabel || 'Sacred Offer Ends In').trim().slice(0, 80),
@@ -4884,10 +4946,11 @@ async function startServer() {
       imageUrl,
       galleryUrls,
       variants: body.variants ? parseVariants(body.variants) : existing.variants,
-      prepaidBonusEligible:
-        typeof body.prepaidBonusEligible === 'boolean'
-          ? body.prepaidBonusEligible
-          : existing.prepaidBonusEligible,
+      prepaidBonusEligible: false,
+      productOffers:
+        body.productOffers !== undefined
+          ? parseProductOffers(body.productOffers, db.products, existing.id)
+          : existing.productOffers || [],
       featured: typeof body.featured === 'boolean' ? body.featured : existing.featured,
       countdownEnabled:
         typeof body.countdownEnabled === 'boolean'

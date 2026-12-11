@@ -21,6 +21,7 @@ import {
   DEFAULT_SHIPPING_METHODS,
   formatCurrency,
   formatINR,
+  resolveProductOfferDisplay,
   type CartItem,
   type CourierEstimate,
   type CurrencyCode,
@@ -30,6 +31,7 @@ import {
   type Order,
   type PaymentMethod,
   type Product,
+  type ProductOfferConfig,
   type ShippingMethodOption,
 } from '../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
@@ -251,6 +253,8 @@ export function CartCheckoutPage({
         pinCode,
         selectedCarrier,
         selectedShippingMethodId,
+        displayCurrency: currency,
+        paymentMethod,
       }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -261,105 +265,154 @@ export function CartCheckoutPage({
     return () => {
       cancelled = true;
     };
-  }, [items, appliedCouponCode, email, country, stateName, pinCode, selectedCarrier, selectedShippingMethodId]);
+  }, [
+    items,
+    appliedCouponCode,
+    email,
+    country,
+    stateName,
+    pinCode,
+    selectedCarrier,
+    selectedShippingMethodId,
+    currency,
+    paymentMethod,
+  ]);
 
-  const {resolvedItems, fallbackSubtotal, fallbackSavings, prepaidGiftEligible, crossSellProducts} =
-    useMemo(() => {
-      let sub = 0;
-      let sav = 0;
-      let giftEligible = false;
-      const crossIds = new Set<string>();
-      const cartIds = new Set(items.map((i) => i.productId));
+  const {
+    resolvedItems,
+    pairedOfferLines,
+    hasPrepaidOnlyOffers,
+    fallbackSubtotal,
+    fallbackSavings,
+    crossSellProducts,
+  } = useMemo(() => {
+    let sub = 0;
+    let sav = 0;
+    let prepaidOnlyFound = false;
+    const crossIds = new Set<string>();
+    const cartIds = new Set(items.map((i) => i.productId));
+    const offerRows: Array<{
+      key: string;
+      parentProduct: Product;
+      offer: ProductOfferConfig;
+      offerProduct: Product;
+      quantity: number;
+      unlocked: boolean;
+      display: ReturnType<typeof resolveProductOfferDisplay>;
+    }> = [];
 
-      const rows = items
-        .map((item) => {
-          const product = products.find((p) => p.id === item.productId);
-          if (!product) return null;
-          const optEntries = Object.entries(item.selectedOptions || {}).filter(([, v]) => Boolean(v));
-          const matchedByAttrs =
-            optEntries.length > 0
-              ? product.variants.find(
-                  (v) =>
-                    v.enabled !== false &&
-                    v.attributes &&
-                    optEntries.every(
-                      ([k, val]) =>
-                        String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
-                    ),
-                )
-              : undefined;
-          const variant =
-            matchedByAttrs ||
-            product.variants.find((v) => v.id === item.variantId) ||
-            product.variants[0];
+    const rows = items
+      .map((item) => {
+        const product = products.find((p) => p.id === item.productId);
+        if (!product) return null;
+        const optEntries = Object.entries(item.selectedOptions || {}).filter(([, v]) => Boolean(v));
+        const matchedByAttrs =
+          optEntries.length > 0
+            ? product.variants.find(
+                (v) =>
+                  v.enabled !== false &&
+                  v.attributes &&
+                  optEntries.every(
+                    ([k, val]) =>
+                      String(v.attributes?.[k] || '').toLowerCase() === String(val).toLowerCase(),
+                  ),
+              )
+            : undefined;
+        const variant =
+          matchedByAttrs ||
+          product.variants.find((v) => v.id === item.variantId) ||
+          product.variants[0];
 
-          let termPriceDelta = 0;
-          let termImageUrl = '';
-          if (!matchedByAttrs && optEntries.length > 0 && Array.isArray(product.attributes)) {
-            for (const [attrName, optVal] of optEntries) {
-              const attrDef = product.attributes.find(
-                (a) => a.name.toLowerCase() === attrName.toLowerCase(),
-              );
-              const term = attrDef?.terms?.find(
-                (t) => t.label.toLowerCase() === String(optVal).toLowerCase(),
-              );
-              if (term) {
-                if (typeof term.priceDelta === 'number') termPriceDelta += term.priceDelta;
-                if (!termImageUrl && term.imageUrl) termImageUrl = term.imageUrl;
-              }
+        let termPriceDelta = 0;
+        let termImageUrl = '';
+        if (!matchedByAttrs && optEntries.length > 0 && Array.isArray(product.attributes)) {
+          for (const [attrName, optVal] of optEntries) {
+            const attrDef = product.attributes.find(
+              (a) => a.name.toLowerCase() === attrName.toLowerCase(),
+            );
+            const term = attrDef?.terms?.find(
+              (t) => t.label.toLowerCase() === String(optVal).toLowerCase(),
+            );
+            if (term) {
+              if (typeof term.priceDelta === 'number') termPriceDelta += term.priceDelta;
+              if (!termImageUrl && term.imageUrl) termImageUrl = term.imageUrl;
             }
           }
+        }
 
-          const effectiveDelta = (variant?.priceDelta || 0) + termPriceDelta;
-          const regularUnit = Math.max(1, product.regularPrice + effectiveDelta);
-          const unitPrice = Math.max(1, product.salePrice + effectiveDelta);
-          const displayLabel =
-            item.customVariantLabel ||
-            (optEntries.length > 0
-              ? optEntries.map(([k, v]) => `${k}: ${v}`).join(' · ')
-              : variant?.label || 'Standard');
-          const displayImage = termImageUrl || variant?.imageUrl || product.imageUrl;
+        const effectiveDelta = (variant?.priceDelta || 0) + termPriceDelta;
+        const regularUnit = Math.max(1, product.regularPrice + effectiveDelta);
+        const unitPrice = Math.max(1, product.salePrice + effectiveDelta);
+        const displayLabel =
+          item.customVariantLabel ||
+          (optEntries.length > 0
+            ? optEntries.map(([k, v]) => `${k}: ${v}`).join(' · ')
+            : variant?.label || 'Standard');
+        const displayImage = termImageUrl || variant?.imageUrl || product.imageUrl;
 
-          sub += unitPrice * item.quantity;
-          if (regularUnit > unitPrice) sav += (regularUnit - unitPrice) * item.quantity;
-          if (product.prepaidBonusEligible) giftEligible = true;
-          (product.crossSellProductIds || []).forEach((id) => {
-            if (!cartIds.has(id)) crossIds.add(id);
-          });
-          return {
-            item,
-            product,
-            variant,
-            unitPrice,
-            regularUnit,
-            displayLabel,
-            displayImage,
-          };
-        })
-        .filter(Boolean) as Array<{
-        item: CartItem;
-        product: Product;
-        variant: Product['variants'][0] | undefined;
-        unitPrice: number;
-        regularUnit: number;
-        displayLabel: string;
-        displayImage: string;
-      }>;
+        sub += unitPrice * item.quantity;
+        if (regularUnit > unitPrice) sav += (regularUnit - unitPrice) * item.quantity;
+        if (Array.isArray(product.productOffers)) {
+          for (const offer of product.productOffers) {
+            const offerProd = products.find((p) => p.id === offer.offerProductId);
+            if (!offerProd) continue;
+            if (offer.prepaidOnly) prepaidOnlyFound = true;
+            const unlocked = !offer.prepaidOnly || paymentMethod === 'prepaid';
+            const display = resolveProductOfferDisplay(offer, offerProd, currency, rates);
+            if (unlocked) {
+              sub += display.unitInr * item.quantity;
+              if (offerProd.salePrice > display.unitInr) {
+                sav += (offerProd.salePrice - display.unitInr) * item.quantity;
+              }
+            }
+            offerRows.push({
+              key: `${item.productId}-${item.variantId}-${offer.id}`,
+              parentProduct: product,
+              offer,
+              offerProduct: offerProd,
+              quantity: item.quantity,
+              unlocked,
+              display,
+            });
+          }
+        }
+        (product.crossSellProductIds || []).forEach((id) => {
+          if (!cartIds.has(id)) crossIds.add(id);
+        });
+        return {
+          item,
+          product,
+          variant,
+          unitPrice,
+          regularUnit,
+          displayLabel,
+          displayImage,
+        };
+      })
+      .filter(Boolean) as Array<{
+      item: CartItem;
+      product: Product;
+      variant: Product['variants'][0] | undefined;
+      unitPrice: number;
+      regularUnit: number;
+      displayLabel: string;
+      displayImage: string;
+    }>;
 
-      if (sub >= 999) giftEligible = true;
-      const crossSells = Array.from(crossIds)
-        .map((id) => products.find((p) => p.id === id))
-        .filter((p): p is Product => Boolean(p))
-        .slice(0, 4);
+    const crossSells = Array.from(crossIds)
+      .map((id) => products.find((p) => p.id === id))
+      .filter((p): p is Product => Boolean(p))
+      .slice(0, 4);
 
-      return {
-        resolvedItems: rows,
-        fallbackSubtotal: sub,
-        fallbackSavings: sav,
-        prepaidGiftEligible: giftEligible,
-        crossSellProducts: crossSells,
-      };
-    }, [items, products]);
+    return {
+      resolvedItems: rows,
+      pairedOfferLines: offerRows,
+      hasPrepaidOnlyOffers: prepaidOnlyFound,
+      fallbackSubtotal: sub,
+      fallbackSavings: sav,
+      crossSellProducts: crossSells,
+    };
+  }, [items, products, currency, rates, paymentMethod]);
 
   const subtotal = calcTotals ? calcTotals.subtotal : fallbackSubtotal;
   const savings = calcTotals ? calcTotals.savings : fallbackSavings;
@@ -367,7 +420,6 @@ export function CartCheckoutPage({
   const shippingFee = calcTotals?.shippingFee || 0;
   const taxAmount = calcTotals?.taxAmount || 0;
   const finalTotal = calcTotals ? calcTotals.totalAmount : fallbackSubtotal;
-  const giftIncluded = paymentMethod === 'prepaid' && prepaidGiftEligible;
 
   function applySavedAddress(addr: CustomerAddress) {
     setCustomerName(addr.fullName);
@@ -740,44 +792,52 @@ export function CartCheckoutPage({
                   ),
                 )}
 
-                {prepaidGiftEligible && (
+                {pairedOfferLines.map((row) => (
                   <div
+                    key={row.key}
                     className={`p-5 flex items-center gap-4 ${
-                      giftIncluded ? 'bg-[#F8F2E6]' : 'bg-[#FAF7F2] opacity-80'
+                      row.unlocked ? 'bg-[#F8F2E6]' : 'bg-[#FAF7F2] opacity-80'
                     }`}
                   >
                     <div className="w-20 h-20 rounded-md overflow-hidden border border-[#B58938] shrink-0">
                       <ResilientImage
-                        src="/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg"
-                        alt="FREE 5 Mukhi Nepali Rudraksha"
+                        src={row.offerProduct.imageUrl}
+                        alt={row.offerProduct.name}
                         className="w-full h-full object-cover"
                       />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] mb-1">
-                        <Gift className="w-4 h-4" />
+                        <Gift className="w-4 h-4 shrink-0" />
                         <span>
-                          {giftIncluded
-                            ? 'Prepaid Offer Unlocked Automatically'
-                            : 'Switch to Prepaid Online to Keep This Free'}
+                          {row.unlocked
+                            ? row.offer.isFree
+                              ? `Free Paired Offer (${row.parentProduct.name})`
+                              : `Paired Offer (${row.parentProduct.name})`
+                            : 'Switch to Prepaid Online to Unlock This Offer'}
                         </span>
                       </div>
                       <p className="font-display text-lg font-semibold text-[#1F1A16]">
-                        FREE 5 Mukhi Nepali Rudraksha (Worth {formatCurrency(841, currency, rates)})
+                        {row.offerProduct.name} (Orig:{' '}
+                        <span className="line-through">{row.display.formattedOriginalPrice}</span>)
                       </p>
                       <p className="text-xs text-[#6B5E52] mt-0.5">
-                        {giftIncluded
-                          ? 'Included complimentary with your online prepaid order.'
+                        {row.unlocked
+                          ? `Qty ${row.quantity} included with your ${row.parentProduct.name} order.`
                           : 'Currently excluded because Cash on Delivery is selected.'}
                       </p>
                     </div>
                     <div className="text-right tabular-nums shrink-0">
                       <span className="text-sm font-bold text-[#2E6F40]">
-                        {giftIncluded ? 'FREE' : formatCurrency(841, currency, rates)}
+                        {row.unlocked
+                          ? row.display.isFree
+                            ? 'FREE'
+                            : formatCurrency(row.display.unitInr * row.quantity, currency, rates)
+                          : 'Locked'}
                       </span>
                     </div>
                   </div>
-                )}
+                ))}
               </div>
             </div>
 
@@ -899,7 +959,9 @@ export function CartCheckoutPage({
                     <span>Prepaid Online</span>
                   </div>
                   <p className="text-[11px] text-[#2E6F40] mt-1 font-medium">
-                    Unlocks Free 5 Mukhi Gift
+                    {hasPrepaidOnlyOffers
+                      ? 'Unlocks Paired Prepaid Offer'
+                      : 'Instant online confirmation'}
                   </p>
                 </button>
 
@@ -1212,8 +1274,8 @@ export function CartCheckoutPage({
               </div>
               {savings > 0 && (
                 <div className="flex justify-between text-[#2E6F40]">
-                  <span>Catalog Savings {giftIncluded ? '(+ Free Gift)' : ''}</span>
-                  <span>-{formatCurrency(savings + (giftIncluded ? 841 : 0), currency, rates)}</span>
+                  <span>Catalog &amp; Offer Savings</span>
+                  <span>-{formatCurrency(savings, currency, rates)}</span>
                 </div>
               )}
               {couponDiscount > 0 && (

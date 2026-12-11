@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FolderTree,
+  Gift,
   Globe,
   GripVertical,
   ImagePlus,
@@ -29,6 +30,7 @@ import {
   Plus,
   QrCode,
   Receipt,
+  Search,
   Send,
   Shield,
   ShieldAlert,
@@ -48,9 +50,13 @@ import {
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
+  CURRENCY_META,
   DEFAULT_CURRENCY_CONFIG,
+  formatCurrency,
+  formatDirectCurrency,
   formatINR,
   getDiscountPercent,
+  resolveProductOfferDisplay,
   slugify,
   type AdminAuthStatus,
   type AdminRole,
@@ -88,6 +94,7 @@ import {
   type ProductAttribute,
   type ProductCtaOverride,
   type ProductNotificationSubscriber,
+  type ProductOfferConfig,
   type ProductReview,
   type ProductSizeChart,
   type ProductStatus,
@@ -364,7 +371,8 @@ const EMPTY_FORM = {
   ritualNote: '',
   imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
   galleryUrls: [] as string[],
-  prepaidBonusEligible: true,
+  prepaidBonusEligible: false,
+  productOffers: [] as ProductOfferConfig[],
   featured: false,
   countdownEnabled: false,
   countdownLabel: 'Sacred Offer Ends In',
@@ -473,6 +481,10 @@ export function AdminPanel({
   const [downloadingZip, setDownloadingZip] = useState(false);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [offerSearchQuery, setOfferSearchQuery] = useState('');
+  const [offerActiveCurrencyByRow, setOfferActiveCurrencyByRow] = useState<
+    Record<string, CurrencyCode>
+  >({});
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<string>('');
   const [activeHeroSlideIdx, setActiveHeroSlideIdx] = useState(0);
@@ -1098,12 +1110,16 @@ export function AdminPanel({
 
   function startNewProduct() {
     setForm({...EMPTY_FORM, sku: `ADV-${Math.floor(100 + Math.random() * 899)}`});
+    setOfferSearchQuery('');
+    setOfferActiveCurrencyByRow({});
     setFeedbackMsg('');
     setErrorMsg('');
     setActiveTab('editor');
   }
 
   function startEditProduct(product: Product) {
+    setOfferSearchQuery('');
+    setOfferActiveCurrencyByRow({});
     setForm({
       id: product.id,
       name: product.name,
@@ -1142,7 +1158,13 @@ export function AdminPanel({
       ritualNote: product.ritualNote,
       imageUrl: product.imageUrl,
       galleryUrls: product.galleryUrls || [],
-      prepaidBonusEligible: product.prepaidBonusEligible,
+      prepaidBonusEligible: false,
+      productOffers: Array.isArray(product.productOffers)
+        ? product.productOffers.map((o) => ({
+            ...o,
+            currencyPrices: o.currencyPrices ? {...o.currencyPrices} : {},
+          }))
+        : [],
       featured: product.featured,
       countdownEnabled: Boolean(product.countdownEnabled),
       countdownLabel: product.countdownLabel || 'Sacred Offer Ends In',
@@ -1240,7 +1262,8 @@ export function AdminPanel({
         ritualNote: form.ritualNote,
         imageUrl: form.imageUrl,
         galleryUrls: form.galleryUrls,
-        prepaidBonusEligible: form.prepaidBonusEligible,
+        prepaidBonusEligible: false,
+        productOffers: form.productOffers,
         featured: form.featured,
         countdownEnabled: form.countdownEnabled,
         countdownLabel: form.countdownLabel,
@@ -4452,17 +4475,408 @@ export function AdminPanel({
                     </select>
                   </div>
 
-                  <label className="flex items-center gap-2.5 text-xs text-[#1F1A16] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.prepaidBonusEligible}
-                      onChange={(e) =>
-                        setForm((prev) => ({...prev, prepaidBonusEligible: e.target.checked}))
+                  {/* Paired Product Offer / Multi-Currency Add-On Builder */}
+                  {(() => {
+                    const rawEnabledCurr =
+                      settings?.currency?.enabledCurrencies &&
+                      settings.currency.enabledCurrencies.length > 0
+                        ? settings.currency.enabledCurrencies
+                        : DEFAULT_CURRENCY_CONFIG.enabledCurrencies;
+                    const activeCurrCodes: CurrencyCode[] = rawEnabledCurr.filter(
+                      (c): c is CurrencyCode => ['INR', 'USD', 'EUR', 'GBP'].includes(c),
+                    );
+                    const activeRates: Record<CurrencyCode, number> =
+                      settings?.currency?.rates || DEFAULT_CURRENCY_CONFIG.rates;
+                    const primaryCurr: CurrencyCode = activeCurrCodes[0] || 'INR';
+                    const q = offerSearchQuery.trim().toLowerCase();
+                    const attachedIds = new Set(form.productOffers.map((o) => o.offerProductId));
+                    const offerMatches = products
+                      .filter((p) => p.id !== form.id && !attachedIds.has(p.id))
+                      .filter((p) => {
+                        if (!q) return true;
+                        return (
+                          p.name.toLowerCase().includes(q) ||
+                          p.sku.toLowerCase().includes(q) ||
+                          p.category.toLowerCase().includes(q)
+                        );
+                      })
+                      .slice(0, 8);
+
+                    const buildOriginalPricesMap = (
+                      targetProduct: Product,
+                    ): Partial<Record<CurrencyCode, number>> => {
+                      const map: Partial<Record<CurrencyCode, number>> = {};
+                      for (const code of activeCurrCodes) {
+                        const rate = activeRates[code] ?? 1;
+                        map[code] =
+                          code === 'INR'
+                            ? Math.round(targetProduct.salePrice)
+                            : Math.round(targetProduct.salePrice * rate * 100) / 100;
                       }
-                      className="accent-[#7A241D]"
-                    />
-                    <span>Eligible for Prepaid Free 5 Mukhi Gift</span>
-                  </label>
+                      return map;
+                    };
+
+                    return (
+                      <div className="pt-3 border-t border-[#F3ECE1] space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16] flex items-center gap-1.5">
+                            <Gift className="w-3.5 h-3.5 text-[#7A241D]" />
+                            <span>Paired Product Offer</span>
+                          </span>
+                          <span className="text-[10px] text-[#6B5E52]">
+                            {activeCurrCodes.join(' · ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#6B5E52] leading-snug">
+                          Search an existing product to pair with this listing. Original price loads
+                          first across activated currencies; override per currency or set Free.
+                        </p>
+
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-[#8C7E70] absolute left-2.5 top-2.5 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={offerSearchQuery}
+                            onChange={(e) => setOfferSearchQuery(e.target.value)}
+                            placeholder="Search product by name, SKU, or category..."
+                            className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#7A241D]"
+                          />
+                        </div>
+
+                        {(q.length > 0 || form.productOffers.length === 0) && offerMatches.length > 0 && (
+                          <div className="max-h-44 overflow-y-auto border border-[#E4D9C8] rounded-md divide-y divide-[#F3ECE1] bg-white">
+                            {offerMatches.map((cand) => (
+                              <button
+                                key={cand.id}
+                                type="button"
+                                onClick={() => {
+                                  const newId = `offer-${Date.now().toString(36)}-${Math.random()
+                                    .toString(36)
+                                    .slice(2, 6)}`;
+                                  const origPrices = buildOriginalPricesMap(cand);
+                                  const newOffer: ProductOfferConfig = {
+                                    id: newId,
+                                    offerProductId: cand.id,
+                                    isFree: false,
+                                    offerPriceInr: cand.salePrice,
+                                    currencyPrices: origPrices,
+                                    prepaidOnly: false,
+                                    label: 'Paired Product Offer',
+                                  };
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    productOffers: [...prev.productOffers, newOffer],
+                                  }));
+                                  setOfferActiveCurrencyByRow((prev) => ({
+                                    ...prev,
+                                    [newId]: primaryCurr,
+                                  }));
+                                  setOfferSearchQuery('');
+                                }}
+                                className="w-full px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-[#FAF7F2] cursor-pointer"
+                              >
+                                <ResilientImage
+                                  src={cand.imageUrl}
+                                  alt={cand.name}
+                                  className="w-8 h-8 rounded object-cover shrink-0 border border-[#E4D9C8]"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-[11px] font-semibold text-[#1F1A16] truncate">
+                                    {cand.name}
+                                  </p>
+                                  <p className="text-[10px] text-[#6B5E52] truncate">
+                                    {cand.sku} · {cand.category} ·{' '}
+                                    {formatCurrency(cand.salePrice, primaryCurr, activeRates)}
+                                  </p>
+                                </div>
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#7A241D] text-white rounded shrink-0">
+                                  + Add
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {q.length > 0 && offerMatches.length === 0 && (
+                          <p className="text-[11px] text-[#8C7E70] italic">
+                            No matching products found for &ldquo;{offerSearchQuery}&rdquo;.
+                          </p>
+                        )}
+
+                        {form.productOffers.length > 0 && (
+                          <div className="space-y-2.5 pt-1">
+                            {form.productOffers.map((offer) => {
+                              const offerProd = products.find((p) => p.id === offer.offerProductId);
+                              const activeTabCurr: CurrencyCode =
+                                offerActiveCurrencyByRow[offer.id] &&
+                                activeCurrCodes.includes(offerActiveCurrencyByRow[offer.id])
+                                  ? offerActiveCurrencyByRow[offer.id]
+                                  : primaryCurr;
+                              const origInr = offerProd?.salePrice ?? offer.offerPriceInr ?? 0;
+                              const currentValForTab =
+                                offer.currencyPrices?.[activeTabCurr] ??
+                                (activeTabCurr === 'INR'
+                                  ? Math.round(origInr)
+                                  : Math.round(origInr * (activeRates[activeTabCurr] ?? 1) * 100) /
+                                    100);
+                              const displayInfo = resolveProductOfferDisplay(
+                                offer,
+                                offerProd,
+                                primaryCurr,
+                                activeRates,
+                              );
+
+                              return (
+                                <div
+                                  key={offer.id}
+                                  className="border border-[#E4D9C8] rounded-lg p-2.5 bg-[#FAF7F2] space-y-2"
+                                >
+                                  <div className="flex items-start gap-2">
+                                    {offerProd && (
+                                      <ResilientImage
+                                        src={offerProd.imageUrl}
+                                        alt={offerProd.name}
+                                        className="w-9 h-9 rounded object-cover shrink-0 border border-[#E4D9C8]"
+                                      />
+                                    )}
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-xs font-semibold text-[#1F1A16] truncate">
+                                        {offerProd ? offerProd.name : offer.offerProductId}
+                                      </p>
+                                      <p className="text-[10px] text-[#6B5E52]">
+                                        Orig:{' '}
+                                        {offerProd
+                                          ? formatCurrency(offerProd.salePrice, primaryCurr, activeRates)
+                                          : formatINR(offer.offerPriceInr)}{' '}
+                                        · Offer:{' '}
+                                        <strong className="text-[#2E6F40]">
+                                          {displayInfo.formattedOfferPrice}
+                                        </strong>
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          productOffers: prev.productOffers.filter(
+                                            (o) => o.id !== offer.id,
+                                          ),
+                                        }))
+                                      }
+                                      aria-label="Remove product offer"
+                                      className="p-1 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+
+                                  {/* Small Price Tabs across activated currencies + Free */}
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {activeCurrCodes.map((code) => {
+                                      const selected = !offer.isFree && activeTabCurr === code;
+                                      return (
+                                        <button
+                                          key={code}
+                                          type="button"
+                                          onClick={() => {
+                                            setOfferActiveCurrencyByRow((prev) => ({
+                                              ...prev,
+                                              [offer.id]: code,
+                                            }));
+                                            setForm((prev) => ({
+                                              ...prev,
+                                              productOffers: prev.productOffers.map((o) => {
+                                                if (o.id !== offer.id) return o;
+                                                const nextPrices = {...(o.currencyPrices || {})};
+                                                if (
+                                                  typeof nextPrices[code] !== 'number' &&
+                                                  offerProd
+                                                ) {
+                                                  Object.assign(
+                                                    nextPrices,
+                                                    buildOriginalPricesMap(offerProd),
+                                                  );
+                                                }
+                                                return {
+                                                  ...o,
+                                                  isFree: false,
+                                                  offerPriceInr:
+                                                    nextPrices.INR ??
+                                                    o.offerPriceInr ??
+                                                    offerProd?.salePrice ??
+                                                    0,
+                                                  currencyPrices: nextPrices,
+                                                };
+                                              }),
+                                            }));
+                                          }}
+                                          className={`px-2 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                                            selected
+                                              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                              : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                                          }`}
+                                        >
+                                          {code} ({CURRENCY_META[code].symbol})
+                                        </button>
+                                      );
+                                    })}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          productOffers: prev.productOffers.map((o) =>
+                                            o.id === offer.id
+                                              ? {...o, isFree: true}
+                                              : o,
+                                          ),
+                                        }))
+                                      }
+                                      className={`px-2 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                                        offer.isFree
+                                          ? 'bg-[#2E6F40] text-white border-[#2E6F40]'
+                                          : 'bg-white text-[#2E6F40] border-[#E4D9C8] hover:border-[#2E6F40]'
+                                      }`}
+                                    >
+                                      Free
+                                    </button>
+                                  </div>
+
+                                  {offer.isFree ? (
+                                    <div className="px-2.5 py-1.5 rounded bg-[#EAF5ED] border border-[#B4DBC0] text-[11px] text-[#2E6F40] font-medium">
+                                      Offered FREE (0 across all activated currencies)
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-[11px] font-semibold text-[#4A3F35] shrink-0">
+                                          {activeTabCurr} ({CURRENCY_META[activeTabCurr].symbol}):
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step={activeTabCurr === 'INR' ? '1' : '0.01'}
+                                          value={currentValForTab}
+                                          onChange={(e) => {
+                                            const rawNum = Number(e.target.value);
+                                            const safeVal = Number.isFinite(rawNum)
+                                              ? Math.max(0, rawNum)
+                                              : 0;
+                                            setForm((prev) => ({
+                                              ...prev,
+                                              productOffers: prev.productOffers.map((o) => {
+                                                if (o.id !== offer.id) return o;
+                                                const nextPrices = {
+                                                  ...(o.currencyPrices || {}),
+                                                  [activeTabCurr]: safeVal,
+                                                };
+                                                const rateForTab = activeRates[activeTabCurr] ?? 1;
+                                                const derivedInr =
+                                                  activeTabCurr === 'INR'
+                                                    ? safeVal
+                                                    : rateForTab > 0
+                                                      ? Math.round((safeVal / rateForTab) * 100) /
+                                                        100
+                                                      : o.offerPriceInr;
+                                                return {
+                                                  ...o,
+                                                  isFree: false,
+                                                  offerPriceInr:
+                                                    activeTabCurr === 'INR'
+                                                      ? safeVal
+                                                      : typeof nextPrices.INR === 'number'
+                                                        ? nextPrices.INR
+                                                        : derivedInr,
+                                                  currencyPrices: nextPrices,
+                                                };
+                                              }),
+                                            }));
+                                          }}
+                                          className="flex-1 min-w-0 px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-white tabular-nums"
+                                        />
+                                        {offerProd && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const origMap = buildOriginalPricesMap(offerProd);
+                                              setForm((prev) => ({
+                                                ...prev,
+                                                productOffers: prev.productOffers.map((o) =>
+                                                  o.id === offer.id
+                                                    ? {
+                                                        ...o,
+                                                        isFree: false,
+                                                        offerPriceInr: offerProd.salePrice,
+                                                        currencyPrices: origMap,
+                                                      }
+                                                    : o,
+                                                ),
+                                              }));
+                                            }}
+                                            className="px-2 py-1 text-[10px] font-medium border border-[#E4D9C8] bg-white hover:bg-[#F3ECE1] rounded text-[#4A3F35] shrink-0 cursor-pointer"
+                                          >
+                                            Orig Price
+                                          </button>
+                                        )}
+                                      </div>
+
+                                      <div className="flex flex-wrap gap-1.5 text-[10px] text-[#6B5E52]">
+                                        {activeCurrCodes.map((code) => {
+                                          const val = offer.currencyPrices?.[code];
+                                          const shown =
+                                            typeof val === 'number'
+                                              ? formatDirectCurrency(val, code)
+                                              : offerProd
+                                                ? formatCurrency(
+                                                    offerProd.salePrice,
+                                                    code,
+                                                    activeRates,
+                                                  )
+                                                : formatCurrency(
+                                                    offer.offerPriceInr,
+                                                    code,
+                                                    activeRates,
+                                                  );
+                                          return (
+                                            <span
+                                              key={code}
+                                              className="px-1.5 py-0.5 rounded bg-white border border-[#E4D9C8] tabular-nums"
+                                            >
+                                              {code}: {shown}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  <label className="flex items-center gap-2 text-[11px] text-[#4A3F35] cursor-pointer pt-0.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(offer.prepaidOnly)}
+                                      onChange={(e) =>
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          productOffers: prev.productOffers.map((o) =>
+                                            o.id === offer.id
+                                              ? {...o, prepaidOnly: e.target.checked}
+                                              : o,
+                                          ),
+                                        }))
+                                      }
+                                      className="accent-[#7A241D]"
+                                    />
+                                    <span>Unlock only on Prepaid Online payment</span>
+                                  </label>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <label className="flex items-center gap-2.5 text-xs text-[#1F1A16] cursor-pointer">
                     <input

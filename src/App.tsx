@@ -22,6 +22,7 @@ import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_SHIPPING_METHODS,
+  resolveProductOfferPriceInr,
   type AjaxSearchPlacement,
   type CartItem,
   type CartWidgetPlacement,
@@ -747,7 +748,13 @@ export default function App() {
     const prod = products.find((p) => p.id === item.productId);
     if (!prod) return sum;
     const variant = prod.variants.find((v) => v.id === item.variantId) || prod.variants[0];
-    return sum + Math.max(1, prod.salePrice + (variant?.priceDelta || 0)) * item.quantity;
+    const mainTotal = Math.max(1, prod.salePrice + (variant?.priceDelta || 0)) * item.quantity;
+    const offersTotal = (prod.productOffers || []).reduce((offerSum, offer) => {
+      const offerProd = products.find((p) => p.id === offer.offerProductId);
+      if (!offerProd) return offerSum;
+      return offerSum + resolveProductOfferPriceInr(offer, offerProd, currency, rates) * item.quantity;
+    }, 0);
+    return sum + mainTotal + offersTotal;
   }, 0);
   const selectedProduct =
     products.find((p) => p.slug === activeProductSlug) || products[0] || null;

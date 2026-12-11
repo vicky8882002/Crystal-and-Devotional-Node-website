@@ -3,9 +3,11 @@ import {createPortal} from 'react-dom';
 import {getCartWidgetStylePreset} from '../lib/commerceDesignPresets.ts';
 import {
   formatCurrency,
+  resolveProductOfferDisplay,
   type CartItem,
   type CurrencyCode,
   type Product,
+  type ProductOfferConfig,
 } from '../lib/storeTypes.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 
@@ -51,9 +53,16 @@ export function CartDrawer({
   const cardShadow = cartStyle.archetype.drawerCardStyle === 'elevated' ? 'shadow-md' : '';
 
   let subtotal = 0;
-  let prepaidGiftEligible = false;
   const crossSellIds = new Set<string>();
   const cartProductIds = new Set(items.map((i) => i.productId));
+  const pairedOfferLines: Array<{
+    key: string;
+    parentProduct: Product;
+    offer: ProductOfferConfig;
+    offerProduct: Product;
+    quantity: number;
+    display: ReturnType<typeof resolveProductOfferDisplay>;
+  }> = [];
 
   const resolved = items
     .map((item) => {
@@ -106,7 +115,22 @@ export function CartDrawer({
       const displayImage = termImageUrl || variant?.imageUrl || product.imageUrl;
 
       subtotal += unitPrice * item.quantity;
-      if (product.prepaidBonusEligible) prepaidGiftEligible = true;
+      if (Array.isArray(product.productOffers)) {
+        for (const offer of product.productOffers) {
+          const offerProd = products.find((p) => p.id === offer.offerProductId);
+          if (!offerProd) continue;
+          const display = resolveProductOfferDisplay(offer, offerProd, currency, rates);
+          subtotal += display.unitInr * item.quantity;
+          pairedOfferLines.push({
+            key: `${item.productId}-${item.variantId}-${offer.id}`,
+            parentProduct: product,
+            offer,
+            offerProduct: offerProd,
+            quantity: item.quantity,
+            display,
+          });
+        }
+      }
       (product.crossSellProductIds || []).forEach((id) => {
         if (!cartProductIds.has(id)) crossSellIds.add(id);
       });
@@ -121,7 +145,6 @@ export function CartDrawer({
     displayImage: string;
   }>;
 
-  if (subtotal >= 999) prepaidGiftEligible = true;
   const crossSellProducts = Array.from(crossSellIds)
     .map((id) => products.find((p) => p.id === id))
     .filter((p): p is Product => Boolean(p))
@@ -261,27 +284,41 @@ export function CartDrawer({
                 </div>
               ))}
 
-              {prepaidGiftEligible && (
-                <div className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-3.5 flex items-center gap-3">
+              {pairedOfferLines.map((row) => (
+                <div
+                  key={row.key}
+                  className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-3.5 flex items-center gap-3"
+                >
                   <div className="w-12 h-12 rounded overflow-hidden shrink-0 border border-[#E4D9C8]">
                     <ResilientImage
-                      src="/src/assets/images/product_five_mukhi_rudraksha_1796471960860.jpg"
-                      alt="Free 5 Mukhi Nepali Rudraksha"
+                      src={row.offerProduct.imageUrl}
+                      alt={row.offerProduct.name}
                       className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A241D]">
-                      <Gift className="w-3.5 h-3.5" />
-                      <span>Prepaid Bonus Included</span>
+                      <Gift className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {row.offer.isFree ? 'Free Paired Offer' : 'Paired Offer'} · Qty{' '}
+                        {row.quantity}
+                        {row.offer.prepaidOnly ? ' (Prepaid)' : ''}
+                      </span>
                     </div>
                     <p className="text-xs font-medium text-[#1F1A16] truncate">
-                      FREE 5 Mukhi Nepali Rudraksha (worth {formatCurrency(841, currency, rates)})
+                      {row.offerProduct.name}{' '}
+                      <span className="text-[#6B5E52] line-through">
+                        {row.display.formattedOriginalPrice}
+                      </span>
                     </p>
                   </div>
-                  <span className="text-xs font-bold text-[#2E6F40] shrink-0">FREE</span>
+                  <span className="text-xs font-bold text-[#2E6F40] tabular-nums shrink-0">
+                    {row.display.isFree
+                      ? 'FREE'
+                      : formatCurrency(row.display.unitInr * row.quantity, currency, rates)}
+                  </span>
                 </div>
-              )}
+              ))}
 
               {crossSellProducts.length > 0 && onQuickAddProduct && (
                 <div className="pt-2 border-t border-[#E4D9C8] space-y-2">

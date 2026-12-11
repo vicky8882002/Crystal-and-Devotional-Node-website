@@ -1384,6 +1384,16 @@ export interface ProductAttribute {
   sizeChart?: ProductSizeChart;
 }
 
+export interface ProductOfferConfig {
+  id: string;
+  offerProductId: string;
+  isFree: boolean;
+  offerPriceInr: number;
+  currencyPrices?: Partial<Record<CurrencyCode, number>>;
+  prepaidOnly?: boolean;
+  label?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -1423,7 +1433,8 @@ export interface Product {
   imageUrl: string;
   galleryUrls: string[];
   variants: ProductVariant[];
-  prepaidBonusEligible: boolean;
+  prepaidBonusEligible?: boolean;
+  productOffers?: ProductOfferConfig[];
   featured: boolean;
   countdownEnabled?: boolean;
   countdownLabel?: string;
@@ -1670,6 +1681,21 @@ export function formatINR(amount: number): string {
   }).format(amount);
 }
 
+export function formatDirectCurrency(
+  amount: number,
+  currency: CurrencyCode,
+  decimals?: number,
+): string {
+  const meta = CURRENCY_META[currency] || CURRENCY_META.INR;
+  const digits = typeof decimals === 'number' ? decimals : currency === 'INR' ? 0 : 2;
+  return new Intl.NumberFormat(meta.locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(amount);
+}
+
 export function formatCurrency(
   amountInINR: number,
   currency: CurrencyCode,
@@ -1678,14 +1704,72 @@ export function formatCurrency(
 ): string {
   const rate = rates[currency] ?? 1;
   const converted = amountInINR * rate;
-  const meta = CURRENCY_META[currency] || CURRENCY_META.INR;
-  const digits = typeof decimals === 'number' ? decimals : currency === 'INR' ? 0 : 2;
-  return new Intl.NumberFormat(meta.locale, {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(converted);
+  return formatDirectCurrency(converted, currency, decimals);
+}
+
+export function resolveProductOfferPriceInr(
+  offer: ProductOfferConfig,
+  offerProduct: Pick<Product, 'salePrice'> | undefined,
+  currency: CurrencyCode,
+  rates: Record<CurrencyCode, number>,
+): number {
+  if (offer.isFree) return 0;
+  const exactInActiveCurrency = offer.currencyPrices?.[currency];
+  if (typeof exactInActiveCurrency === 'number' && Number.isFinite(exactInActiveCurrency)) {
+    const rate = rates[currency] ?? 1;
+    if (currency === 'INR' || rate <= 0) return Math.max(0, exactInActiveCurrency);
+    return Math.max(0, Math.round((exactInActiveCurrency / rate) * 100) / 100);
+  }
+  if (
+    offer.currencyPrices &&
+    typeof offer.currencyPrices.INR === 'number' &&
+    Number.isFinite(offer.currencyPrices.INR)
+  ) {
+    return Math.max(0, offer.currencyPrices.INR);
+  }
+  if (typeof offer.offerPriceInr === 'number' && Number.isFinite(offer.offerPriceInr)) {
+    return Math.max(0, offer.offerPriceInr);
+  }
+  return Math.max(0, offerProduct?.salePrice || 0);
+}
+
+export function resolveProductOfferDisplay(
+  offer: ProductOfferConfig,
+  offerProduct: Pick<Product, 'salePrice'> | undefined,
+  currency: CurrencyCode,
+  rates: Record<CurrencyCode, number>,
+): {
+  isFree: boolean;
+  unitInr: number;
+  formattedOfferPrice: string;
+  formattedOriginalPrice: string;
+} {
+  const origInr = Math.max(0, offerProduct?.salePrice || 0);
+  const formattedOriginalPrice = formatCurrency(origInr, currency, rates);
+  if (offer.isFree) {
+    return {
+      isFree: true,
+      unitInr: 0,
+      formattedOfferPrice: 'FREE',
+      formattedOriginalPrice,
+    };
+  }
+  const exactVal = offer.currencyPrices?.[currency];
+  if (typeof exactVal === 'number' && Number.isFinite(exactVal)) {
+    return {
+      isFree: false,
+      unitInr: resolveProductOfferPriceInr(offer, offerProduct, currency, rates),
+      formattedOfferPrice: formatDirectCurrency(Math.max(0, exactVal), currency),
+      formattedOriginalPrice,
+    };
+  }
+  const inrFallback = resolveProductOfferPriceInr(offer, offerProduct, 'INR', rates);
+  return {
+    isFree: false,
+    unitInr: inrFallback,
+    formattedOfferPrice: formatCurrency(inrFallback, currency, rates),
+    formattedOriginalPrice,
+  };
 }
 
 export function getDiscountPercent(regularPrice: number, salePrice: number): number {

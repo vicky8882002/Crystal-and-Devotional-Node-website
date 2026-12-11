@@ -30,6 +30,7 @@ import {
   formatCurrency,
   formatINR,
   getDiscountPercent,
+  resolveProductOfferDisplay,
   type AttributeOptionTerm,
   type CourierEstimate,
   type CurrencyCode,
@@ -1386,20 +1387,60 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* Prepaid Promotional Offer Box */}
-          {product.prepaidBonusEligible && (
-            <div className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-4 flex items-start gap-3">
-              <Gift className="w-5 h-5 text-[#9A6F26] shrink-0 mt-0.5" />
-              <div className="text-sm text-[#1F1A16] leading-relaxed">
-                <span className="font-semibold text-[#7A241D]">Prepaid Offer: </span>A{' '}
-                <strong>
-                  FREE 5 Mukhi Nepali Rudraksha (worth {formatCurrency(841, currency, rates)})
-                </strong>{' '}
-                is automatically added to your cart with this product — pay online via Razorpay,
-                UPI, PhonePe, Cashfree, Paytm, or PayU to keep it free.
+          {/* Dynamic Paired Product Offer Boxes */}
+          {Array.isArray(product.productOffers) &&
+            product.productOffers.length > 0 && (
+              <div className="space-y-2.5">
+                {product.productOffers.map((offer) => {
+                  const offerProd = productPool.find((p) => p.id === offer.offerProductId);
+                  if (!offerProd) return null;
+                  const info = resolveProductOfferDisplay(offer, offerProd, currency, rates);
+                  return (
+                    <div
+                      key={offer.id}
+                      className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-3.5 flex items-center gap-3"
+                    >
+                      <ResilientImage
+                        src={offerProd.imageUrl}
+                        alt={offerProd.name}
+                        className="w-12 h-12 rounded object-cover border border-[#E4D9C8] shrink-0"
+                      />
+                      <div className="flex-1 min-w-0 text-sm text-[#1F1A16]">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A241D]">
+                          <Gift className="w-4 h-4 shrink-0" />
+                          <span>
+                            {offer.isFree
+                              ? offer.prepaidOnly
+                                ? 'Prepaid Free Offer Included'
+                                : 'Free Paired Gift Included'
+                              : offer.prepaidOnly
+                                ? 'Prepaid Paired Offer'
+                                : 'Paired Product Offer'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(offerProd.slug)}
+                          className="font-semibold text-left hover:text-[#7A241D] hover:underline truncate block max-w-full cursor-pointer"
+                        >
+                          {offerProd.name}
+                        </button>
+                        <p className="text-[11px] text-[#6B5E52]">
+                          Original price:{' '}
+                          <span className="line-through">{info.formattedOriginalPrice}</span> · Offer
+                          price:{' '}
+                          <strong className="text-[#2E6F40]">{info.formattedOfferPrice}</strong>
+                          {offer.prepaidOnly ? ' (Prepaid Online Orders)' : ' (Added with this product)'}
+                        </p>
+                      </div>
+                      <span className="text-sm font-bold text-[#2E6F40] tabular-nums shrink-0">
+                        {info.formattedOfferPrice}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          )}
+            )}
 
           {/* Shiprocket Live Delivery & COD Serviceability Checker */}
           {product.productType !== 'virtual' && product.productType !== 'downloadable' && (
