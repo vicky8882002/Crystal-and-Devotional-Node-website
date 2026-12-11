@@ -1330,6 +1330,31 @@ export interface ProductSizeChart {
   linkedOptionName?: string;
 }
 
+export interface PerButtonColorSpec {
+  bgColor?: string;
+  textColor?: string;
+  borderColor?: string;
+}
+
+export interface ButtonCustomColorsConfig {
+  customColorsEnabled: boolean;
+  addToCart: PerButtonColorSpec;
+  buyNow: PerButtonColorSpec;
+  checkout: PerButtonColorSpec;
+  cart: PerButtonColorSpec;
+  primaryCta: PerButtonColorSpec;
+}
+
+export interface ProductPageColorOverrideConfig {
+  customColorsEnabled: boolean;
+  bgColor: string;
+  surfaceBgColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  accentColor: string;
+  borderColor: string;
+}
+
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
@@ -1345,10 +1370,12 @@ export interface StoreSettings {
   cartWidgetStyleId?: number; // 1..100
   cartDesktopPlacement?: CartWidgetPlacement;
   cartMobilePlacement?: CartWidgetPlacement;
-  buttonStyleId?: number; // 1..100
+  buttonStyleId?: number; // 1..200
+  buttonColors?: ButtonCustomColorsConfig;
   productPageStyleId?: number; // 1..100
   productReviewStyleId?: number; // 1..100
   productDescriptionStyleId?: number; // 1..100
+  productPageColors?: ProductPageColorOverrideConfig;
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;

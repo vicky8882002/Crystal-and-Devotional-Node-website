@@ -4,6 +4,7 @@ import type {ThemeTypographyAndColorConfig} from '../lib/storeTypes.ts';
 import {
   DEFAULT_THEME_CONFIG,
   isThemeFieldOverridden,
+  OFFWHITE_EMERALD_GOLD_THEME_PRESET,
   THEME_FONT_OPTIONS,
   type ThemeStringField,
 } from '../lib/themeAndBuilder.ts';
@@ -288,7 +289,7 @@ export function ThemeColorsAdminEditor({
             }
             className="px-3 py-1.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#4A3F35] font-semibold hover:border-[#7A241D] cursor-pointer whitespace-nowrap"
           >
-            Clear Custom Locks ({overrideCount})
+            Reset Custom Colors (Take Theme) ({overrideCount})
           </button>
           <button
             type="button"
@@ -305,6 +306,181 @@ export function ThemeColorsAdminEditor({
           >
             {saving ? 'Saving...' : 'Save Theme Colors'}
           </button>
+        </div>
+      </div>
+
+      {/* 1-Click Signature Theme Option: Off-White BG + Deep Emerald Green Text + Soft Gold Buttons */}
+      <div className="p-4 rounded-xl border border-[#C8D8CF] bg-[#FAF9F4] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="flex items-center gap-1 pt-0.5 shrink-0">
+            <span className="w-5 h-5 rounded border border-[#C8D8CF] bg-[#FAF9F4]" title="Off-White BG" />
+            <span className="w-5 h-5 rounded border border-black/15 bg-[#0B4F3A]" title="Deep Emerald Text" />
+            <span className="w-5 h-5 rounded border border-[#B58938] bg-[#DFC178]" title="Soft Gold Buttons" />
+          </div>
+          <div>
+            <p className="font-semibold text-sm text-[#063B2B]">
+              Signature Theme Option: Off-White Background · Deep Emerald Green Text · Soft Gold Buttons
+            </p>
+            <p className="text-[11px] text-[#366857]">
+              Apply this palette to the entire site (Header, Footer, Categories, Typography &amp; Buttons) or target just Header, Footer, or Category Showcase. Preserved across theme shifts until reset.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const keys = Object.keys(OFFWHITE_EMERALD_GOLD_THEME_PRESET) as ThemeStringField[];
+              const existing = Array.isArray(activeTheme.overriddenFields) ? activeTheme.overriddenFields : [];
+              onUpdateTheme({
+                ...activeTheme,
+                ...OFFWHITE_EMERALD_GOLD_THEME_PRESET,
+                overriddenFields: Array.from(new Set([...existing, ...keys])),
+              });
+            }}
+            className="px-3 py-1.5 rounded font-semibold bg-[#DFC178] hover:brightness-95 text-[#063B2B] border border-[#C8A85C] cursor-pointer"
+          >
+            Apply Full Storefront
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const hdrKeys: ThemeStringField[] = [
+                'headerBgColor',
+                'headerTextColor',
+                'headerAccentColor',
+                'headerBorderColor',
+                'announcementBgColor',
+                'announcementTextColor',
+              ];
+              const existing = Array.isArray(activeTheme.overriddenFields) ? activeTheme.overriddenFields : [];
+              onUpdateTheme({
+                ...activeTheme,
+                headerBgColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.headerBgColor!,
+                headerTextColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.headerTextColor!,
+                headerAccentColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.headerAccentColor!,
+                headerBorderColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.headerBorderColor!,
+                announcementBgColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.announcementBgColor!,
+                announcementTextColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.announcementTextColor!,
+                overriddenFields: Array.from(new Set([...existing, ...hdrKeys])),
+              });
+            }}
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+          >
+            Header Only
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const catKeys: ThemeStringField[] = [
+                'categoryIconColor',
+                'categoryIconAccentColor',
+                'categoryIconBgColor',
+                'categoryIconBorderColor',
+                'categoryIconLineColor',
+                'categoryShowcaseEyebrowColor',
+                'categoryShowcaseTitleColor',
+                'categoryShowcaseSubtitleColor',
+                'categoryCardBgColor',
+                'categoryCardTitleColor',
+                'categoryCardSubtitleColor',
+              ];
+              const existing = Array.isArray(activeTheme.overriddenFields) ? activeTheme.overriddenFields : [];
+              onUpdateTheme({
+                ...activeTheme,
+                categoryIconColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryIconColor!,
+                categoryIconAccentColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryIconAccentColor!,
+                categoryIconBgColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryIconBgColor!,
+                categoryIconBorderColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryIconBorderColor!,
+                categoryIconLineColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryIconLineColor!,
+                categoryShowcaseEyebrowColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryShowcaseEyebrowColor!,
+                categoryShowcaseTitleColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryShowcaseTitleColor!,
+                categoryShowcaseSubtitleColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryShowcaseSubtitleColor!,
+                categoryCardBgColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryCardBgColor!,
+                categoryCardTitleColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryCardTitleColor!,
+                categoryCardSubtitleColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.categoryCardSubtitleColor!,
+                overriddenFields: Array.from(new Set([...existing, ...catKeys])),
+              });
+            }}
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+          >
+            Categories Only
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const ftrKeys: ThemeStringField[] = ['footerBgColor', 'footerTextColor', 'footerLinkColor'];
+              const existing = Array.isArray(activeTheme.overriddenFields) ? activeTheme.overriddenFields : [];
+              onUpdateTheme({
+                ...activeTheme,
+                footerBgColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.footerBgColor!,
+                footerTextColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.footerTextColor!,
+                footerLinkColor: OFFWHITE_EMERALD_GOLD_THEME_PRESET.footerLinkColor!,
+                overriddenFields: Array.from(new Set([...existing, ...ftrKeys])),
+              });
+            }}
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+          >
+            Footer Only
+          </button>
+        </div>
+      </div>
+
+      {/* Separate Storefront & Section Background Color Overrides */}
+      <div className="p-4 rounded-xl border border-[#DFC99B] bg-[#FFFDF8] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+              Separate Storefront &amp; Section Background Colors (Protected Across Style Changes)
+            </h3>
+            <p className="text-[11px] text-[#6B5E52]">
+              Change Page Canvas, Cards, Header, Footer, Hero, Categories, Story &amp; Timer backgrounds independently. Changing any theme or style will NOT overwrite your custom backgrounds until reset.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              resetGroup([
+                {key: 'pageBgColor'},
+                {key: 'surfaceBgColor'},
+                {key: 'headerBgColor'},
+                {key: 'footerBgColor'},
+                {key: 'heroBgColor'},
+                {key: 'categoryCardBgColor'},
+                {key: 'storyBannerBgColor'},
+                {key: 'countdownBgColor'},
+              ])
+            }
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold text-[#4A3F35] hover:border-[#7A241D] cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset All Backgrounds</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+          {(
+            [
+              {key: 'pageBgColor', label: 'Page Canvas BG'},
+              {key: 'surfaceBgColor', label: 'Card Surface BG'},
+              {key: 'headerBgColor', label: 'Header BG'},
+              {key: 'footerBgColor', label: 'Footer BG'},
+              {key: 'heroBgColor', label: 'Hero Banner BG'},
+              {key: 'categoryCardBgColor', label: 'Category Tile BG'},
+              {key: 'storyBannerBgColor', label: 'Story Banner BG'},
+              {key: 'countdownBgColor', label: 'Countdown BG'},
+            ] as const
+          ).map((item) => (
+            <ColorFieldCell
+              key={item.key}
+              field={item.key}
+              label={item.label}
+              value={String(activeTheme[item.key] || DEFAULT_THEME_CONFIG[item.key] || '#FAF7F2')}
+              isOverridden={isThemeFieldOverridden(activeTheme, item.key)}
+              onChange={(val) => setColorField(item.key, val)}
+              onResetField={() => resetSingleField(item.key)}
+            />
+          ))}
         </div>
       </div>
 

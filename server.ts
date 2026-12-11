@@ -15,6 +15,7 @@ import {
   type AdminRole,
   type AuthSecurityConfig,
   type BannerBlock,
+  type ButtonCustomColorsConfig,
   type CartItem,
   type CategoryBannerLayout,
   type CategoryBannerRow,
@@ -45,9 +46,11 @@ import {
   type OtpEmailTemplate,
   type PageCountdownConfig,
   type PaymentMethod,
+  type PerButtonColorSpec,
   type Product,
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
+  type ProductPageColorOverrideConfig,
   type ProductReview,
   type ProductStatus,
   type ProductVariant,
@@ -68,9 +71,11 @@ import {
 } from './src/lib/validationAndPricing.ts';
 import {
   DEFAULT_BRAND_LOGO_STYLE,
+  DEFAULT_BUTTON_COLORS_CONFIG,
   DEFAULT_FOOTER_BUILDER,
   DEFAULT_LAYOUT_SPACING,
   DEFAULT_MULTI_SELLER_CONFIG,
+  DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
   THEME_COLOR_OVERRIDE_KEYS,
@@ -670,9 +675,11 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cartDesktopPlacement: 'header_right',
   cartMobilePlacement: 'header_right',
   buttonStyleId: 1,
+  buttonColors: DEFAULT_BUTTON_COLORS_CONFIG,
   productPageStyleId: 1,
   productReviewStyleId: 1,
   productDescriptionStyleId: 1,
+  productPageColors: DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   globalShowAddToCart: true,
   globalShowBuyNow: true,
   theme: DEFAULT_THEME_CONFIG,
@@ -1171,6 +1178,56 @@ function sanitizeThemeConfig(raw?: Partial<ThemeTypographyAndColorConfig>): Them
   return merged;
 }
 
+function sanitizePerButtonSpec(
+  raw: Partial<PerButtonColorSpec> | undefined,
+  fallback: PerButtonColorSpec,
+): PerButtonColorSpec {
+  return {
+    bgColor: isSafeThemeColor(raw?.bgColor) ? raw.bgColor.trim() : fallback.bgColor,
+    textColor: isSafeThemeColor(raw?.textColor) ? raw.textColor.trim() : fallback.textColor,
+    borderColor: isSafeThemeColor(raw?.borderColor) ? raw.borderColor.trim() : fallback.borderColor,
+  };
+}
+
+function sanitizeButtonColorsConfig(
+  raw?: Partial<ButtonCustomColorsConfig>,
+): ButtonCustomColorsConfig {
+  return {
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    addToCart: sanitizePerButtonSpec(raw?.addToCart, DEFAULT_BUTTON_COLORS_CONFIG.addToCart),
+    buyNow: sanitizePerButtonSpec(raw?.buyNow, DEFAULT_BUTTON_COLORS_CONFIG.buyNow),
+    checkout: sanitizePerButtonSpec(raw?.checkout, DEFAULT_BUTTON_COLORS_CONFIG.checkout),
+    cart: sanitizePerButtonSpec(raw?.cart, DEFAULT_BUTTON_COLORS_CONFIG.cart),
+    primaryCta: sanitizePerButtonSpec(raw?.primaryCta, DEFAULT_BUTTON_COLORS_CONFIG.primaryCta),
+  };
+}
+
+function sanitizeProductPageColorsConfig(
+  raw?: Partial<ProductPageColorOverrideConfig>,
+): ProductPageColorOverrideConfig {
+  return {
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    bgColor: isSafeThemeColor(raw?.bgColor)
+      ? raw.bgColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.bgColor,
+    surfaceBgColor: isSafeThemeColor(raw?.surfaceBgColor)
+      ? raw.surfaceBgColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.surfaceBgColor,
+    textColor: isSafeThemeColor(raw?.textColor)
+      ? raw.textColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.textColor,
+    mutedTextColor: isSafeThemeColor(raw?.mutedTextColor)
+      ? raw.mutedTextColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.mutedTextColor,
+    accentColor: isSafeThemeColor(raw?.accentColor)
+      ? raw.accentColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.accentColor,
+    borderColor: isSafeThemeColor(raw?.borderColor)
+      ? raw.borderColor.trim()
+      : DEFAULT_PRODUCT_PAGE_COLORS_CONFIG.borderColor,
+  };
+}
+
 function parseCategoryBannerRows(
   raw: unknown,
   fallbackCat: Pick<CategoryHighlight, 'name' | 'subtitle' | 'imageUrl'>,
@@ -1319,13 +1376,15 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       saved?.cartMobilePlacement === 'bottom_floating_bar'
         ? saved.cartMobilePlacement
         : 'header_right',
-    buttonStyleId: Math.max(1, Math.min(100, Number(saved?.buttonStyleId || 1))),
+    buttonStyleId: Math.max(1, Math.min(200, Number(saved?.buttonStyleId || 1))),
+    buttonColors: sanitizeButtonColorsConfig(saved?.buttonColors),
     productPageStyleId: Math.max(1, Math.min(100, Number(saved?.productPageStyleId || 1))),
     productReviewStyleId: Math.max(1, Math.min(100, Number(saved?.productReviewStyleId || 1))),
     productDescriptionStyleId: Math.max(
       1,
       Math.min(100, Number(saved?.productDescriptionStyleId || 1)),
     ),
+    productPageColors: sanitizeProductPageColorsConfig(saved?.productPageColors),
     globalShowAddToCart:
       typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
     globalShowBuyNow:
@@ -2938,9 +2997,11 @@ async function startServer() {
       cartDesktopPlacement: db.settings.cartDesktopPlacement || 'header_right',
       cartMobilePlacement: db.settings.cartMobilePlacement || 'header_right',
       buttonStyleId: db.settings.buttonStyleId || 1,
+      buttonColors: db.settings.buttonColors || DEFAULT_BUTTON_COLORS_CONFIG,
       productPageStyleId: db.settings.productPageStyleId || 1,
       productReviewStyleId: db.settings.productReviewStyleId || 1,
       productDescriptionStyleId: db.settings.productDescriptionStyleId || 1,
+      productPageColors: db.settings.productPageColors || DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
       globalShowAddToCart: db.settings.globalShowAddToCart !== false,
       globalShowBuyNow: db.settings.globalShowBuyNow !== false,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
@@ -6246,8 +6307,12 @@ async function startServer() {
           : db.settings.cartMobilePlacement,
       buttonStyleId:
         typeof body.buttonStyleId === 'number'
-          ? Math.max(1, Math.min(100, body.buttonStyleId))
+          ? Math.max(1, Math.min(200, body.buttonStyleId))
           : db.settings.buttonStyleId,
+      buttonColors:
+        body.buttonColors && typeof body.buttonColors === 'object'
+          ? sanitizeButtonColorsConfig(body.buttonColors as Partial<ButtonCustomColorsConfig>)
+          : db.settings.buttonColors || DEFAULT_BUTTON_COLORS_CONFIG,
       productPageStyleId:
         typeof body.productPageStyleId === 'number'
           ? Math.max(1, Math.min(100, body.productPageStyleId))
@@ -6260,6 +6325,12 @@ async function startServer() {
         typeof body.productDescriptionStyleId === 'number'
           ? Math.max(1, Math.min(100, body.productDescriptionStyleId))
           : db.settings.productDescriptionStyleId,
+      productPageColors:
+        body.productPageColors && typeof body.productPageColors === 'object'
+          ? sanitizeProductPageColorsConfig(
+              body.productPageColors as Partial<ProductPageColorOverrideConfig>,
+            )
+          : db.settings.productPageColors || DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
       globalShowAddToCart:
         typeof body.globalShowAddToCart === 'boolean'
           ? body.globalShowAddToCart

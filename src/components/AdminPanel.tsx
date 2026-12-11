@@ -117,17 +117,25 @@ import {
 import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 import {
   DEFAULT_BRAND_LOGO_STYLE,
+  DEFAULT_BUTTON_COLORS_CONFIG,
   DEFAULT_FOOTER_BUILDER,
   DEFAULT_LAYOUT_SPACING,
+  DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
   ECOMMERCE_MENU_PRESETS,
+  OFFWHITE_EMERALD_GOLD_BUTTON_COLORS,
+  OFFWHITE_EMERALD_GOLD_FOOTER_COLORS,
+  OFFWHITE_EMERALD_GOLD_PDP_COLORS,
+  OFFWHITE_EMERALD_GOLD_THEME_PRESET,
+  THEME_COLOR_OVERRIDE_KEYS,
   THEME_FONT_OPTIONS,
   buildEffectiveHomepageSections,
   createDefaultBannerCardForCategory,
   createDefaultElementorSection,
   createDefaultElementorWidget,
   getEffectiveCategoryBannerRows,
+  isThemeFieldOverridden,
 } from '../lib/themeAndBuilder.ts';
 import {
   MENU_ARCHETYPES_10,
@@ -6284,21 +6292,33 @@ export function AdminPanel({
                       return matchesInd && matchesSearch;
                     });
 
-                    const applyThemeShift = (presetId: number) => {
+                    const applyThemeShift = (presetId: number, forceResetOverrides = false) => {
                       const preset = getEcommerceThemeShift(presetId);
-                      const keepOverrides = activeTheme.lockOverridesOnThemeShift !== false;
-                      const lockedKeys = Array.isArray(activeTheme.overriddenFields)
+                      const keepOverrides =
+                        !forceResetOverrides && activeTheme.lockOverridesOnThemeShift !== false;
+                      const existingLocked = Array.isArray(activeTheme.overriddenFields)
                         ? activeTheme.overriddenFields
                         : [];
+                      const detectedCustomKeys = keepOverrides
+                        ? THEME_COLOR_OVERRIDE_KEYS.filter(
+                            (k) =>
+                              existingLocked.includes(k) ||
+                              isThemeFieldOverridden(activeTheme, k),
+                          )
+                        : [];
+
                       const mergedTheme: ThemeTypographyAndColorConfig = {
                         ...DEFAULT_THEME_CONFIG,
                         ...preset.theme,
                         lockOverridesOnThemeShift: activeTheme.lockOverridesOnThemeShift !== false,
                         overrideAllColors: keepOverrides ? Boolean(activeTheme.overrideAllColors) : false,
-                        overriddenFields: keepOverrides ? [...lockedKeys] : [],
+                        overriddenFields: keepOverrides ? Array.from(new Set(detectedCustomKeys)) : [],
                       };
                       if (keepOverrides) {
-                        for (const k of lockedKeys) {
+                        const keysToKeep = activeTheme.overrideAllColors
+                          ? THEME_COLOR_OVERRIDE_KEYS
+                          : detectedCustomKeys;
+                        for (const k of keysToKeep) {
                           const key = k as keyof ThemeTypographyAndColorConfig;
                           const val = activeTheme[key];
                           if (typeof val === 'string' && val.trim()) {
@@ -6313,6 +6333,18 @@ export function AdminPanel({
                         menuStyleId: preset.menuStyleId,
                         sideMenuStyleId: preset.sideMenuStyleId,
                         theme: mergedTheme,
+                        ...(forceResetOverrides
+                          ? {
+                              buttonColors: {
+                                ...DEFAULT_BUTTON_COLORS_CONFIG,
+                                customColorsEnabled: false,
+                              },
+                              productPageColors: {
+                                ...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+                                customColorsEnabled: false,
+                              },
+                            }
+                          : {}),
                         ...(applyThemeIdentity
                           ? {
                               websiteName: preset.sampleStoreName,
@@ -6335,6 +6367,7 @@ export function AdminPanel({
                             ...DEFAULT_FOOTER_BUILDER,
                             ...(settings.homepage.footer || {}),
                             styleId: preset.footerStyleId,
+                            ...(forceResetOverrides ? {customColorsEnabled: false} : {}),
                           },
                           googleReviews: {
                             enabled: settings.homepage.googleReviews?.enabled ?? true,
@@ -6358,7 +6391,38 @@ export function AdminPanel({
                       };
                       setSettings(nextSettings);
                       setFeedbackMsg(
-                        `Applied Theme Shift #${preset.id} (${preset.industryLabel} · ${preset.variantName}). Click Save Homepage CMS Changes to publish.`,
+                        forceResetOverrides
+                          ? `Custom colors cleared — applied Theme Shift #${preset.id} (${preset.industryLabel} · ${preset.variantName}) colors cleanly.`
+                          : `Applied Theme Shift #${preset.id} (${preset.industryLabel} · ${preset.variantName}). Custom colors remained protected!`,
+                      );
+                    };
+
+                    const applyOffWhiteEmeraldGoldFullSite = () => {
+                      const keys = Object.keys(OFFWHITE_EMERALD_GOLD_THEME_PRESET);
+                      const existingLocked = Array.isArray(activeTheme.overriddenFields)
+                        ? activeTheme.overriddenFields
+                        : [];
+                      setSettings({
+                        ...settings,
+                        theme: {
+                          ...activeTheme,
+                          ...OFFWHITE_EMERALD_GOLD_THEME_PRESET,
+                          overriddenFields: Array.from(new Set([...existingLocked, ...keys])),
+                        },
+                        buttonColors: {...OFFWHITE_EMERALD_GOLD_BUTTON_COLORS},
+                        productPageColors: {...OFFWHITE_EMERALD_GOLD_PDP_COLORS},
+                        homepage: {
+                          ...settings.homepage,
+                          footer: {
+                            ...DEFAULT_FOOTER_BUILDER,
+                            ...(settings.homepage.footer || {}),
+                            customColorsEnabled: true,
+                            ...OFFWHITE_EMERALD_GOLD_FOOTER_COLORS,
+                          },
+                        },
+                      });
+                      setFeedbackMsg(
+                        'Applied Off-White BG · Deep Emerald Green Text · Soft Gold Buttons across Header, Footer, Categories, Buttons & Product Pages. Click Save Theme Shift to publish.',
                       );
                     };
 
@@ -6373,7 +6437,7 @@ export function AdminPanel({
                               200 E-Commerce Industry Theme Shifts (T-Shirt, Mechanical, Doctor &amp; More)
                             </h2>
                             <p className="text-xs text-[#6B5E52]">
-                              1-Click complete store transformation across 20 industries × 10 design shifts (colors, Google fonts, header layout, menu style, side rail, footer &amp; review cards).
+                              1-Click store transformation across 20 industries × 10 design shifts. Custom colors are preserved when switching themes until reset.
                               Active Shift:{' '}
                               <strong className="text-[#7A241D]">{activeShift.name}</strong>
                             </p>
@@ -6388,6 +6452,20 @@ export function AdminPanel({
                               />
                               <span>Also switch Store Name &amp; Tagline to industry sample</span>
                             </label>
+                            <button
+                              type="button"
+                              onClick={applyOffWhiteEmeraldGoldFullSite}
+                              className="px-3 py-1.5 rounded-lg bg-[#DFC178] text-[#063B2B] border border-[#C8A85C] font-semibold cursor-pointer"
+                            >
+                              Off-White · Deep Emerald · Soft Gold Theme
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => applyThemeShift(Number(settings.storeThemePresetId || 191), true)}
+                              className="px-3 py-1.5 rounded-lg bg-[#FAF7F2] text-[#7A241D] border border-[#E4D9C8] hover:border-[#7A241D] font-semibold cursor-pointer"
+                            >
+                              Reset Custom Colors (Take Theme)
+                            </button>
                             <button
                               type="button"
                               disabled={savingSettings}

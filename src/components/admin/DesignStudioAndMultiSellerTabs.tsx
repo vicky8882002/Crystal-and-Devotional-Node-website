@@ -54,6 +54,7 @@ import {
   DEFAULT_FOOTER_BUILDER,
   DEFAULT_MULTI_SELLER_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
+  OFFWHITE_EMERALD_GOLD_FOOTER_COLORS,
   SOCIAL_PLATFORM_OPTIONS,
   createDefaultFooterRow,
   createDefaultFooterWidget,
@@ -929,7 +930,7 @@ export function FooterStudioAndBuilderTab({
           })}
         </div>
 
-        {/* Global Footer Color & Copyright Controls */}
+        {/* Global Footer Background & Custom Color Override Controls (Never Overwritten When Switching Styles) */}
         <div className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
@@ -939,52 +940,103 @@ export function FooterStudioAndBuilderTab({
                 onChange={(e) => updateFooter({customColorsEnabled: e.target.checked})}
                 className="accent-[#7A241D]"
               />
-              <span>Override Preset Colors (Custom Footer Color Palette)</span>
+              <span>
+                Override Footer Style &amp; Theme Colors (Custom Footer Background &amp; Text Palette)
+              </span>
             </label>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={footerCfg.useElementorRows !== false}
-                onChange={(e) => updateFooter({useElementorRows: e.target.checked})}
-                className="accent-[#7A241D]"
-              />
-              <span>Enable Multi-Row Elementor Footer Blocks</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  updateFooter({
+                    customColorsEnabled: true,
+                    ...OFFWHITE_EMERALD_GOLD_FOOTER_COLORS,
+                  })
+                }
+                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#DFC178] text-[#063B2B] border border-[#C8A85C] cursor-pointer"
+              >
+                Apply Off-White / Emerald / Gold
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateFooter({
+                    customColorsEnabled: false,
+                    bgColor: DEFAULT_FOOTER_BUILDER.bgColor,
+                    textColor: DEFAULT_FOOTER_BUILDER.textColor,
+                    linkColor: DEFAULT_FOOTER_BUILDER.linkColor,
+                    accentColor: DEFAULT_FOOTER_BUILDER.accentColor,
+                    borderColor: DEFAULT_FOOTER_BUILDER.borderColor,
+                  })
+                }
+                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-[#7A241D] border border-[#E4D9C8] hover:border-[#7A241D] cursor-pointer"
+              >
+                Reset Custom Footer Colors (Take Style/Theme)
+              </button>
+            </div>
           </div>
 
-          {footerCfg.customColorsEnabled && (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {(
-                [
-                  ['bgColor', 'Footer BG'],
-                  ['textColor', 'Text Color'],
-                  ['linkColor', 'Link Color'],
-                  ['accentColor', 'Accent / Button'],
-                  ['borderColor', 'Divider Color'],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key}>
-                  <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
-                    {label}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={footerCfg[key] || '#1F1A16'}
-                      onChange={(e) => updateFooter({[key]: e.target.value})}
-                      className="w-8 h-7 rounded border border-[#E4D9C8] cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={footerCfg[key] || ''}
-                      onChange={(e) => updateFooter({[key]: e.target.value})}
-                      className="flex-1 min-w-0 px-2 py-1 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
-                    />
-                  </div>
+          <p className="text-[11px] text-[#6B5E52]">
+            Status:{' '}
+            <strong className={footerCfg.customColorsEnabled ? 'text-[#0B4F3A]' : 'text-[#6B5E52]'}>
+              {footerCfg.customColorsEnabled
+                ? 'Custom Footer Colors Locked — switching any of the 100 Footer Styles will keep these colors until you click Reset.'
+                : 'Using selected Footer Style / Theme palette. Edit any color below to automatically lock your custom footer colors.'}
+            </strong>
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {(
+              [
+                ['bgColor', 'Footer Background (BG)'],
+                ['textColor', 'Text Color'],
+                ['linkColor', 'Link Color'],
+                ['accentColor', 'Accent / Button'],
+                ['borderColor', 'Divider Color'],
+              ] as const
+            ).map(([key, label]) => (
+              <div
+                key={key}
+                className={`p-2 rounded border ${
+                  key === 'bgColor'
+                    ? 'bg-[#FFFDF8] border-[#DFC99B]'
+                    : 'bg-white border-[#E4D9C8]'
+                }`}
+              >
+                <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                  {label}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={footerCfg[key] || '#1F1A16'}
+                    onChange={(e) =>
+                      updateFooter({customColorsEnabled: true, [key]: e.target.value.toUpperCase()})
+                    }
+                    className="w-8 h-7 rounded border border-[#E4D9C8] cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={footerCfg[key] || ''}
+                    onChange={(e) =>
+                      updateFooter({customColorsEnabled: true, [key]: e.target.value})
+                    }
+                    className="flex-1 min-w-0 px-2 py-1 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={footerCfg.useElementorRows !== false}
+              onChange={(e) => updateFooter({useElementorRows: e.target.checked})}
+              className="accent-[#7A241D]"
+            />
+            <span>Enable Multi-Row Elementor Footer Blocks</span>
+          </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">

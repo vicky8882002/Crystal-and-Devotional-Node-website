@@ -355,7 +355,7 @@ export function getCartWidgetStylePreset(id?: number): CartWidgetStylePreset {
 }
 
 // =========================================================================
-// 4. 100 GLOBAL BUTTON STYLES
+// 4. 200 GLOBAL BUTTON STYLES (20 Archetypes × 10 Palettes)
 // =========================================================================
 export interface ButtonArchetype {
   key: string;
@@ -368,7 +368,7 @@ export interface ButtonArchetype {
   borderMode: 'solid' | 'double' | 'none' | 'offset';
 }
 
-export const BUTTON_ARCHETYPES_10: ButtonArchetype[] = [
+export const BUTTON_ARCHETYPES_20: ButtonArchetype[] = [
   {key: 'crisp_modern', name: 'Crisp Classic', radiusPx: 6, fontWeight: 600, uppercase: false, letterSpacing: '0em', shadowCss: '0 2px 6px rgba(0,0,0,0.08)', borderMode: 'none'},
   {key: 'pill_smooth', name: 'Full Pill Capsule', radiusPx: 999, fontWeight: 600, uppercase: false, letterSpacing: '0.01em', shadowCss: '0 4px 12px rgba(0,0,0,0.12)', borderMode: 'none'},
   {key: 'editorial_sharp', name: 'Sharp Architectural', radiusPx: 0, fontWeight: 700, uppercase: true, letterSpacing: '0.08em', shadowCss: 'none', borderMode: 'solid'},
@@ -379,7 +379,19 @@ export const BUTTON_ARCHETYPES_10: ButtonArchetype[] = [
   {key: 'micro_compact', name: 'Compact Utilitarian', radiusPx: 4, fontWeight: 600, uppercase: false, letterSpacing: '0em', shadowCss: 'none', borderMode: 'none'},
   {key: 'elevated_glass', name: 'Elevated Tinted Edge', radiusPx: 12, fontWeight: 700, uppercase: false, letterSpacing: '0.01em', shadowCss: '0 8px 20px -4px rgba(0,0,0,0.16)', borderMode: 'solid'},
   {key: 'atelier_wide', name: 'Atelier Wide Tracking', radiusPx: 10, fontWeight: 600, uppercase: true, letterSpacing: '0.05em', shadowCss: '0 3px 10px rgba(0,0,0,0.08)', borderMode: 'none'},
+  {key: 'soft_gold_luxe', name: 'Soft Gold Satin Crest', radiusPx: 8, fontWeight: 700, uppercase: false, letterSpacing: '0.02em', shadowCss: '0 4px 14px rgba(181,137,56,0.22)', borderMode: 'solid'},
+  {key: 'beveled_emerald', name: 'Beveled Heritage Plate', radiusPx: 3, fontWeight: 700, uppercase: true, letterSpacing: '0.06em', shadowCss: '0 2px 0 rgba(0,0,0,0.28)', borderMode: 'solid'},
+  {key: 'pill_bordered', name: 'Framed Full Pill', radiusPx: 999, fontWeight: 700, uppercase: false, letterSpacing: '0.015em', shadowCss: '0 2px 8px rgba(0,0,0,0.06)', borderMode: 'double'},
+  {key: 'sculpted_round', name: 'Sculpted Pebble Round', radiusPx: 18, fontWeight: 600, uppercase: false, letterSpacing: '0.01em', shadowCss: '0 10px 22px -6px rgba(0,0,0,0.18)', borderMode: 'none'},
+  {key: 'tactile_3d_push', name: 'Tactile 3D Press', radiusPx: 8, fontWeight: 700, uppercase: false, letterSpacing: '0.01em', shadowCss: '0 4px 0 rgba(0,0,0,0.28)', borderMode: 'solid'},
+  {key: 'boutique_thin', name: 'Boutique Hairline Frame', radiusPx: 0, fontWeight: 500, uppercase: true, letterSpacing: '0.11em', shadowCss: 'none', borderMode: 'solid'},
+  {key: 'commerce_bold', name: 'High-Contrast Conversion', radiusPx: 6, fontWeight: 800, uppercase: true, letterSpacing: '0.04em', shadowCss: '0 6px 16px rgba(0,0,0,0.14)', borderMode: 'none'},
+  {key: 'stamped_badge', name: 'Stamped Atelier Ribbon', radiusPx: 5, fontWeight: 700, uppercase: true, letterSpacing: '0.05em', shadowCss: '2px 2px 0 rgba(0,0,0,0.35)', borderMode: 'double'},
+  {key: 'rounded_float', name: 'Floating Studio Chip', radiusPx: 16, fontWeight: 600, uppercase: false, letterSpacing: '0.01em', shadowCss: '0 12px 24px -8px rgba(0,0,0,0.20)', borderMode: 'none'},
+  {key: 'minimal_soft_block', name: 'Minimalist Satin Block', radiusPx: 10, fontWeight: 500, uppercase: false, letterSpacing: '0.02em', shadowCss: '0 1px 4px rgba(0,0,0,0.06)', borderMode: 'solid'},
 ];
+
+export const BUTTON_ARCHETYPES_10 = BUTTON_ARCHETYPES_20.slice(0, 10);
 
 export interface ButtonStylePreset {
   id: number;
@@ -389,7 +401,7 @@ export interface ButtonStylePreset {
   palette: DesignColorPalette10;
 }
 
-export const BUTTON_100_STYLES: ButtonStylePreset[] = BUTTON_ARCHETYPES_10.flatMap((arch, aIdx) =>
+export const BUTTON_200_STYLES: ButtonStylePreset[] = BUTTON_ARCHETYPES_20.flatMap((arch, aIdx) =>
   COMMERCE_PALETTES_10.map((pal, pIdx) => {
     const id = aIdx * 10 + pIdx + 1;
     return {
@@ -402,9 +414,11 @@ export const BUTTON_100_STYLES: ButtonStylePreset[] = BUTTON_ARCHETYPES_10.flatM
   }),
 );
 
+export const BUTTON_100_STYLES = BUTTON_200_STYLES;
+
 export function getButtonStylePreset(id?: number): ButtonStylePreset {
   const num = Number(id || 1);
-  return BUTTON_100_STYLES.find((s) => s.id === num) || BUTTON_100_STYLES[0];
+  return BUTTON_200_STYLES.find((s) => s.id === num) || BUTTON_200_STYLES[0];
 }
 
 // =========================================================================

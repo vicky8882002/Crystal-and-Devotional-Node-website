@@ -3,8 +3,8 @@ import {useState} from 'react';
 import {
   AJAX_SEARCH_100_STYLES,
   AJAX_SEARCH_ARCHETYPES_10,
-  BUTTON_100_STYLES,
-  BUTTON_ARCHETYPES_10,
+  BUTTON_200_STYLES,
+  BUTTON_ARCHETYPES_20,
   CART_WIDGET_100_STYLES,
   CART_WIDGET_ARCHETYPES_10,
   PRODUCT_DESCRIPTION_100_STYLES,
@@ -24,11 +24,19 @@ import {
 } from '../../lib/commerceDesignPresets.ts';
 import type {
   AjaxSearchPlacement,
+  ButtonCustomColorsConfig,
   CartWidgetPlacement,
+  ProductPageColorOverrideConfig,
   ProductSizeChart,
   SizeChartPresetKey,
   StoreSettings,
 } from '../../lib/storeTypes.ts';
+import {
+  DEFAULT_BUTTON_COLORS_CONFIG,
+  DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+  OFFWHITE_EMERALD_GOLD_BUTTON_COLORS,
+  OFFWHITE_EMERALD_GOLD_PDP_COLORS,
+} from '../../lib/themeAndBuilder.ts';
 
 interface SizeChartEditorPanelProps {
   heading: string;
@@ -339,13 +347,55 @@ export function AjaxCartButton100Studio({
         s.code.toLowerCase().includes(cartFilter.trim().toLowerCase())),
   );
 
-  const filteredBtn = BUTTON_100_STYLES.filter(
+  const filteredBtn = BUTTON_200_STYLES.filter(
     (s) =>
       (btnArch === 'all' || s.archetype.key === btnArch) &&
       (!btnFilter.trim() ||
         s.name.toLowerCase().includes(btnFilter.trim().toLowerCase()) ||
         s.code.toLowerCase().includes(btnFilter.trim().toLowerCase())),
   );
+
+  const btnColors: ButtonCustomColorsConfig = {
+    ...DEFAULT_BUTTON_COLORS_CONFIG,
+    ...(settings.buttonColors || {}),
+    addToCart: {
+      ...DEFAULT_BUTTON_COLORS_CONFIG.addToCart,
+      ...(settings.buttonColors?.addToCart || {}),
+    },
+    buyNow: {
+      ...DEFAULT_BUTTON_COLORS_CONFIG.buyNow,
+      ...(settings.buttonColors?.buyNow || {}),
+    },
+    checkout: {
+      ...DEFAULT_BUTTON_COLORS_CONFIG.checkout,
+      ...(settings.buttonColors?.checkout || {}),
+    },
+    cart: {
+      ...DEFAULT_BUTTON_COLORS_CONFIG.cart,
+      ...(settings.buttonColors?.cart || {}),
+    },
+    primaryCta: {
+      ...DEFAULT_BUTTON_COLORS_CONFIG.primaryCta,
+      ...(settings.buttonColors?.primaryCta || {}),
+    },
+  };
+
+  function updateButtonColorGroup(
+    groupKey: 'addToCart' | 'buyNow' | 'checkout' | 'cart' | 'primaryCta',
+    patch: {bgColor?: string; textColor?: string; borderColor?: string},
+  ) {
+    setSettings({
+      ...settings,
+      buttonColors: {
+        ...btnColors,
+        customColorsEnabled: true,
+        [groupKey]: {
+          ...btnColors[groupKey],
+          ...patch,
+        },
+      },
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -611,20 +661,20 @@ export function AjaxCartButton100Studio({
         </div>
       </div>
 
-      {/* 3. 100 Global Button Styles (Shop / Add to Cart / Buy Now / Menu CTAs) */}
-      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+      {/* 3. 200 Global Button Styles + Separate Per-Button Custom Color Overrides */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
           <div>
             <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#7A241D]" />
-              <span>100 Global Action Button Styles (Desktop &amp; Mobile)</span>
+              <span>200 Global Action Button Styles (Desktop &amp; Mobile)</span>
             </h2>
             <p className="text-xs text-[#6B5E52]">
-              Controls shape, tracking, shadow &amp; accent styling for Add to Cart, Buy Now, and Hero buttons. Active:{' '}
+              Controls button shape, radius, tracking &amp; shadow across Add to Cart, Buy Now, Checkout, Cart &amp; Hero CTAs. Active:{' '}
               <strong className="text-[#7A241D]">{activeBtn.name}</strong>
             </p>
           </div>
-          <span className="font-semibold text-[#6B5E52]">{filteredBtn.length} / 100 styles</span>
+          <span className="font-semibold text-[#6B5E52]">{filteredBtn.length} / 200 styles</span>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -632,7 +682,7 @@ export function AjaxCartButton100Studio({
             type="text"
             value={btnFilter}
             onChange={(e) => setBtnFilter(e.target.value)}
-            placeholder="Search 100 button styles..."
+            placeholder="Search 200 button styles..."
             className="flex-1 min-w-[200px] px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           />
           <select
@@ -640,8 +690,8 @@ export function AjaxCartButton100Studio({
             onChange={(e) => setBtnArch(e.target.value)}
             className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           >
-            <option value="all">All 10 Button Shapes</option>
-            {BUTTON_ARCHETYPES_10.map((a) => (
+            <option value="all">All 20 Button Shapes</option>
+            {BUTTON_ARCHETYPES_20.map((a) => (
               <option key={a.key} value={a.key}>
                 {a.name}
               </option>
@@ -691,6 +741,123 @@ export function AjaxCartButton100Studio({
               </button>
             );
           })}
+        </div>
+
+        {/* Custom Colors & Independent Colors for Add to Cart, Buy Now, Checkout, Cart, General CTA */}
+        <div className="p-4 rounded-xl border border-[#DFC99B] bg-[#FAF7F2] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 font-semibold text-[#1F1A16] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={btnColors.customColorsEnabled}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    buttonColors: {...btnColors, customColorsEnabled: e.target.checked},
+                  })
+                }
+                className="accent-[#7A241D]"
+              />
+              <span>
+                Enable Custom Per-Button Colors (Distinct colors for Add to Cart, Buy Now, Checkout, Cart &amp; Store CTAs)
+              </span>
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    buttonColors: {...OFFWHITE_EMERALD_GOLD_BUTTON_COLORS},
+                  })
+                }
+                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#DFC178] text-[#063B2B] border border-[#C8A85C] cursor-pointer"
+              >
+                Apply Soft Gold &amp; Deep Emerald Preset
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    buttonColors: {...DEFAULT_BUTTON_COLORS_CONFIG, customColorsEnabled: false},
+                  })
+                }
+                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-[#7A241D] border border-[#E4D9C8] hover:border-[#7A241D] cursor-pointer"
+              >
+                Reset Custom Button Colors (Take Style/Theme)
+              </button>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#6B5E52]">
+            {btnColors.customColorsEnabled
+              ? 'Custom Button Colors Locked — switching any of the 200 Button Styles or 200 Themes updates shape/radius without erasing your custom button colors until reset.'
+              : 'Currently inheriting active Button Style / Theme colors. Edit any button swatch below to lock distinct custom colors per button.'}
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+            {(
+              [
+                ['addToCart', 'Add to Cart Button', 'Add to Cart'],
+                ['buyNow', 'Buy Now Button', 'Buy Now'],
+                ['checkout', 'Checkout / Pay Button', 'Proceed to Checkout'],
+                ['cart', 'Cart / Bag Button', 'Bag (2)'],
+                ['primaryCta', 'Hero / General CTA', 'Explore Store'],
+              ] as const
+            ).map(([btnKey, headingLabel, previewLabel]) => {
+              const spec = btnColors[btnKey];
+              return (
+                <div
+                  key={btnKey}
+                  className="p-3 rounded-lg bg-white border border-[#E4D9C8] space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1F1A16]">{headingLabel}</span>
+                    <span
+                      className="px-2 py-0.5 text-[10px] border truncate"
+                      style={{
+                        backgroundColor: spec.bgColor || '#7A241D',
+                        color: spec.textColor || '#FAF7F2',
+                        borderColor: spec.borderColor || spec.bgColor || '#7A241D',
+                        borderRadius: `${activeBtn.archetype.radiusPx}px`,
+                        fontWeight: activeBtn.archetype.fontWeight,
+                      }}
+                    >
+                      {previewLabel}
+                    </span>
+                  </div>
+                  {(
+                    [
+                      ['bgColor', 'BG Color'],
+                      ['textColor', 'Text Color'],
+                      ['borderColor', 'Border'],
+                    ] as const
+                  ).map(([fieldKey, fieldLabel]) => (
+                    <div key={fieldKey} className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] text-[#6B5E52] w-14 shrink-0">{fieldLabel}</span>
+                      <input
+                        type="color"
+                        value={spec[fieldKey] || '#1F1A16'}
+                        onChange={(e) =>
+                          updateButtonColorGroup(btnKey, {[fieldKey]: e.target.value.toUpperCase()})
+                        }
+                        className="w-6 h-5 rounded border border-[#E4D9C8] cursor-pointer shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={spec[fieldKey] || ''}
+                        onChange={(e) =>
+                          updateButtonColorGroup(btnKey, {[fieldKey]: e.target.value})
+                        }
+                        className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -789,6 +956,114 @@ export function ProductDesignAndCtaStudio({
           />
         </label>
       </div>
+
+      {/* Product Single Page Background & Custom Color Override (Protected Across Style Changes) */}
+      {(() => {
+        const pdpColors: ProductPageColorOverrideConfig = {
+          ...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+          ...(settings.productPageColors || {}),
+        };
+        const updatePdpColor = (patch: Partial<ProductPageColorOverrideConfig>) =>
+          setSettings({
+            ...settings,
+            productPageColors: {...pdpColors, ...patch},
+          });
+
+        return (
+          <div className="p-4 rounded-xl border border-[#DFC99B] bg-[#FAF7F2] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#1F1A16] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pdpColors.customColorsEnabled}
+                  onChange={(e) => updatePdpColor({customColorsEnabled: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+                <span>
+                  Product Single Page Custom Background &amp; Color Override (Protected Across PDP/Desc/Review Style Shifts)
+                </span>
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => updatePdpColor({...OFFWHITE_EMERALD_GOLD_PDP_COLORS})}
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#DFC178] text-[#063B2B] border border-[#C8A85C] cursor-pointer"
+                >
+                  Apply Off-White / Emerald / Gold
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePdpColor({
+                      ...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+                      customColorsEnabled: false,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-[#7A241D] border border-[#E4D9C8] hover:border-[#7A241D] cursor-pointer"
+                >
+                  Reset Custom PDP Colors (Take Style/Theme)
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[#6B5E52]">
+              {pdpColors.customColorsEnabled
+                ? 'Custom Product Page Colors Locked — switching any of the 100 Product Page, Description, or Review styles updates layout while preserving your custom colors until reset.'
+                : 'Using selected Product Page Style / Storefront Theme colors. Edit any swatch below to lock custom PDP background & text colors.'}
+            </p>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(
+                [
+                  ['bgColor', 'Product Page BG'],
+                  ['surfaceBgColor', 'Buy Box / Card BG'],
+                  ['textColor', 'Body Text Color'],
+                  ['mutedTextColor', 'Muted Spec Text'],
+                  ['accentColor', 'Accent / Highlight'],
+                  ['borderColor', 'Borders & Dividers'],
+                ] as const
+              ).map(([fieldKey, fieldLabel]) => (
+                <div
+                  key={fieldKey}
+                  className={`p-2 rounded border ${
+                    fieldKey === 'bgColor'
+                      ? 'bg-[#FFFDF8] border-[#DFC99B]'
+                      : 'bg-white border-[#E4D9C8]'
+                  }`}
+                >
+                  <label className="block text-[10px] font-semibold text-[#4A3F35] mb-1">
+                    {fieldLabel}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={pdpColors[fieldKey] || '#1F1A16'}
+                      onChange={(e) =>
+                        updatePdpColor({
+                          customColorsEnabled: true,
+                          [fieldKey]: e.target.value.toUpperCase(),
+                        })
+                      }
+                      className="w-7 h-6 rounded border border-[#E4D9C8] cursor-pointer shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={pdpColors[fieldKey] || ''}
+                      onChange={(e) =>
+                        updatePdpColor({
+                          customColorsEnabled: true,
+                          [fieldKey]: e.target.value,
+                        })
+                      }
+                      className="flex-1 min-w-0 px-1.5 py-1 text-[10px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* A. 100 Product Single Page Layouts */}
       <div className="space-y-3 pt-2 border-t border-[#F3ECE1]">
