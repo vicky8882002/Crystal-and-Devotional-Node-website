@@ -1,5 +1,7 @@
 import type {
+  BannerBlock,
   BrandLogoStyleConfig,
+  CategoryBannerRow,
   CategoryHighlight,
   EcommerceMenuPresetId,
   ElementorSection,
@@ -22,7 +24,12 @@ import type {
 export const DEFAULT_BRAND_LOGO_STYLE: BrandLogoStyleConfig = {
   displayMode: 'icon_with_text',
   logoImageSizePx: 40,
+  logoImageWidthPx: 0,
   logoIconSizePx: 24,
+  logoPaddingTopPx: 0,
+  logoPaddingRightPx: 0,
+  logoPaddingBottomPx: 0,
+  logoPaddingLeftPx: 0,
   titleTextOverride: '',
   subtitleTextOverride: '',
   showSubtext: true,
@@ -41,6 +48,50 @@ export const DEFAULT_BRAND_LOGO_STYLE: BrandLogoStyleConfig = {
   subtextUnderline: false,
   subtextUppercase: true,
 };
+
+export function createDefaultBannerCardForCategory(
+  cat: Pick<CategoryHighlight, 'name' | 'subtitle' | 'imageUrl'>,
+  index = 1,
+): BannerBlock {
+  return {
+    eyebrow: cat.name || 'Collection',
+    title: index > 1 ? `${cat.name} Highlight ${index}` : `${cat.name} Feature`,
+    subtitle: cat.subtitle || `Explore authentic ${cat.name} offerings.`,
+    ctaLabel: `Shop ${cat.name}`,
+    targetCategory: cat.name || 'all',
+    mediaType: 'image',
+    imageUrl: cat.imageUrl || '/src/assets/images/banner_temple_brass_1796473734125.jpg',
+  };
+}
+
+export function getEffectiveCategoryBannerRows(cat: CategoryHighlight): CategoryBannerRow[] {
+  if (Array.isArray(cat.bannerRows)) {
+    return cat.bannerRows;
+  }
+  const rows: CategoryBannerRow[] = [];
+  const splitBanners = [cat.splitLeftBanner, cat.splitRightBanner].filter(
+    (b): b is BannerBlock => Boolean(b),
+  );
+  if (splitBanners.length > 0) {
+    rows.push({
+      id: `${cat.id}-row-split`,
+      layout: splitBanners.length >= 2 ? '1/2' : '1/1',
+      fullScreen: false,
+      enabled: true,
+      banners: splitBanners,
+    });
+  }
+  if (cat.fullBanner) {
+    rows.push({
+      id: `${cat.id}-row-full`,
+      layout: '1/1',
+      fullScreen: cat.fullBanner.widthMode === 'full',
+      enabled: true,
+      banners: [cat.fullBanner],
+    });
+  }
+  return rows;
+}
 
 export const DEFAULT_LAYOUT_SPACING: LayoutSpacingConfig = {
   pageSidePaddingPx: 15,

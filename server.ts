@@ -16,6 +16,8 @@ import {
   type AuthSecurityConfig,
   type BannerBlock,
   type CartItem,
+  type CategoryBannerLayout,
+  type CategoryBannerRow,
   type CategoryHighlight,
   type CmsPostPage,
   type ContactInquiry,
@@ -108,6 +110,10 @@ import {
   sanitizePortalPathSlug,
 } from './server/oauthProviders.ts';
 import {OAUTH_PROVIDER_META} from './src/lib/oauthMeta.ts';
+import {
+  getEmailProviderPreset,
+  WORLDWIDE_EMAIL_PROVIDERS,
+} from './src/lib/emailProviders.ts';
 
 dotenv.config();
 
@@ -692,8 +698,12 @@ const DEFAULT_SETTINGS: StoreSettings = {
   courierPartners: DEFAULT_COURIER_PARTNERS,
   email: {
     enabled: true,
+    providerId: process.env.EMAIL_PROVIDER || 'custom_smtp',
+    transportMode: process.env.EMAIL_TRANSPORT === 'api' ? 'api' : 'smtp',
+    securityMode: 'auto',
     fromName: 'Advitya Sanatani Store',
     fromEmail: process.env.SMTP_FROM || 'orders@advityasanatani.in',
+    replyToEmail: process.env.SMTP_REPLY_TO || '',
     smtpHost: process.env.SMTP_HOST || '',
     smtpPort: Number(process.env.SMTP_PORT || 587),
     smtpUser: process.env.SMTP_USER || '',
@@ -1161,6 +1171,60 @@ function sanitizeThemeConfig(raw?: Partial<ThemeTypographyAndColorConfig>): Them
   return merged;
 }
 
+function parseCategoryBannerRows(
+  raw: unknown,
+  fallbackCat: Pick<CategoryHighlight, 'name' | 'subtitle' | 'imageUrl'>,
+): CategoryBannerRow[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const allowedLayouts: CategoryBannerLayout[] = ['1/1', '1/2', '1/3', '1/4', 'custom'];
+  const fallbackImg =
+    isSafeImageUrl(fallbackCat.imageUrl)
+      ? fallbackCat.imageUrl
+      : '/src/assets/images/banner_temple_brass_1796473734125.jpg';
+  const rows: CategoryBannerRow[] = [];
+  for (let i = 0; i < raw.length && rows.length < 12; i++) {
+    const row = raw[i] as Partial<CategoryBannerRow>;
+    if (!row || typeof row !== 'object') continue;
+    const layout: CategoryBannerLayout = allowedLayouts.includes(row.layout as CategoryBannerLayout)
+      ? (row.layout as CategoryBannerLayout)
+      : '1/2';
+    const rawBanners = Array.isArray(row.banners) ? row.banners : [];
+    const banners: BannerBlock[] = [];
+    for (let j = 0; j < rawBanners.length && banners.length < 8; j++) {
+      const b = rawBanners[j] as Partial<BannerBlock>;
+      if (!b || typeof b !== 'object') continue;
+      const imgUrl = String(b.imageUrl || '').trim();
+      const vidUrl = String(b.videoUrl || '').trim();
+      banners.push({
+        eyebrow: String(b.eyebrow || fallbackCat.name || 'Collection').trim().slice(0, 80),
+        title: String(b.title || `${fallbackCat.name || 'Store'} Banner`).trim().slice(0, 120),
+        subtitle: String(b.subtitle || fallbackCat.subtitle || '').trim().slice(0, 320),
+        ctaLabel: String(b.ctaLabel || 'Explore Collection').trim().slice(0, 60),
+        targetCategory: String(b.targetCategory || fallbackCat.name || 'all').trim().slice(0, 80),
+        mediaType: b.mediaType === 'video' ? 'video' : 'image',
+        imageUrl: isSafeImageUrl(imgUrl) ? imgUrl : fallbackImg,
+        videoUrl: vidUrl && isSafeImageUrl(vidUrl) ? vidUrl : undefined,
+        widthMode:
+          b.widthMode === 'full' || b.widthMode === 'custom' || b.widthMode === 'inherit'
+            ? b.widthMode
+            : undefined,
+        sidePaddingPx:
+          typeof b.sidePaddingPx === 'number' && Number.isFinite(b.sidePaddingPx)
+            ? Math.max(0, Math.min(200, Math.round(b.sidePaddingPx)))
+            : undefined,
+      });
+    }
+    rows.push({
+      id: typeof row.id === 'string' && row.id.trim() ? row.id.trim().slice(0, 80) : `cat-row-${i + 1}`,
+      layout,
+      fullScreen: Boolean(row.fullScreen),
+      enabled: row.enabled !== false,
+      banners,
+    });
+  }
+  return rows;
+}
+
 function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   const savedCurrency = saved?.currency;
   const savedGateways = Array.isArray(saved?.gateways) ? saved.gateways : [];
@@ -1206,6 +1270,9 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         ...(defCat?.fullBanner || fallbackBanners.fullBanner),
         ...(cat.fullBanner || {}),
       },
+      bannerRows: Array.isArray(cat.bannerRows)
+        ? parseCategoryBannerRows(cat.bannerRows, cat)
+        : undefined,
     };
   });
 
@@ -1308,6 +1375,18 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     email: {
       ...DEFAULT_SETTINGS.email,
       ...(saved?.email || {}),
+      providerId:
+        typeof saved?.email?.providerId === 'string' &&
+        WORLDWIDE_EMAIL_PROVIDERS.some((p) => p.id === saved.email?.providerId)
+          ? saved.email.providerId
+          : DEFAULT_SETTINGS.email.providerId,
+      transportMode: saved?.email?.transportMode === 'api' ? 'api' : 'smtp',
+      securityMode:
+        saved?.email?.securityMode === 'ssl_tls' ||
+        saved?.email?.securityMode === 'starttls' ||
+        saved?.email?.securityMode === 'none'
+          ? saved.email.securityMode
+          : 'auto',
       templates: {
         ...DEFAULT_SETTINGS.email.templates!,
         ...(saved?.email?.templates || {}),
@@ -2262,6 +2341,188 @@ function getBaseAppUrl(): string {
   return `http://localhost:${PORT}`;
 }
 
+async function sendViaCloudEmailApi(params: {
+  providerId: string;
+  smtpHost: string;
+  fromName: string;
+  fromEmail: string;
+  replyToEmail?: string;
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<{ok: boolean; detail: string; attempted: boolean}> {
+  const {
+    providerId,
+    smtpHost,
+    fromName,
+    fromEmail,
+    replyToEmail,
+    to,
+    subject,
+    text,
+    html,
+  } = params;
+  const fromFormatted = fromName ? `"${fromName}" <${fromEmail}>` : fromEmail;
+
+  if (providerId === 'resend') {
+    const key = (process.env.RESEND_API_KEY || '').trim();
+    if (!key) return {attempted: false, ok: false, detail: 'RESEND_API_KEY missing in Secrets/.env'};
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`},
+      body: JSON.stringify({
+        from: fromFormatted,
+        to: [to],
+        subject,
+        text,
+        ...(html ? {html} : {}),
+        ...(replyToEmail ? {reply_to: replyToEmail} : {}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `Resend API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via Resend Cloud REST API (HTTPS)'};
+  }
+
+  if (providerId === 'sendgrid') {
+    const key = (process.env.SENDGRID_API_KEY || '').trim();
+    if (!key) return {attempted: false, ok: false, detail: 'SENDGRID_API_KEY missing in Secrets/.env'};
+    const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`},
+      body: JSON.stringify({
+        personalizations: [{to: [{email: to}]}],
+        from: {email: fromEmail, ...(fromName ? {name: fromName} : {})},
+        ...(replyToEmail ? {reply_to: {email: replyToEmail}} : {}),
+        subject,
+        content: [
+          {type: 'text/plain', value: text},
+          ...(html ? [{type: 'text/html', value: html}] : []),
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `SendGrid API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via Twilio SendGrid REST API (HTTPS)'};
+  }
+
+  if (providerId === 'brevo') {
+    const key = (process.env.BREVO_API_KEY || '').trim();
+    if (!key) return {attempted: false, ok: false, detail: 'BREVO_API_KEY missing in Secrets/.env'};
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'api-key': key},
+      body: JSON.stringify({
+        sender: {email: fromEmail, ...(fromName ? {name: fromName} : {})},
+        to: [{email: to}],
+        ...(replyToEmail ? {replyTo: {email: replyToEmail}} : {}),
+        subject,
+        textContent: text,
+        ...(html ? {htmlContent: html} : {}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `Brevo API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via Brevo Cloud REST API (HTTPS)'};
+  }
+
+  if (providerId === 'postmark') {
+    const key = (process.env.POSTMARK_SERVER_TOKEN || '').trim();
+    if (!key) {
+      return {attempted: false, ok: false, detail: 'POSTMARK_SERVER_TOKEN missing in Secrets/.env'};
+    }
+    const res = await fetch('https://api.postmarkapp.com/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Postmark-Server-Token': key,
+      },
+      body: JSON.stringify({
+        From: fromFormatted,
+        To: to,
+        ...(replyToEmail ? {ReplyTo: replyToEmail} : {}),
+        Subject: subject,
+        TextBody: text,
+        ...(html ? {HtmlBody: html} : {}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `Postmark API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via Postmark Cloud REST API (HTTPS)'};
+  }
+
+  if (providerId === 'mailgun') {
+    const key = (process.env.MAILGUN_API_KEY || '').trim();
+    const domain = (process.env.MAILGUN_DOMAIN || '').trim();
+    if (!key || !domain) {
+      return {attempted: false, ok: false, detail: 'MAILGUN_API_KEY or MAILGUN_DOMAIN missing in Secrets/.env'};
+    }
+    const isEu = smtpHost.toLowerCase().includes('.eu.');
+    const form = new URLSearchParams();
+    form.set('from', fromFormatted);
+    form.set('to', to);
+    form.set('subject', subject);
+    form.set('text', text);
+    if (html) form.set('html', html);
+    if (replyToEmail) form.set('h:Reply-To', replyToEmail);
+    const basic = Buffer.from(`api:${key}`).toString('base64');
+    const res = await fetch(
+      `https://${isEu ? 'api.eu.mailgun.net' : 'api.mailgun.net'}/v3/${encodeURIComponent(domain)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${basic}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: form.toString(),
+      },
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `Mailgun API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {
+      attempted: true,
+      ok: true,
+      detail: `Delivered via Mailgun ${isEu ? 'EU' : 'US'} REST API (HTTPS)`,
+    };
+  }
+
+  if (providerId === 'mailersend') {
+    const key = (process.env.MAILERSEND_API_KEY || '').trim();
+    if (!key) return {attempted: false, ok: false, detail: 'MAILERSEND_API_KEY missing in Secrets/.env'};
+    const res = await fetch('https://api.mailersend.com/v1/email', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`},
+      body: JSON.stringify({
+        from: {email: fromEmail, ...(fromName ? {name: fromName} : {})},
+        to: [{email: to}],
+        ...(replyToEmail ? {reply_to: [{email: replyToEmail}]} : {}),
+        subject,
+        text,
+        ...(html ? {html} : {}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {attempted: true, ok: false, detail: `MailerSend API ${res.status}: ${errText.slice(0, 180)}`};
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via MailerSend REST API (HTTPS)'};
+  }
+
+  return {attempted: false, ok: false, detail: 'Selected provider uses standard SMTP relay.'};
+}
+
 async function dispatchEmail(
   db: StoreDatabase,
   params: {
@@ -2273,24 +2534,122 @@ async function dispatchEmail(
   },
 ): Promise<EmailDispatchLog> {
   const emailCfg = db.settings.email;
-  const smtpHost = (process.env.SMTP_HOST || emailCfg.smtpHost || '').trim();
-  const smtpUser = (process.env.SMTP_USER || emailCfg.smtpUser || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  const smtpPort = Number(process.env.SMTP_PORT || emailCfg.smtpPort || 587);
-  const fromEmail = (process.env.SMTP_FROM || emailCfg.fromEmail || 'orders@advityasanatani.in').trim();
-  const fromHeader = `"${emailCfg.fromName || db.settings.websiteName || 'Advitya Sanatani Store'}" <${fromEmail}>`;
+  const providerId = (emailCfg.providerId || process.env.EMAIL_PROVIDER || 'custom_smtp').trim();
+  const providerPreset = getEmailProviderPreset(providerId);
+  const transportMode = emailCfg.transportMode === 'api' || process.env.EMAIL_TRANSPORT === 'api' ? 'api' : 'smtp';
+  const smtpHost = (emailCfg.smtpHost || process.env.SMTP_HOST || providerPreset.smtpHost || '').trim();
+  const smtpUser = (emailCfg.smtpUser || process.env.SMTP_USER || '').trim();
+  const apiBackedSmtpSecret =
+    providerId === 'sendgrid'
+      ? process.env.SENDGRID_API_KEY || ''
+      : providerId === 'resend'
+        ? process.env.RESEND_API_KEY || ''
+        : providerId === 'postmark'
+          ? process.env.POSTMARK_SERVER_TOKEN || ''
+          : providerId === 'mailersend'
+            ? process.env.MAILERSEND_API_KEY || ''
+            : '';
+  const smtpPass = (process.env.SMTP_PASS || apiBackedSmtpSecret || '').trim();
+  const smtpPort = Number(emailCfg.smtpPort || process.env.SMTP_PORT || providerPreset.smtpPort || 587);
+  const securityMode = emailCfg.securityMode || providerPreset.securityMode || 'auto';
+  const fromName = (emailCfg.fromName || db.settings.websiteName || 'Advitya Sanatani Store').trim();
+  const fromEmail = (emailCfg.fromEmail || process.env.SMTP_FROM || 'orders@advityasanatani.in').trim();
+  const replyToEmail = (emailCfg.replyToEmail || process.env.SMTP_REPLY_TO || '').trim();
+  const fromHeader = `"${fromName}" <${fromEmail}>`;
 
-  if (smtpHost && smtpUser && smtpPass && emailCfg.enabled) {
+  if (!emailCfg.enabled) {
+    const disabledEntry: EmailDispatchLog = {
+      id: crypto.randomUUID(),
+      to: params.to,
+      subject: params.subject,
+      type: params.type,
+      status: 'queued_preview',
+      detail: 'Email dispatch toggle is OFF in Admin -> Notifications & Email.',
+      createdAt: new Date().toISOString(),
+    };
+    db.emailLogs.unshift(disabledEntry);
+    db.emailLogs = db.emailLogs.slice(0, 80);
+    return disabledEntry;
+  }
+
+  if (transportMode === 'api' && providerPreset.supportsHttpApi) {
     try {
+      const apiRes = await sendViaCloudEmailApi({
+        providerId,
+        smtpHost,
+        fromName,
+        fromEmail,
+        replyToEmail: replyToEmail || undefined,
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+      });
+      if (apiRes.attempted) {
+        const entry: EmailDispatchLog = {
+          id: crypto.randomUUID(),
+          to: params.to,
+          subject: params.subject,
+          type: params.type,
+          status: apiRes.ok ? 'sent' : 'failed',
+          detail: apiRes.detail,
+          createdAt: new Date().toISOString(),
+        };
+        db.emailLogs.unshift(entry);
+        db.emailLogs = db.emailLogs.slice(0, 80);
+        return entry;
+      }
+      // If API key is not configured yet, fall back to SMTP if configured or log preview notice
+      if (!smtpHost || !smtpUser || !smtpPass) {
+        const previewEntry: EmailDispatchLog = {
+          id: crypto.randomUUID(),
+          to: params.to,
+          subject: params.subject,
+          type: params.type,
+          status: 'queued_preview',
+          detail: `${apiRes.detail} — logged in Preview Mode.`,
+          createdAt: new Date().toISOString(),
+        };
+        db.emailLogs.unshift(previewEntry);
+        db.emailLogs = db.emailLogs.slice(0, 80);
+        return previewEntry;
+      }
+    } catch (err) {
+      const entry: EmailDispatchLog = {
+        id: crypto.randomUUID(),
+        to: params.to,
+        subject: params.subject,
+        type: params.type,
+        status: 'failed',
+        detail: err instanceof Error ? err.message : 'Cloud Email REST API error',
+        createdAt: new Date().toISOString(),
+      };
+      db.emailLogs.unshift(entry);
+      db.emailLogs = db.emailLogs.slice(0, 80);
+      return entry;
+    }
+  }
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const useSsl =
+        securityMode === 'ssl_tls'
+          ? true
+          : securityMode === 'starttls' || securityMode === 'none'
+            ? false
+            : smtpPort === 465;
       const transporter = nodemailer.createTransport({
         host: smtpHost,
         port: smtpPort,
-        secure: smtpPort === 465,
+        secure: useSsl,
+        requireTLS: securityMode === 'starttls',
+        ignoreTLS: securityMode === 'none',
         auth: {user: smtpUser, pass: smtpPass},
       });
       await transporter.sendMail({
         from: fromHeader,
         to: params.to,
+        ...(replyToEmail ? {replyTo: replyToEmail} : {}),
         subject: params.subject,
         text: params.text,
         ...(params.html ? {html: params.html} : {}),
@@ -2301,7 +2660,7 @@ async function dispatchEmail(
         subject: params.subject,
         type: params.type,
         status: 'sent',
-        detail: `Delivered via SMTP (${smtpHost})`,
+        detail: `Delivered via ${providerPreset.name} SMTP (${smtpHost}:${smtpPort})`,
         createdAt: new Date().toISOString(),
       };
       db.emailLogs.unshift(entry);
@@ -2329,7 +2688,9 @@ async function dispatchEmail(
     subject: params.subject,
     type: params.type,
     status: 'queued_preview',
-    detail: 'SMTP_HOST / SMTP_USER / SMTP_PASS not configured yet — logged in Email Dispatch Log.',
+    detail: `Preview Log Mode (${providerPreset.name}): configure SMTP_PASS${
+      providerPreset.apiEnvKeys?.length ? ` or ${providerPreset.apiEnvKeys.join(' / ')}` : ''
+    } in .env / Secrets for live delivery.`,
     createdAt: new Date().toISOString(),
   };
   db.emailLogs.unshift(previewEntry);
@@ -5232,6 +5593,9 @@ async function startServer() {
       splitLeftBanner: body.splitLeftBanner || defaults.splitLeftBanner,
       splitRightBanner: body.splitRightBanner || defaults.splitRightBanner,
       fullBanner: body.fullBanner || defaults.fullBanner,
+      bannerRows: Array.isArray(body.bannerRows)
+        ? parseCategoryBannerRows(body.bannerRows, {name, subtitle: String(body.subtitle || ''), imageUrl})
+        : undefined,
     };
 
     db.settings.homepage.categories.push(newCat);
@@ -5266,6 +5630,11 @@ async function startServer() {
       subtitle: String(body.subtitle ?? existing.subtitle).trim(),
       imageUrl: nextImageUrl,
       showOnHome: typeof body.showOnHome === 'boolean' ? body.showOnHome : existing.showOnHome,
+      showSideIcons: typeof body.showSideIcons === 'boolean' ? body.showSideIcons : existing.showSideIcons,
+      leftIconKey: body.leftIconKey ?? existing.leftIconKey,
+      rightIconKey: body.rightIconKey ?? existing.rightIconKey,
+      leftIconUrl: body.leftIconUrl !== undefined ? String(body.leftIconUrl).trim() : existing.leftIconUrl,
+      rightIconUrl: body.rightIconUrl !== undefined ? String(body.rightIconUrl).trim() : existing.rightIconUrl,
       countdownEnabled:
         typeof body.countdownEnabled === 'boolean'
           ? body.countdownEnabled
@@ -5281,6 +5650,14 @@ async function startServer() {
       splitLeftBanner: body.splitLeftBanner ?? existing.splitLeftBanner,
       splitRightBanner: body.splitRightBanner ?? existing.splitRightBanner,
       fullBanner: body.fullBanner ?? existing.fullBanner,
+      bannerRows:
+        body.bannerRows !== undefined
+          ? parseCategoryBannerRows(body.bannerRows, {
+              name: nextName,
+              subtitle: String(body.subtitle ?? existing.subtitle).trim(),
+              imageUrl: nextImageUrl,
+            })
+          : existing.bannerRows,
     };
 
     // Propagate category rename to existing products
@@ -5399,6 +5776,19 @@ async function startServer() {
     res.json({log, previewHtml: rendered.html, previewText: rendered.text});
   });
 
+  app.get('/api/admin/readme', requireAdmin, (_req, res) => {
+    const readmePath = path.resolve(ROOT_DIR, 'README.md');
+    let markdown = '';
+    try {
+      if (fs.existsSync(readmePath)) {
+        markdown = fs.readFileSync(readmePath, 'utf8');
+      }
+    } catch {
+      markdown = '';
+    }
+    res.json({markdown});
+  });
+
   app.get('/api/admin/settings', requireAdmin, (_req, res) => {
     const db = loadDatabase();
     res.json({
@@ -5411,7 +5801,22 @@ async function startServer() {
         payu: Boolean(process.env.PAYU_MERCHANT_SALT),
         instamojo: Boolean(process.env.INSTAMOJO_AUTH_TOKEN),
         shiprocket: Boolean(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD),
-        smtp: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+        smtp: Boolean(
+          (process.env.SMTP_HOST || db.settings.email.smtpHost) &&
+            (process.env.SMTP_USER || db.settings.email.smtpUser) &&
+            (process.env.SMTP_PASS ||
+              process.env.SENDGRID_API_KEY ||
+              process.env.RESEND_API_KEY ||
+              process.env.POSTMARK_SERVER_TOKEN ||
+              process.env.MAILERSEND_API_KEY),
+        ),
+        email_pass: Boolean(process.env.SMTP_PASS),
+        email_resend: Boolean(process.env.RESEND_API_KEY),
+        email_sendgrid: Boolean(process.env.SENDGRID_API_KEY),
+        email_brevo: Boolean(process.env.BREVO_API_KEY),
+        email_postmark: Boolean(process.env.POSTMARK_SERVER_TOKEN),
+        email_mailgun: Boolean(process.env.MAILGUN_API_KEY && process.env.MAILGUN_DOMAIN),
+        email_mailersend: Boolean(process.env.MAILERSEND_API_KEY),
         googleOAuth: Boolean(
           (process.env.GOOGLE_CLIENT_ID || '').trim() &&
             (process.env.GOOGLE_CLIENT_SECRET || '').trim(),

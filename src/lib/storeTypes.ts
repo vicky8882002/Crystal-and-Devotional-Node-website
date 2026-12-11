@@ -358,8 +358,12 @@ export interface EmailTemplateSet {
 
 export interface EmailConfig {
   enabled: boolean;
+  providerId?: string;
+  transportMode?: 'smtp' | 'api';
+  securityMode?: 'auto' | 'ssl_tls' | 'starttls' | 'none';
   fromName: string;
   fromEmail: string;
+  replyToEmail?: string;
   smtpHost: string;
   smtpPort: number;
   smtpUser: string;
@@ -419,6 +423,16 @@ export interface SummerBannerConfig {
   sidePaddingPx?: number;
 }
 
+export type CategoryBannerLayout = '1/1' | '1/2' | '1/3' | '1/4' | 'custom';
+
+export interface CategoryBannerRow {
+  id: string;
+  layout: CategoryBannerLayout;
+  fullScreen?: boolean;
+  enabled?: boolean;
+  banners: BannerBlock[];
+}
+
 export interface CategoryHighlight {
   id: string;
   name: string;
@@ -437,6 +451,7 @@ export interface CategoryHighlight {
   splitLeftBanner?: BannerBlock;
   splitRightBanner?: BannerBlock;
   fullBanner?: BannerBlock;
+  bannerRows?: CategoryBannerRow[];
 }
 
 export type MenuLinkType =
@@ -997,7 +1012,12 @@ export type BrandLogoDisplayMode =
 export interface BrandLogoStyleConfig {
   displayMode: BrandLogoDisplayMode;
   logoImageSizePx: number;
+  logoImageWidthPx?: number;
   logoIconSizePx: number;
+  logoPaddingTopPx?: number;
+  logoPaddingRightPx?: number;
+  logoPaddingBottomPx?: number;
+  logoPaddingLeftPx?: number;
   titleTextOverride?: string;
   subtitleTextOverride?: string;
   showSubtext?: boolean;

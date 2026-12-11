@@ -69,6 +69,8 @@ import {
   type BrandLogoDisplayMode,
   type BrandLogoPreset,
   type BrandLogoStyleConfig,
+  type CategoryBannerLayout,
+  type CategoryBannerRow,
   type CategoryHighlight,
   type CmsPostPage,
   type ContactInquiry,
@@ -122,8 +124,10 @@ import {
   ECOMMERCE_MENU_PRESETS,
   THEME_FONT_OPTIONS,
   buildEffectiveHomepageSections,
+  createDefaultBannerCardForCategory,
   createDefaultElementorSection,
   createDefaultElementorWidget,
+  getEffectiveCategoryBannerRows,
 } from '../lib/themeAndBuilder.ts';
 import {
   MENU_ARCHETYPES_10,
@@ -133,6 +137,13 @@ import {
   getMenuStylePreset,
   getSideMenuStylePreset,
 } from '../lib/designPresets.ts';
+import {
+  EMAIL_PROVIDER_GROUPS,
+  WORLDWIDE_EMAIL_PROVIDERS,
+  getEmailProviderPreset,
+  type EmailSecurityMode,
+  type EmailTransportPreference,
+} from '../lib/emailProviders.ts';
 import {
   ELEMENTOR_SECTION_PRESETS_8,
   createElementorPresetSection,
@@ -479,6 +490,9 @@ export function AdminPanel({
   const [selectedPhpFile, setSelectedPhpFile] = useState<string>('');
   const [copiedFile, setCopiedFile] = useState<string>('');
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [readmeModalOpen, setReadmeModalOpen] = useState(false);
+  const [readmeContent, setReadmeContent] = useState('');
+  const [loadingReadme, setLoadingReadme] = useState(false);
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [offerSearchQuery, setOfferSearchQuery] = useState('');
@@ -5083,15 +5097,78 @@ export function AdminPanel({
               savingSettings={savingSettings}
             />
 
-            {/* 0. Brand Logo & Server-Month Festival Backdrop */}
+            {/* 0. Store Identity, Brand Logo & Server-Month Festival Backdrop */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
               <div className="border-b border-[#F3ECE1] pb-3">
                 <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                  Store Logo &amp; Server-Month Festival Backdrop
+                  Store Identity, Brand Logo &amp; Server-Month Festival Backdrop
                 </h2>
                 <p className="text-xs text-[#6B5E52]">
-                  Customize your header/search Brand Logo and seasonal ambient effects (Dec =
-                  Christmas Falling Ice/Snow, Oct–Nov = Diwali Clay Diyas &amp; Lights, etc.).
+                  Manage your Website Name, Website Tagline, Header Image/Emblem Logo with 4-side
+                  padding, and seasonal ambient effects.
+                </p>
+              </div>
+
+              {/* Website Name & Website Tagline (Moved here from Store Settings) */}
+              <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Website Name (Linked Across Header, All Pages, SEO, Emails &amp; Invoices) *
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.websiteName}
+                      onChange={(e) => setSettings({...settings, websiteName: e.target.value})}
+                      placeholder="e.g. Advitya Sanatani"
+                      className="w-full px-3 py-2 text-sm font-semibold border border-[#E4D9C8] rounded-md bg-white"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-semibold text-[#4A3F35]">
+                        Website Tagline (Leave blank to hide tagline everywhere)
+                      </label>
+                      {(settings.websiteTagline ||
+                        settings.homepage.brandLogoStyle?.subtitleTextOverride) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              websiteTagline: '',
+                              homepage: {
+                                ...settings.homepage,
+                                brandLogoStyle: {
+                                  ...DEFAULT_BRAND_LOGO_STYLE,
+                                  ...(settings.homepage.brandLogoStyle || {}),
+                                  subtitleTextOverride: '',
+                                },
+                              },
+                            })
+                          }
+                          className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                        >
+                          Clear Tagline
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={settings.websiteTagline}
+                      onChange={(e) => setSettings({...settings, websiteTagline: e.target.value})}
+                      placeholder="Leave empty for no tagline text"
+                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-white"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#6B5E52]">
+                  {settings.websiteTagline.trim()
+                    ? `Active tagline shown in header, footer strip, and page titles: "${settings.websiteTagline.trim()}"`
+                    : 'Tagline is currently empty — no tagline text will appear in the header, footer, or page title.'}
+                  {settings.homepage.brandLogoStyle?.subtitleTextOverride?.trim()
+                    ? ` (Note: Header Logo Custom Subtext override "${settings.homepage.brandLogoStyle.subtitleTextOverride.trim()}" is currently active below.)`
+                    : ''}
                 </p>
               </div>
 
@@ -5146,6 +5223,29 @@ export function AdminPanel({
 
                     return (
                       <div className="space-y-4">
+                        {/* Quick Toggle: Replace Logo Text with Image Logo Only */}
+                        <label className="flex items-center justify-between gap-3 p-3 rounded-lg border border-[#DFC99B] bg-[#FAF7F2] cursor-pointer">
+                          <div>
+                            <p className="text-xs font-semibold text-[#1F1A16]">
+                              Replace Logo Text with Image Logo Only
+                            </p>
+                            <p className="text-[11px] text-[#6B5E52]">
+                              Hide Store Name &amp; Tagline text in the header and show only your
+                              uploaded Logo Image or chosen emblem.
+                            </p>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={activeLogoStyle.displayMode === 'image_only'}
+                            onChange={(e) =>
+                              patchLogoStyle({
+                                displayMode: e.target.checked ? 'image_only' : 'icon_with_text',
+                              })
+                            }
+                            className="w-4 h-4 accent-[#7A241D] shrink-0"
+                          />
+                        </label>
+
                         <div>
                           <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
                             Header Logo &amp; Text Display Layout
@@ -5154,7 +5254,7 @@ export function AdminPanel({
                             {(
                               [
                                 ['icon_with_text', 'Logo + Text'],
-                                ['image_only', 'Logo / Image Only'],
+                                ['image_only', 'Image Logo Only'],
                                 ['split_horizontal', '1/2 Logo | 1/2 Text'],
                                 ['split_vertical', 'Vertical Stack'],
                               ] as Array<[BrandLogoDisplayMode, string]>
@@ -5175,77 +5275,159 @@ export function AdminPanel({
                           </div>
                         </div>
 
-                        {/* Image & Icon Size Sliders */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
-                          <div>
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
-                              <span>Custom Logo Image Size</span>
-                              <span className="font-mono-tabular text-[#7A241D]">
-                                {activeLogoStyle.logoImageSizePx}px
-                              </span>
+                        {/* Image Height, Width, Icon Size & 4-Side Logo Padding */}
+                        <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                <span>Image Height</span>
+                                <span className="font-mono-tabular text-[#7A241D]">
+                                  {activeLogoStyle.logoImageSizePx}px
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="range"
+                                  min={20}
+                                  max={200}
+                                  value={activeLogoStyle.logoImageSizePx}
+                                  onChange={(e) =>
+                                    patchLogoStyle({logoImageSizePx: Number(e.target.value) || 40})
+                                  }
+                                  className="flex-1 accent-[#7A241D] cursor-pointer"
+                                />
+                                <input
+                                  type="number"
+                                  min={20}
+                                  max={220}
+                                  value={activeLogoStyle.logoImageSizePx}
+                                  onChange={(e) =>
+                                    patchLogoStyle({
+                                      logoImageSizePx: Math.max(
+                                        20,
+                                        Math.min(220, Number(e.target.value) || 40),
+                                      ),
+                                    })
+                                  }
+                                  className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
+                                />
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="range"
-                                min={24}
-                                max={160}
-                                value={activeLogoStyle.logoImageSizePx}
-                                onChange={(e) =>
-                                  patchLogoStyle({logoImageSizePx: Number(e.target.value) || 40})
-                                }
-                                className="flex-1 accent-[#7A241D] cursor-pointer"
-                              />
-                              <input
-                                type="number"
-                                min={20}
-                                max={180}
-                                value={activeLogoStyle.logoImageSizePx}
-                                onChange={(e) =>
-                                  patchLogoStyle({
-                                    logoImageSizePx: Math.max(
-                                      20,
-                                      Math.min(180, Number(e.target.value) || 40),
-                                    ),
-                                  })
-                                }
-                                className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
-                              />
+
+                            <div>
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                <span>Image Width (0=Auto)</span>
+                                <span className="font-mono-tabular text-[#7A241D]">
+                                  {(activeLogoStyle.logoImageWidthPx || 0) > 0
+                                    ? `${activeLogoStyle.logoImageWidthPx}px`
+                                    : 'Auto'}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={360}
+                                  value={activeLogoStyle.logoImageWidthPx || 0}
+                                  onChange={(e) =>
+                                    patchLogoStyle({logoImageWidthPx: Number(e.target.value) || 0})
+                                  }
+                                  className="flex-1 accent-[#7A241D] cursor-pointer"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={480}
+                                  value={activeLogoStyle.logoImageWidthPx || 0}
+                                  onChange={(e) =>
+                                    patchLogoStyle({
+                                      logoImageWidthPx: Math.max(
+                                        0,
+                                        Math.min(480, Number(e.target.value) || 0),
+                                      ),
+                                    })
+                                  }
+                                  className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                <span>Emblem Icon Size</span>
+                                <span className="font-mono-tabular text-[#7A241D]">
+                                  {activeLogoStyle.logoIconSizePx}px
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="range"
+                                  min={16}
+                                  max={96}
+                                  value={activeLogoStyle.logoIconSizePx}
+                                  onChange={(e) =>
+                                    patchLogoStyle({logoIconSizePx: Number(e.target.value) || 24})
+                                  }
+                                  className="flex-1 accent-[#7A241D] cursor-pointer"
+                                />
+                                <input
+                                  type="number"
+                                  min={14}
+                                  max={110}
+                                  value={activeLogoStyle.logoIconSizePx}
+                                  onChange={(e) =>
+                                    patchLogoStyle({
+                                      logoIconSizePx: Math.max(
+                                        14,
+                                        Math.min(110, Number(e.target.value) || 24),
+                                      ),
+                                    })
+                                  }
+                                  className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
+                                />
+                              </div>
                             </div>
                           </div>
 
-                          <div>
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-[#4A3F35] mb-1">
-                              <span>Sacred Icon Emblem Size</span>
-                              <span className="font-mono-tabular text-[#7A241D]">
-                                {activeLogoStyle.logoIconSizePx}px
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="range"
-                                min={16}
-                                max={96}
-                                value={activeLogoStyle.logoIconSizePx}
-                                onChange={(e) =>
-                                  patchLogoStyle({logoIconSizePx: Number(e.target.value) || 24})
-                                }
-                                className="flex-1 accent-[#7A241D] cursor-pointer"
-                              />
-                              <input
-                                type="number"
-                                min={14}
-                                max={110}
-                                value={activeLogoStyle.logoIconSizePx}
-                                onChange={(e) =>
-                                  patchLogoStyle({
-                                    logoIconSizePx: Math.max(
-                                      14,
-                                      Math.min(110, Number(e.target.value) || 24),
-                                    ),
-                                  })
-                                }
-                                className="w-14 px-1.5 py-1 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white text-right"
-                              />
+                          {/* Top / Right / Bottom / Left Logo Padding */}
+                          <div className="pt-2 border-t border-[#E4D9C8]">
+                            <p className="text-[11px] font-semibold text-[#4A3F35] mb-1.5">
+                              Logo Padding (Top, Right, Bottom, Left in px)
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {(
+                                [
+                                  ['logoPaddingTopPx', 'Top'],
+                                  ['logoPaddingRightPx', 'Right'],
+                                  ['logoPaddingBottomPx', 'Bottom'],
+                                  ['logoPaddingLeftPx', 'Left'],
+                                ] as Array<[keyof BrandLogoStyleConfig, string]>
+                              ).map(([padKey, padLabel]) => (
+                                <label
+                                  key={padKey}
+                                  className="flex items-center justify-between gap-1 px-2 py-1.5 rounded border border-[#E4D9C8] bg-white text-xs"
+                                >
+                                  <span className="text-[11px] font-semibold text-[#6B5E52]">
+                                    {padLabel}
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={80}
+                                    value={Number(activeLogoStyle[padKey] ?? 0)}
+                                    onChange={(e) =>
+                                      patchLogoStyle({
+                                        [padKey]: Math.max(
+                                          0,
+                                          Math.min(80, Number(e.target.value) || 0),
+                                        ),
+                                      } as Partial<BrandLogoStyleConfig>)
+                                    }
+                                    className="w-12 text-right font-mono-tabular bg-transparent"
+                                  />
+                                  <span className="text-[10px] text-[#6B5E52]">px</span>
+                                </label>
+                              ))}
                             </div>
                           </div>
                         </div>
@@ -5553,10 +5735,16 @@ export function AdminPanel({
                 </div>
 
                 <div className="lg:col-span-5 space-y-4">
-                  <div className="space-y-2.5 p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8]">
-                    <label className="block text-xs font-semibold text-[#4A3F35]">
-                      Store Brand Icon Preset or Custom Image Upload
-                    </label>
+                  <div className="space-y-3 p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8]">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#4A3F35]">
+                        Store Emblem Preset or Replace with Custom Image Logo
+                      </label>
+                      <p className="text-[11px] text-[#6B5E52] mt-0.5">
+                        Upload any PNG/JPG/WebP/SVG logo image (or paste URL) and optionally switch
+                        directly to Image Logo Only to replace logo text.
+                      </p>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -5565,7 +5753,7 @@ export function AdminPanel({
                           ['om', 'Om (ॐ)'],
                           ['cross', 'Cross'],
                           ['tarot', 'Tarot Arcana'],
-                          ['custom', 'Custom Image URL'],
+                          ['custom', 'Custom Image Logo'],
                         ] as Array<[BrandLogoPreset, string]>
                       ).map(([presetKey, presetLabel]) => (
                         <button
@@ -5592,11 +5780,13 @@ export function AdminPanel({
                       ))}
                     </div>
                     <div className="flex flex-wrap gap-2 pt-1">
-                      <label className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
-                        {uploadingTarget === 'brand-logo' ? 'Uploading...' : 'Upload Logo (PNG/JPG/WebP)'}
+                      <label className="px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer">
+                        {uploadingTarget === 'brand-logo'
+                          ? 'Uploading...'
+                          : 'Upload Logo Image (PNG/JPG/WebP)'}
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
                           onChange={(e) =>
                             handleCmsImageUpload('brand-logo', e, (url) =>
                               setSettings((prev) =>
@@ -5616,6 +5806,34 @@ export function AdminPanel({
                           className="sr-only"
                         />
                       </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              brandLogoStyle: {
+                                ...DEFAULT_BRAND_LOGO_STYLE,
+                                ...(settings.homepage.brandLogoStyle || {}),
+                                displayMode:
+                                  settings.homepage.brandLogoStyle?.displayMode === 'image_only'
+                                    ? 'icon_with_text'
+                                    : 'image_only',
+                              },
+                            },
+                          })
+                        }
+                        className={`px-3 py-1.5 text-xs font-semibold border rounded cursor-pointer ${
+                          settings.homepage.brandLogoStyle?.displayMode === 'image_only'
+                            ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+                            : 'bg-white text-[#1F1A16] border-[#CDBEAA] hover:border-[#7A241D]'
+                        }`}
+                      >
+                        {settings.homepage.brandLogoStyle?.displayMode === 'image_only'
+                          ? 'Text Hidden (Image Only Active)'
+                          : 'Hide Text & Show Image Only'}
+                      </button>
                       {settings.homepage.brandLogoUrl && (
                         <button
                           type="button"
@@ -5650,7 +5868,7 @@ export function AdminPanel({
                           },
                         })
                       }
-                      placeholder="Optional custom logo URL or /uploads/..."
+                      placeholder="Paste custom logo image URL or /uploads/..."
                       className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
                     />
                   </div>
@@ -8124,8 +8342,8 @@ export function AdminPanel({
                 Categories &amp; Alternating Section Banners
               </h1>
               <p className="text-sm text-[#6B5E52]">
-                Create or rename product categories and customize the 1/2 + 1/2 split banners and
-                1 full-width banner displayed below each category on the homepage.
+                Create or rename product categories and build flexible alternating section banner
+                rows (Full Screen 1/1, 1/2 + 1/2, 1/3 × 3, 1/4 × 4, or custom multi-column rows).
               </p>
             </div>
 
@@ -8224,21 +8442,6 @@ export function AdminPanel({
                     ...settings,
                     homepage: {...settings.homepage, categories: nextCats},
                   });
-                };
-
-                const updateCatBanner = (
-                  key: 'splitLeftBanner' | 'splitRightBanner' | 'fullBanner',
-                  patch: Partial<BannerBlock>,
-                ) => {
-                  const existingBanner: BannerBlock = cat[key] || {
-                    eyebrow: cat.name,
-                    title: cat.name,
-                    subtitle: cat.subtitle,
-                    ctaLabel: `Shop ${cat.name}`,
-                    targetCategory: cat.name,
-                    imageUrl: cat.imageUrl,
-                  };
-                  updateCatField({[key]: {...existingBanner, ...patch}});
                 };
 
                 const moveCategory = (from: number, to: number) => {
@@ -8483,111 +8686,431 @@ export function AdminPanel({
                       )}
                     </div>
 
-                    {/* 1/2 Left, 1/2 Right & 1 Full Banner editors (Image OR Video) */}
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
-                      {(
-                        [
-                          {key: 'splitLeftBanner', label: '1/2 Left Banner'},
-                          {key: 'splitRightBanner', label: '1/2 Right Banner'},
-                          {key: 'fullBanner', label: '1 Full-Width ("Whole") Banner'},
-                        ] as const
-                      ).map(({key, label}) => {
-                        const b = cat[key];
-                        return (
-                          <div
-                            key={key}
-                            className="p-3.5 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7A241D]">
-                                {label}
-                              </p>
-                              <div className="flex gap-1">
-                                {(['image', 'video'] as BannerMediaType[]).map((mode) => (
-                                  <button
-                                    key={mode}
-                                    type="button"
-                                    onClick={() => updateCatBanner(key, {mediaType: mode})}
-                                    className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
-                                      (b?.mediaType || 'image') === mode
-                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                                        : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
-                                    }`}
-                                  >
-                                    {mode}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="aspect-[16/9] rounded overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
-                              <BannerMedia
-                                mediaType={b?.mediaType}
-                                imageUrl={b?.imageUrl || cat.imageUrl}
-                                videoUrl={b?.videoUrl}
-                                alt={b?.title || cat.name}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <label className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-[#CDBEAA] rounded cursor-pointer">
-                              <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
-                              <span>
-                                {uploadingTarget === `${cat.id}-${key}`
-                                  ? 'Uploading...'
-                                  : 'Upload Image or Video'}
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                                onChange={(e) =>
-                                  handleCmsMediaUpload(`${cat.id}-${key}`, e, (url, mediaType) =>
-                                    updateCatBanner(key, {
-                                      mediaType,
-                                      ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
-                                    }),
-                                  )
-                                }
-                                className="sr-only"
-                              />
-                            </label>
-                            <input
-                              type="text"
-                              value={b?.mediaType === 'video' ? b?.videoUrl || '' : b?.imageUrl || ''}
-                              placeholder="Image or MP4/WebM URL"
-                              onChange={(e) =>
-                                updateCatBanner(
-                                  key,
-                                  b?.mediaType === 'video'
-                                    ? {videoUrl: e.target.value}
-                                    : {imageUrl: e.target.value},
-                                )
-                              }
-                              className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <input
-                              type="text"
-                              value={b?.title || ''}
-                              placeholder="Banner Headline"
-                              onChange={(e) => updateCatBanner(key, {title: e.target.value})}
-                              className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <input
-                              type="text"
-                              value={b?.subtitle || ''}
-                              placeholder="Banner Subtitle"
-                              onChange={(e) => updateCatBanner(key, {subtitle: e.target.value})}
-                              className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <input
-                              type="text"
-                              value={b?.ctaLabel || ''}
-                              placeholder="Button Text"
-                              onChange={(e) => updateCatBanner(key, {ctaLabel: e.target.value})}
-                              className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                            />
-                          </div>
+                    {/* Flexible Multi-Column Alternating Section Banner Builder (1/1 Full, 1/2, 1/3, 1/4, Custom + Rows) */}
+                    {(() => {
+                      const bannerRows = getEffectiveCategoryBannerRows(cat);
+                      const commitRows = (nextRows: CategoryBannerRow[]) => {
+                        const firstMulti = nextRows.find((r) => r.layout !== '1/1' && r.banners.length >= 2);
+                        const firstFull = nextRows.find((r) => r.layout === '1/1' && r.banners[0]);
+                        updateCatField({
+                          bannerRows: nextRows,
+                          splitLeftBanner: firstMulti?.banners[0] ?? cat.splitLeftBanner,
+                          splitRightBanner: firstMulti?.banners[1] ?? cat.splitRightBanner,
+                          fullBanner: firstFull?.banners[0] ?? cat.fullBanner,
+                        });
+                      };
+
+                      const addBannerRowPreset = (layout: CategoryBannerLayout) => {
+                        const countMap: Record<CategoryBannerLayout, number> = {
+                          '1/1': 1,
+                          '1/2': 2,
+                          '1/3': 3,
+                          '1/4': 4,
+                          custom: 5,
+                        };
+                        const count = countMap[layout] || 2;
+                        const rowId = `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                        const banners: BannerBlock[] = Array.from({length: count}).map((_, bIdx) =>
+                          createDefaultBannerCardForCategory(cat, bIdx + 1),
                         );
-                      })}
-                    </div>
+                        commitRows([
+                          ...bannerRows,
+                          {
+                            id: rowId,
+                            layout,
+                            fullScreen: layout === '1/1',
+                            enabled: true,
+                            banners,
+                          },
+                        ]);
+                      };
+
+                      const moveBannerRow = (fromIdx: number, toIdx: number) => {
+                        if (toIdx < 0 || toIdx >= bannerRows.length) return;
+                        const copy = [...bannerRows];
+                        const [moved] = copy.splice(fromIdx, 1);
+                        copy.splice(toIdx, 0, moved);
+                        commitRows(copy);
+                      };
+
+                      const updateRowAt = (rIdx: number, patch: Partial<CategoryBannerRow>) => {
+                        commitRows(
+                          bannerRows.map((r, i) => (i === rIdx ? {...r, ...patch} : r)),
+                        );
+                      };
+
+                      const changeRowLayout = (rIdx: number, nextLayout: CategoryBannerLayout) => {
+                        const row = bannerRows[rIdx];
+                        if (!row) return;
+                        const targetCountMap: Record<CategoryBannerLayout, number> = {
+                          '1/1': 1,
+                          '1/2': 2,
+                          '1/3': 3,
+                          '1/4': 4,
+                          custom: Math.max(2, row.banners.length),
+                        };
+                        const desired = targetCountMap[nextLayout];
+                        const nextBanners = [...row.banners];
+                        while (nextBanners.length < desired) {
+                          nextBanners.push(
+                            createDefaultBannerCardForCategory(cat, nextBanners.length + 1),
+                          );
+                        }
+                        updateRowAt(rIdx, {
+                          layout: nextLayout,
+                          banners:
+                            nextLayout === 'custom' ? nextBanners : nextBanners.slice(0, desired),
+                          fullScreen: nextLayout === '1/1' ? row.fullScreen !== false : row.fullScreen,
+                        });
+                      };
+
+                      const addColumnBannerToRow = (rIdx: number) => {
+                        const row = bannerRows[rIdx];
+                        if (!row) return;
+                        const nextBanners = [
+                          ...row.banners,
+                          createDefaultBannerCardForCategory(cat, row.banners.length + 1),
+                        ];
+                        const nextLayout: CategoryBannerLayout =
+                          nextBanners.length === 1
+                            ? '1/1'
+                            : nextBanners.length === 2
+                              ? '1/2'
+                              : nextBanners.length === 3
+                                ? '1/3'
+                                : nextBanners.length === 4
+                                  ? '1/4'
+                                  : 'custom';
+                        updateRowAt(rIdx, {
+                          layout: nextLayout,
+                          banners: nextBanners,
+                        });
+                      };
+
+                      const removeColumnBannerFromRow = (rIdx: number, bIdx: number) => {
+                        const row = bannerRows[rIdx];
+                        if (!row || row.banners.length <= 1) return;
+                        const nextBanners = row.banners.filter((_, i) => i !== bIdx);
+                        const nextLayout: CategoryBannerLayout =
+                          nextBanners.length === 1
+                            ? '1/1'
+                            : nextBanners.length === 2
+                              ? '1/2'
+                              : nextBanners.length === 3
+                                ? '1/3'
+                                : nextBanners.length === 4
+                                  ? '1/4'
+                                  : 'custom';
+                        updateRowAt(rIdx, {layout: nextLayout, banners: nextBanners});
+                      };
+
+                      const updateBannerCardAt = (
+                        rIdx: number,
+                        bIdx: number,
+                        patch: Partial<BannerBlock>,
+                      ) => {
+                        const row = bannerRows[rIdx];
+                        if (!row) return;
+                        updateRowAt(rIdx, {
+                          banners: row.banners.map((b, i) => (i === bIdx ? {...b, ...patch} : b)),
+                        });
+                      };
+
+                      return (
+                        <div className="pt-2 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+                            <div>
+                              <p className="text-xs font-semibold text-[#1F1A16]">
+                                Alternating Section Banner Rows ({bannerRows.length} row
+                                {bannerRows.length === 1 ? '' : 's'})
+                              </p>
+                              <p className="text-[11px] text-[#6B5E52]">
+                                Add Full Screen (1/1), 1/2 + 1/2, 1/3 × 3, 1/4 × 4, or custom
+                                multi-column banner rows under &ldquo;{cat.name}&rdquo;. Click +
+                                inside any row to add more columns.
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(
+                                [
+                                  ['1/1', '+ Full Screen (1/1)'],
+                                  ['1/2', '+ 1/2 + 1/2'],
+                                  ['1/3', '+ 1/3 × 3'],
+                                  ['1/4', '+ 1/4 × 4'],
+                                  ['custom', '+ 5 Col / Custom'],
+                                ] as Array<[CategoryBannerLayout, string]>
+                              ).map(([layoutKey, btnLabel]) => (
+                                <button
+                                  key={layoutKey}
+                                  type="button"
+                                  onClick={() => addBannerRowPreset(layoutKey)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white text-[#7A241D] border border-[#DFC99B] hover:bg-[#7A241D] hover:text-white rounded cursor-pointer transition-colors"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>{btnLabel.replace(/^\+\s*/, '')}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {bannerRows.length === 0 && (
+                            <div className="p-4 rounded-lg border border-dashed border-[#CDBEAA] bg-[#FAF7F2] text-center text-xs text-[#6B5E52]">
+                              No section banner rows added for this category yet. Use the + layout
+                              buttons above to add Full Screen, 1/2, 1/3, or 1/4 banner rows.
+                            </div>
+                          )}
+
+                          {bannerRows.map((row, rIdx) => {
+                            const gridClass =
+                              row.layout === '1/1'
+                                ? 'grid-cols-1'
+                                : row.layout === '1/2'
+                                  ? 'grid-cols-1 lg:grid-cols-2'
+                                  : row.layout === '1/3'
+                                    ? 'grid-cols-1 md:grid-cols-3'
+                                    : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4';
+                            return (
+                              <div
+                                key={row.id}
+                                className="p-4 rounded-xl border border-[#DFC99B] bg-[#FAF7F2] space-y-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4D9C8] pb-2.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7A241D]">
+                                      Row {rIdx + 1}
+                                    </span>
+                                    <select
+                                      value={row.layout}
+                                      onChange={(e) =>
+                                        changeRowLayout(rIdx, e.target.value as CategoryBannerLayout)
+                                      }
+                                      className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-white"
+                                    >
+                                      <option value="1/1">Full Screen / 1 Column (1/1)</option>
+                                      <option value="1/2">2 Columns (1/2 + 1/2)</option>
+                                      <option value="1/3">3 Columns (1/3 × 3)</option>
+                                      <option value="1/4">4 Columns (1/4 × 4)</option>
+                                      <option value="custom">
+                                        Custom ({row.banners.length} Columns)
+                                      </option>
+                                    </select>
+                                    <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1F1A16] px-2 py-1 rounded border border-[#E4D9C8] bg-white cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(row.fullScreen)}
+                                        onChange={(e) =>
+                                          updateRowAt(rIdx, {fullScreen: e.target.checked})
+                                        }
+                                        className="accent-[#7A241D]"
+                                      />
+                                      <span>Full Screen Edge-to-Edge</span>
+                                    </label>
+                                    <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1F1A16] px-2 py-1 rounded border border-[#E4D9C8] bg-white cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={row.enabled !== false}
+                                        onChange={(e) =>
+                                          updateRowAt(rIdx, {enabled: e.target.checked})
+                                        }
+                                        className="accent-[#7A241D]"
+                                      />
+                                      <span>Active</span>
+                                    </label>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => addColumnBannerToRow(rIdx)}
+                                      title="Add one more banner card to this row"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white text-[#7A241D] border border-[#DFC99B] hover:bg-[#7A241D] hover:text-white rounded cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add Banner</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={rIdx === 0}
+                                      onClick={() => moveBannerRow(rIdx, rIdx - 1)}
+                                      className="p-1.5 border border-[#E4D9C8] rounded bg-white disabled:opacity-40 cursor-pointer"
+                                      aria-label="Move banner row up"
+                                    >
+                                      <ArrowUp className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={rIdx === bannerRows.length - 1}
+                                      onClick={() => moveBannerRow(rIdx, rIdx + 1)}
+                                      className="p-1.5 border border-[#E4D9C8] rounded bg-white disabled:opacity-40 cursor-pointer"
+                                      aria-label="Move banner row down"
+                                    >
+                                      <ArrowDown className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        commitRows(bannerRows.filter((_, i) => i !== rIdx))
+                                      }
+                                      className="p-1.5 border border-[#E4D9C8] rounded bg-white text-[#7A241D] hover:bg-[#FCEEEB] cursor-pointer"
+                                      aria-label="Delete banner row"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className={`grid ${gridClass} gap-3`}>
+                                  {row.banners.map((b, bIdx) => (
+                                    <div
+                                      key={`${row.id}-b-${bIdx}`}
+                                      className="p-3 bg-white border border-[#E4D9C8] rounded-lg space-y-2"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#7A241D]">
+                                          Banner {bIdx + 1} / {row.banners.length}
+                                        </p>
+                                        <div className="flex items-center gap-1">
+                                          {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                                            <button
+                                              key={mode}
+                                              type="button"
+                                              onClick={() =>
+                                                updateBannerCardAt(rIdx, bIdx, {mediaType: mode})
+                                              }
+                                              className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
+                                                (b.mediaType || 'image') === mode
+                                                  ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                                  : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                              }`}
+                                            >
+                                              {mode}
+                                            </button>
+                                          ))}
+                                          {row.banners.length > 1 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => removeColumnBannerFromRow(rIdx, bIdx)}
+                                              title="Remove this banner from row"
+                                              className="p-1 text-[#7A241D] hover:bg-[#FCEEEB] rounded cursor-pointer"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="aspect-[16/9] rounded overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                                        <BannerMedia
+                                          mediaType={b.mediaType}
+                                          imageUrl={b.imageUrl || cat.imageUrl}
+                                          videoUrl={b.videoUrl}
+                                          alt={b.title || cat.name}
+                                          className="w-full h-full object-cover"
+                                        />
+                                      </div>
+
+                                      <label className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer">
+                                        <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
+                                        <span>
+                                          {uploadingTarget === `${cat.id}-${row.id}-${bIdx}`
+                                            ? 'Uploading...'
+                                            : 'Upload Image or Video'}
+                                        </span>
+                                        <input
+                                          type="file"
+                                          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                                          onChange={(e) =>
+                                            handleCmsMediaUpload(
+                                              `${cat.id}-${row.id}-${bIdx}`,
+                                              e,
+                                              (url, mediaType) =>
+                                                updateBannerCardAt(rIdx, bIdx, {
+                                                  mediaType,
+                                                  ...(mediaType === 'video'
+                                                    ? {videoUrl: url}
+                                                    : {imageUrl: url}),
+                                                }),
+                                            )
+                                          }
+                                          className="sr-only"
+                                        />
+                                      </label>
+
+                                      <input
+                                        type="text"
+                                        value={
+                                          b.mediaType === 'video' ? b.videoUrl || '' : b.imageUrl || ''
+                                        }
+                                        placeholder="Image or MP4/WebM URL"
+                                        onChange={(e) =>
+                                          updateBannerCardAt(
+                                            rIdx,
+                                            bIdx,
+                                            b.mediaType === 'video'
+                                              ? {videoUrl: e.target.value}
+                                              : {imageUrl: e.target.value},
+                                          )
+                                        }
+                                        className="w-full px-2.5 py-1 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={b.eyebrow || ''}
+                                        placeholder="Eyebrow Label (optional)"
+                                        onChange={(e) =>
+                                          updateBannerCardAt(rIdx, bIdx, {eyebrow: e.target.value})
+                                        }
+                                        className="w-full px-2.5 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={b.title || ''}
+                                        placeholder="Banner Headline"
+                                        onChange={(e) =>
+                                          updateBannerCardAt(rIdx, bIdx, {title: e.target.value})
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={b.subtitle || ''}
+                                        placeholder="Banner Subtitle"
+                                        onChange={(e) =>
+                                          updateBannerCardAt(rIdx, bIdx, {subtitle: e.target.value})
+                                        }
+                                        className="w-full px-2.5 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                      />
+                                      <div className="grid grid-cols-2 gap-1.5">
+                                        <input
+                                          type="text"
+                                          value={b.ctaLabel || ''}
+                                          placeholder="Button Text"
+                                          onChange={(e) =>
+                                            updateBannerCardAt(rIdx, bIdx, {ctaLabel: e.target.value})
+                                          }
+                                          className="w-full px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={b.targetCategory || ''}
+                                          placeholder="Target slug or /url"
+                                          onChange={(e) =>
+                                            updateBannerCardAt(rIdx, bIdx, {
+                                              targetCategory: e.target.value,
+                                            })
+                                          }
+                                          className="w-full px-2 py-1 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                        />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -9968,35 +10491,26 @@ export function AdminPanel({
               </button>
             </div>
 
-            {/* Global Website Name & Catalog/Geo Toggles */}
+            {/* Global Catalog & Geo Behavior (Website Name & Tagline moved to Homepage CMS) */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
-                Website Name &amp; Global Catalog Behavior
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Website Name (Linked Across All Pages, SEO, Emails &amp; Invoices) *
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.websiteName}
-                    onChange={(e) => setSettings({...settings, websiteName: e.target.value})}
-                    placeholder="e.g. Advitya Sanatani"
-                    className="w-full px-3 py-2 text-sm font-semibold border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    Website Tagline
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.websiteTagline}
-                    onChange={(e) => setSettings({...settings, websiteTagline: e.target.value})}
-                    placeholder="Sacred Devotionals & Lab-Certified Himalayan Crystals"
-                    className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
-                  />
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-2.5">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  Global Catalog &amp; Geo Behavior
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-[#6B5E52]">
+                    Site: <strong className="text-[#1F1A16]">{settings.websiteName}</strong>
+                    {settings.websiteTagline.trim()
+                      ? ` · "${settings.websiteTagline.trim()}"`
+                      : ' (No tagline)'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('homepage')}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer"
+                  >
+                    Edit Site Name &amp; Tagline in Homepage CMS
+                  </button>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
@@ -10431,247 +10945,564 @@ export function AdminPanel({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: SMTP Settings + Test Email */}
+              {/* Left: Worldwide Email Provider & SMTP Settings + Test Email */}
               <div className="lg:col-span-6 space-y-6">
-                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
-                      <Mail className="w-4 h-4 text-[#9A6F26]" />
-                      <span>SMTP Email Settings</span>
-                    </h2>
-                    <button
-                      type="button"
-                      disabled={savingSettings}
-                      onClick={() => handleSaveSettings(settings)}
-                      className="px-4 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] rounded cursor-pointer"
-                    >
-                      Save SMTP
-                    </button>
-                  </div>
+                {(() => {
+                  const selectedProvider = getEmailProviderPreset(
+                    settings.email.providerId || 'custom_smtp',
+                  );
+                  const apiEnvActive = Boolean(
+                    (selectedProvider.id === 'resend' && envSecrets.email_resend) ||
+                      (selectedProvider.id === 'sendgrid' && envSecrets.email_sendgrid) ||
+                      (selectedProvider.id === 'brevo' && envSecrets.email_brevo) ||
+                      (selectedProvider.id === 'postmark' && envSecrets.email_postmark) ||
+                      (selectedProvider.id === 'mailgun' && envSecrets.email_mailgun) ||
+                      (selectedProvider.id === 'mailersend' && envSecrets.email_mailersend),
+                  );
+                  const transportMode: EmailTransportPreference =
+                    settings.email.transportMode === 'api' && selectedProvider.supportsHttpApi
+                      ? 'api'
+                      : 'smtp';
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        From Name
-                      </label>
-                      <input
-                        type="text"
-                        value={settings.email.fromName}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            email: {...settings.email, fromName: e.target.value},
-                          })
-                        }
-                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        From Email
-                      </label>
-                      <input
-                        type="email"
-                        value={settings.email.fromEmail}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            email: {...settings.email, fromEmail: e.target.value},
-                          })
-                        }
-                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        SMTP Host
-                      </label>
-                      <input
-                        type="text"
-                        value={settings.email.smtpHost}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            email: {...settings.email, smtpHost: e.target.value},
-                          })
-                        }
-                        placeholder="smtp.gmail.com"
-                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        SMTP Port &amp; User
-                      </label>
-                      <div className="flex gap-2">
+                  const openReadmeViewer = async () => {
+                    setReadmeModalOpen(true);
+                    if (readmeContent) return;
+                    setLoadingReadme(true);
+                    try {
+                      const res = await fetch('/api/admin/readme', {
+                        headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+                        credentials: 'include',
+                      });
+                      const d = (await res.json()) as {markdown?: string};
+                      setReadmeContent(d.markdown || 'README.md not found.');
+                    } catch {
+                      setReadmeContent('Unable to load README.md.');
+                    } finally {
+                      setLoadingReadme(false);
+                    }
+                  };
+
+                  return (
+                    <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                            <Mail className="w-4 h-4 text-[#9A6F26]" />
+                            <span>SMTP &amp; Worldwide Email Provider Settings</span>
+                          </h2>
+                          <p className="text-[11px] text-[#6B5E52]">
+                            Select any global email provider to auto-fill SMTP host, port, TLS, and
+                            env requirements.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] cursor-pointer px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.enabled !== false}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, enabled: e.target.checked},
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>{settings.email.enabled !== false ? 'Active' : 'Paused'}</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={openReadmeViewer}
+                            className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer"
+                          >
+                            README &amp; Env Guide
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSettings}
+                            onClick={() => handleSaveSettings(settings)}
+                            className="px-4 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] rounded cursor-pointer"
+                          >
+                            Save Email
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Provider Selector Dropdown + Region Variant */}
+                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#DFC99B] space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className={selectedProvider.hostVariants ? '' : 'sm:col-span-2'}>
+                            <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                              Select Worldwide Email Service Provider
+                            </label>
+                            <select
+                              value={selectedProvider.id}
+                              onChange={(e) => {
+                                const preset = getEmailProviderPreset(e.target.value);
+                                const literalUsers = ['apikey', 'resend', 'emailapikey', 'SMTP_Injection'];
+                                const currentU = (settings.email.smtpUser || '').trim();
+                                const autoUser = literalUsers.includes(preset.defaultSmtpUserHint)
+                                  ? preset.defaultSmtpUserHint
+                                  : preset.id !== 'custom_smtp' && literalUsers.includes(currentU)
+                                    ? ''
+                                    : settings.email.smtpUser;
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    providerId: preset.id,
+                                    smtpHost:
+                                      preset.id === 'custom_smtp'
+                                        ? settings.email.smtpHost
+                                        : preset.smtpHost,
+                                    smtpPort: preset.smtpPort,
+                                    securityMode: preset.securityMode,
+                                    transportMode:
+                                      settings.email.transportMode === 'api' &&
+                                      preset.supportsHttpApi
+                                        ? 'api'
+                                        : 'smtp',
+                                    smtpUser: autoUser,
+                                  },
+                                });
+                              }}
+                              className="w-full px-3 py-2 text-xs font-semibold border border-[#CDBEAA] rounded bg-white text-[#1F1A16]"
+                            >
+                              {EMAIL_PROVIDER_GROUPS.map((groupName) => (
+                                <optgroup key={groupName} label={groupName}>
+                                  {WORLDWIDE_EMAIL_PROVIDERS.filter(
+                                    (p) => p.group === groupName,
+                                  ).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name} ({p.regionLabel})
+                                      {p.supportsHttpApi ? ' · SMTP + REST API' : ''}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                          </div>
+
+                          {selectedProvider.hostVariants && (
+                            <div>
+                              <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                Server Region / Endpoint
+                              </label>
+                              <select
+                                value={settings.email.smtpHost}
+                                onChange={(e) => {
+                                  const variant = selectedProvider.hostVariants?.find(
+                                    (v) => v.host === e.target.value,
+                                  );
+                                  setSettings({
+                                    ...settings,
+                                    email: {
+                                      ...settings.email,
+                                      smtpHost: e.target.value,
+                                      smtpPort: variant?.port || settings.email.smtpPort,
+                                    },
+                                  });
+                                }}
+                                className="w-full px-3 py-2 text-xs border border-[#CDBEAA] rounded bg-white"
+                              >
+                                {selectedProvider.hostVariants.map((v) => (
+                                  <option key={v.host} value={v.host}>
+                                    {v.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Transport Mode & Encryption */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              Delivery Transport Method
+                            </label>
+                            <select
+                              value={transportMode}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    transportMode: e.target.value as EmailTransportPreference,
+                                  },
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                            >
+                              <option value="smtp">SMTP Relay (Port 465 / 587 / 2525)</option>
+                              <option value="api" disabled={!selectedProvider.supportsHttpApi}>
+                                {selectedProvider.supportsHttpApi
+                                  ? 'Cloud HTTPS REST API (Port 443 · Recommended on Cloud)'
+                                  : 'Cloud REST API (Not used by this SMTP provider)'}
+                              </option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              TLS / SSL Encryption Mode
+                            </label>
+                            <select
+                              value={settings.email.securityMode || 'auto'}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    securityMode: e.target.value as EmailSecurityMode,
+                                  },
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                            >
+                              <option value="auto">Auto (465 = SSL, 587/2525 = STARTTLS)</option>
+                              <option value="ssl_tls">SSL / TLS (Direct Implicit TLS · Port 465)</option>
+                              <option value="starttls">STARTTLS (Explicit TLS · Port 587 / 2525)</option>
+                              <option value="none">No Encryption (Internal Local Relay Only)</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            From Name
+                          </label>
+                          <input
+                            type="text"
+                            value={settings.email.fromName}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {...settings.email, fromName: e.target.value},
+                              })
+                            }
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            From Email (Use Verified Domain for DMARC)
+                          </label>
+                          <input
+                            type="email"
+                            value={settings.email.fromEmail}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {...settings.email, fromEmail: e.target.value},
+                              })
+                            }
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            Reply-To Email (Optional Support Inbox)
+                          </label>
+                          <input
+                            type="email"
+                            value={settings.email.replyToEmail || ''}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {...settings.email, replyToEmail: e.target.value},
+                              })
+                            }
+                            placeholder="support@yourdomain.com"
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            SMTP Host
+                          </label>
+                          <input
+                            type="text"
+                            value={settings.email.smtpHost}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {...settings.email, smtpHost: e.target.value},
+                              })
+                            }
+                            placeholder={selectedProvider.smtpHost || 'smtp.yourdomain.com'}
+                            className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            SMTP Port &amp; Username
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="number"
+                              value={settings.email.smtpPort}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, smtpPort: Number(e.target.value || 587)},
+                                })
+                              }
+                              className="w-24 px-2.5 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                            />
+                            <input
+                              type="text"
+                              value={settings.email.smtpUser}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, smtpUser: e.target.value},
+                                })
+                              }
+                              placeholder={selectedProvider.defaultSmtpUserHint}
+                              className="flex-1 px-2.5 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-[#F3ECE1] space-y-3 text-xs">
+                        <div>
+                          <label className="block font-semibold text-[#4A3F35] mb-1">
+                            Store Admin Alert Email ID (New Orders, Failed Payments &amp; Abandoned
+                            Checkouts)
+                          </label>
+                          <input
+                            type="email"
+                            value={settings.email.adminAlertEmail || ''}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {...settings.email, adminAlertEmail: e.target.value},
+                              })
+                            }
+                            placeholder="admin@advityasanatani.in"
+                            className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.sendOrderConfirmation}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, sendOrderConfirmation: e.target.checked},
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Customer Order Confirmation</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.sendDispatchAlert}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, sendDispatchAlert: e.target.checked},
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Customer Dispatch / Tracking Email</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.sendReviewRequestOnDelivery}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    sendReviewRequestOnDelivery: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Verified Review Email on Delivery</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.notifyAdminOnNewOrder}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {...settings.email, notifyAdminOnNewOrder: e.target.checked},
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Alert Admin: New Order</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.notifyAdminOnPaymentFailed}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    notifyAdminOnPaymentFailed: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Alert Admin: Failed Payment</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={settings.email.notifyAdminOnAbandonedCheckout}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  email: {
+                                    ...settings.email,
+                                    notifyAdminOnAbandonedCheckout: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                            <span>Alert Admin: Abandoned Checkout</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Provider Setup Checklist, Env Requirements & Important Notices */}
+                      <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16]">
+                            Secret Status ({selectedProvider.name}):{' '}
+                            <strong
+                              className={
+                                envSecrets.smtp || apiEnvActive
+                                  ? 'text-[#2E6F40]'
+                                  : 'text-[#9A6F26]'
+                              }
+                            >
+                              {apiEnvActive && transportMode === 'api'
+                                ? `Live Cloud REST API active`
+                                : envSecrets.smtp
+                                  ? 'Live SMTP active via SMTP_PASS / API Secret'
+                                  : 'Preview Log Mode (configure secret below in .env / Secrets)'}
+                            </strong>
+                          </span>
+                          <a
+                            href={selectedProvider.docsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[#7A241D] font-semibold hover:underline"
+                          >
+                            <span>Provider Docs</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+
+                        <div className="space-y-1 text-[#4A3F35]">
+                          <p className="font-semibold text-[#1F1A16]">
+                            Setup Requirements for {selectedProvider.name}:
+                          </p>
+                          <ul className="list-disc pl-4 space-y-0.5">
+                            {selectedProvider.setupInstructions.map((step, sIdx) => (
+                              <li key={sIdx}>{step}</li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="p-2.5 rounded bg-white border border-[#DFC99B] text-[#4A3F35] space-y-1">
+                          <p className="font-semibold text-[#7A241D]">Important Notice:</p>
+                          <p>{selectedProvider.importantNotice}</p>
+                          <p className="text-[10px] text-[#6B5E52] pt-1">
+                            Required env secrets:{' '}
+                            <code className="font-mono-tabular">SMTP_PASS</code>
+                            {selectedProvider.apiEnvKeys?.length
+                              ? ` (or ${selectedProvider.apiEnvKeys.join(' / ')} for HTTPS API)`
+                              : ''}
+                            {' · '}Always verify SPF, DKIM &amp; DMARC DNS records on your sending
+                            domain.{' '}
+                            <button
+                              type="button"
+                              onClick={openReadmeViewer}
+                              className="text-[#7A241D] font-semibold hover:underline cursor-pointer"
+                            >
+                              Read full README.md &amp; .env guide
+                            </button>
+                          </p>
+                        </div>
+                      </div>
+
+                      <form
+                        onSubmit={handleSendTestEmail}
+                        className="pt-3 border-t border-[#F3ECE1] flex gap-2"
+                      >
                         <input
-                          type="number"
-                          value={settings.email.smtpPort}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {...settings.email, smtpPort: Number(e.target.value || 587)},
-                            })
-                          }
-                          className="w-20 px-2 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          required
+                          type="email"
+                          value={testEmailTo}
+                          onChange={(e) => setTestEmailTo(e.target.value)}
+                          placeholder="Send test email to..."
+                          className="flex-1 px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                         />
-                        <input
-                          type="text"
-                          value={settings.email.smtpUser}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {...settings.email, smtpUser: e.target.value},
-                            })
-                          }
-                          placeholder="SMTP username"
-                          className="flex-1 px-2.5 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                        />
+                        <button
+                          type="submit"
+                          className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] rounded cursor-pointer whitespace-nowrap"
+                        >
+                          Send Test
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })()}
+
+                {/* Full README & Env Requirements Modal */}
+                {readmeModalOpen && (
+                  <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+                    <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-xl">
+                      <div className="px-5 py-3.5 border-b border-[#E4D9C8] flex items-center justify-between bg-[#FAF7F2]">
+                        <div>
+                          <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                            README — Requirements, .env Guide &amp; Important Notices
+                          </h3>
+                          <p className="text-[11px] text-[#6B5E52]">
+                            Documentation for store operators &amp; developers (synced with{' '}
+                            <code className="font-mono-tabular">/README.md</code>)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReadmeModalOpen(false)}
+                          className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white rounded cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <div className="p-5 overflow-y-auto text-xs text-[#1F1A16]">
+                        {loadingReadme ? (
+                          <p className="text-[#6B5E52]">Loading README.md...</p>
+                        ) : (
+                          <pre className="whitespace-pre-wrap font-mono-tabular leading-relaxed text-[11px] bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg p-4">
+                            {readmeContent}
+                          </pre>
+                        )}
                       </div>
                     </div>
                   </div>
-
-                  <div className="pt-3 border-t border-[#F3ECE1] space-y-3 text-xs">
-                    <div>
-                      <label className="block font-semibold text-[#4A3F35] mb-1">
-                        Store Admin Alert Email ID (New Orders, Failed Payments &amp; Abandoned Checkouts)
-                      </label>
-                      <input
-                        type="email"
-                        value={settings.email.adminAlertEmail || ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            email: {...settings.email, adminAlertEmail: e.target.value},
-                          })
-                        }
-                        placeholder="admin@advityasanatani.in"
-                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                      />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.sendOrderConfirmation}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {...settings.email, sendOrderConfirmation: e.target.checked},
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Customer Order Confirmation</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.sendDispatchAlert}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {...settings.email, sendDispatchAlert: e.target.checked},
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Customer Dispatch / Tracking Email</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.sendReviewRequestOnDelivery}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {
-                                ...settings.email,
-                                sendReviewRequestOnDelivery: e.target.checked,
-                              },
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Verified Review Email on Delivery</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.notifyAdminOnNewOrder}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {...settings.email, notifyAdminOnNewOrder: e.target.checked},
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Alert Admin: New Order</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.notifyAdminOnPaymentFailed}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {
-                                ...settings.email,
-                                notifyAdminOnPaymentFailed: e.target.checked,
-                              },
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Alert Admin: Failed Payment</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={settings.email.notifyAdminOnAbandonedCheckout}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              email: {
-                                ...settings.email,
-                                notifyAdminOnAbandonedCheckout: e.target.checked,
-                              },
-                            })
-                          }
-                          className="accent-[#7A241D]"
-                        />
-                        <span>Alert Admin: Abandoned Checkout</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] text-[#6B5E52]">
-                    SMTP Password Status:{' '}
-                    <strong className={envSecrets.smtp ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
-                      {envSecrets.smtp
-                        ? 'Live SMTP active via SMTP_PASS secret'
-                        : 'Preview Log Mode (set SMTP_HOST, SMTP_USER, SMTP_PASS in Secrets for live delivery)'}
-                    </strong>
-                  </p>
-
-                  <form onSubmit={handleSendTestEmail} className="pt-3 border-t border-[#F3ECE1] flex gap-2">
-                    <input
-                      required
-                      type="email"
-                      value={testEmailTo}
-                      onChange={(e) => setTestEmailTo(e.target.value)}
-                      placeholder="Send test email to..."
-                      className="flex-1 px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] rounded cursor-pointer whitespace-nowrap"
-                    >
-                      Send Test
-                    </button>
-                  </form>
-                </div>
+                )}
 
                 {/* Order Email Templates Editor */}
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">

@@ -404,7 +404,8 @@ export default function App() {
 
   // Keep <title> and social meta tags dynamically linked to Website Name
   useEffect(() => {
-    const titleStr = `${websiteName} — ${websiteTagline}`;
+    const cleanTag = websiteTagline.trim();
+    const titleStr = cleanTag ? `${websiteName} — ${cleanTag}` : websiteName;
     document.title = titleStr;
     const ogTitle = document.querySelector('meta[property="og:title"]');
     if (ogTitle) ogTitle.setAttribute('content', titleStr);
@@ -462,8 +463,12 @@ export default function App() {
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
         };
-        if (cfg.websiteName) setWebsiteName(cfg.websiteName);
-        if (cfg.websiteTagline) setWebsiteTagline(cfg.websiteTagline);
+        if (typeof cfg.websiteName === 'string' && cfg.websiteName.trim()) {
+          setWebsiteName(cfg.websiteName);
+        }
+        if (typeof cfg.websiteTagline === 'string') {
+          setWebsiteTagline(cfg.websiteTagline);
+        }
         if (cfg.headerPreset) setHeaderPreset(cfg.headerPreset);
         if (typeof cfg.menuStyleId === 'number') setMenuStyleId(cfg.menuStyleId);
         if (typeof cfg.sideMenuStyleId === 'number') setSideMenuStyleId(cfg.sideMenuStyleId);

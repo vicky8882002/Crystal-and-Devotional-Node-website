@@ -19,6 +19,7 @@ import {
   getDiscountPercent,
   slugify,
   type BannerBlock,
+  type CategoryBannerRow,
   type CategoryHighlight,
   type CurrencyCode,
   type GoogleReviewItem,
@@ -29,7 +30,10 @@ import {
   type TestimonialItem,
 } from '../lib/storeTypes.ts';
 import {getGoogleReviewStylePreset, getTestimonialStylePreset} from '../lib/designPresets.ts';
-import {buildEffectiveHomepageSections} from '../lib/themeAndBuilder.ts';
+import {
+  buildEffectiveHomepageSections,
+  getEffectiveCategoryBannerRows,
+} from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
@@ -499,80 +503,6 @@ export function StorefrontHome({
     };
   }
 
-  function renderSplitBannerPair(left?: BannerBlock, right?: BannerBlock, wrapOutside = false) {
-    if (!left && !right) return null;
-    const spacing = getSectionBannerSpacing(left || right);
-    const gridNode = (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
-        {[left, right].map(
-          (banner, i) =>
-            banner && (
-              <div
-                key={`${banner.title}-${i}`}
-                style={{
-                  backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
-                  borderColor: 'var(--theme-border-color, #E4D9C8)',
-                }}
-                className={`relative group ${
-                  spacing.isFull ? 'rounded-none md:rounded-lg' : 'rounded-xl'
-                } overflow-hidden border min-h-[270px] sm:min-h-[330px] flex items-end`}
-              >
-                <BannerMedia
-                  mediaType={banner.mediaType}
-                  imageUrl={banner.imageUrl}
-                  videoUrl={banner.videoUrl}
-                  alt={banner.title}
-                  className="absolute inset-0 w-full h-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.03]"
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'linear-gradient(to top, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 45%, transparent) 55%, transparent 100%)',
-                  }}
-                />
-                <div className="relative z-10 p-6 sm:p-8 space-y-2.5 max-w-lg">
-                  <p
-                    style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
-                    className="text-[11px] font-semibold uppercase tracking-[0.14em]"
-                  >
-                    {banner.eyebrow}
-                  </p>
-                  <h3
-                    style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
-                    className="font-display text-2xl sm:text-3xl font-semibold leading-tight"
-                  >
-                    {banner.title}
-                  </h3>
-                  <p
-                    style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
-                    className="text-xs sm:text-sm leading-relaxed"
-                  >
-                    {banner.subtitle}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => navigateBannerTarget(banner.targetCategory)}
-                    style={{color: 'var(--theme-banner-split-cta-color, #F2D89B)'}}
-                    className="inline-flex items-center gap-2 pt-1 text-xs font-semibold hover:opacity-80 cursor-pointer"
-                  >
-                    <span>{banner.ctaLabel || 'Explore Collection'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ),
-        )}
-      </div>
-    );
-    if (!wrapOutside) return gridNode;
-    return (
-      <div className={spacing.wrapperClass} style={spacing.wrapperStyle}>
-        {gridNode}
-      </div>
-    );
-  }
-
   function renderFullBanner(banner?: BannerBlock, wrapOutside = false) {
     if (!banner) return null;
     const spacing = getSectionBannerSpacing(banner);
@@ -642,10 +572,142 @@ export function StorefrontHome({
     );
   }
 
+  function renderCategoryBannerRow(row: CategoryBannerRow, rowIdx: number, wrapOutside = true) {
+    if (row.enabled === false || !row.banners || row.banners.length === 0) return null;
+
+    if (row.layout === '1/1' || row.banners.length === 1) {
+      const b = row.banners[0];
+      if (!b) return null;
+      const effectiveBanner: BannerBlock = row.fullScreen
+        ? {...b, widthMode: 'full'}
+        : b;
+      return <div key={`${row.id}-${rowIdx}`}>{renderFullBanner(effectiveBanner, wrapOutside)}</div>;
+    }
+
+    const baseSpacing = getSectionBannerSpacing(row.banners[0]);
+    const isRowFull = Boolean(row.fullScreen) || baseSpacing.isFull;
+    const wrapperClass = row.fullScreen ? 'w-full px-0' : baseSpacing.wrapperClass;
+    const wrapperStyle = row.fullScreen ? undefined : baseSpacing.wrapperStyle;
+
+    const colCount = row.banners.length;
+    const isDense = row.layout === '1/4' || colCount >= 4;
+    const isThree = row.layout === '1/3' || colCount === 3;
+    const gridColsClass =
+      row.layout === '1/2' || colCount === 2
+        ? 'grid-cols-1 md:grid-cols-2 gap-6'
+        : isThree
+          ? 'grid-cols-1 md:grid-cols-3 gap-5'
+          : row.layout === '1/4' || colCount === 4
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4'
+            : colCount >= 5
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4'
+              : 'grid-cols-1 md:grid-cols-2 gap-6';
+
+    const gridNode = (
+      <div className={`grid ${gridColsClass} mt-6`}>
+        {row.banners.map((banner, i) => (
+          <div
+            key={`${row.id}-${banner.title}-${i}`}
+            style={{
+              backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
+              borderColor: 'var(--theme-border-color, #E4D9C8)',
+            }}
+            className={`relative group ${
+              isRowFull ? 'rounded-none md:rounded-lg' : 'rounded-xl'
+            } overflow-hidden border ${
+              isDense
+                ? 'min-h-[240px] sm:min-h-[260px]'
+                : isThree
+                  ? 'min-h-[250px] sm:min-h-[290px]'
+                  : 'min-h-[270px] sm:min-h-[330px]'
+            } flex items-end`}
+          >
+            <BannerMedia
+              mediaType={banner.mediaType}
+              imageUrl={banner.imageUrl}
+              videoUrl={banner.videoUrl}
+              alt={banner.title}
+              className="absolute inset-0 w-full h-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.03]"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(to top, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 48%, transparent) 58%, transparent 100%)',
+              }}
+            />
+            <div
+              className={`relative z-10 ${
+                isDense ? 'p-4 sm:p-5 space-y-1.5' : isThree ? 'p-5 sm:p-6 space-y-2' : 'p-6 sm:p-8 space-y-2.5'
+              } max-w-lg`}
+            >
+              {banner.eyebrow && (
+                <p
+                  style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
+                  className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                >
+                  {banner.eyebrow}
+                </p>
+              )}
+              <h3
+                style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
+                className={`font-display ${
+                  isDense ? 'text-xl sm:text-2xl' : isThree ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                } font-semibold leading-tight`}
+              >
+                {banner.title}
+              </h3>
+              {banner.subtitle && (
+                <p
+                  style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
+                  className="text-xs sm:text-sm leading-relaxed line-clamp-2"
+                >
+                  {banner.subtitle}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => navigateBannerTarget(banner.targetCategory)}
+                style={{color: 'var(--theme-banner-split-cta-color, #F2D89B)'}}
+                className="inline-flex items-center gap-2 pt-1 text-xs font-semibold hover:opacity-80 cursor-pointer"
+              >
+                <span>{banner.ctaLabel || 'Explore Collection'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+
+    if (!wrapOutside) return <div key={`${row.id}-${rowIdx}`}>{gridNode}</div>;
+    return (
+      <div key={`${row.id}-${rowIdx}`} className={wrapperClass} style={wrapperStyle}>
+        {gridNode}
+      </div>
+    );
+  }
+
+  function renderSplitBannerPair(left?: BannerBlock, right?: BannerBlock, wrapOutside = false) {
+    const banners = [left, right].filter((b): b is BannerBlock => Boolean(b));
+    if (banners.length === 0) return null;
+    return renderCategoryBannerRow(
+      {
+        id: 'split-pair',
+        layout: banners.length >= 2 ? '1/2' : '1/1',
+        enabled: true,
+        banners,
+      },
+      0,
+      wrapOutside,
+    );
+  }
+
   function renderCategoryBlock(cat: CategoryHighlight, key: string) {
     const catProducts = products
       .filter((p) => p.category.toLowerCase() === cat.name.toLowerCase())
       .slice(0, 3);
+    const bannerRows = getEffectiveCategoryBannerRows(cat);
 
     return (
       <section key={key} className="w-full pt-10 pb-8 border-t border-[#E4D9C8]">
@@ -695,8 +757,7 @@ export function StorefrontHome({
           )}
         </div>
 
-        {renderSplitBannerPair(cat.splitLeftBanner, cat.splitRightBanner, true)}
-        {renderFullBanner(cat.fullBanner, true)}
+        {bannerRows.map((row, rIdx) => renderCategoryBannerRow(row, rIdx))}
       </section>
     );
   }

@@ -100,7 +100,7 @@ interface NavbarProps {
 
 export function Navbar({
   websiteName = 'Advitya Sanatani Store',
-  websiteTagline = 'Sacred Relics & Brass',
+  websiteTagline = '',
   cartCount,
   cartSubtotal = 0,
   activeRoute,

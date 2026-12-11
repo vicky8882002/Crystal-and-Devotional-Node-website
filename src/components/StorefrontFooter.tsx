@@ -574,7 +574,9 @@ export function StorefrontFooter({
           <div className="w-full min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div>
               <p className="font-display text-xl font-bold">{websiteName} Concierge Dispatch</p>
-              <p className="text-xs opacity-90">{websiteTagline} · Verified X-ray lab certificates with worldwide tracking</p>
+              <p className="text-xs opacity-90">
+                {websiteTagline.trim() ? `${websiteTagline.trim()} · ` : ''}Verified X-ray lab certificates with worldwide tracking
+              </p>
             </div>
             <button
               type="button"

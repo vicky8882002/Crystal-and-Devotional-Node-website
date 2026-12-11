@@ -79,6 +79,7 @@ export function BrandLogoMark({
   alt = 'Advitya Sanatani Store',
   size = 'md',
   imageSizePx,
+  imageWidthPx,
   iconSizePx,
 }: {
   logoUrl?: string;
@@ -86,26 +87,31 @@ export function BrandLogoMark({
   alt?: string;
   size?: 'sm' | 'md';
   imageSizePx?: number;
+  imageWidthPx?: number;
   iconSizePx?: number;
 }) {
   const dim = size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
   if (logoUrl && logoUrl.trim()) {
     const hasCustomImgPx = typeof imageSizePx === 'number' && imageSizePx > 0;
+    const hasCustomWidthPx = typeof imageWidthPx === 'number' && imageWidthPx > 0;
     return (
       <img
         src={logoUrl}
         alt={alt}
+        referrerPolicy="no-referrer"
         style={
-          hasCustomImgPx
+          hasCustomImgPx || hasCustomWidthPx
             ? {
-                height: `${imageSizePx}px`,
-                width: 'auto',
-                maxWidth: `${Math.max(Math.round(imageSizePx * 3.5), 140)}px`,
+                height: `${hasCustomImgPx ? imageSizePx : 40}px`,
+                width: hasCustomWidthPx ? `${imageWidthPx}px` : 'auto',
+                maxWidth: hasCustomWidthPx
+                  ? `${imageWidthPx}px`
+                  : `${Math.max(Math.round((imageSizePx || 40) * 4.5), 180)}px`,
               }
             : undefined
         }
         className={
-          hasCustomImgPx
+          hasCustomImgPx || hasCustomWidthPx
             ? 'rounded-md object-contain shrink-0'
             : `${dim} rounded-md object-contain border border-[#E4D9C8] bg-[#FAF7F2] shrink-0`
         }
@@ -204,12 +210,14 @@ export function BrandLockup({
   };
 
   const titleText = cfg.titleTextOverride?.trim() || websiteName;
-  const subText = cfg.subtitleTextOverride?.trim() || websiteTagline || '';
+  const subText = cfg.subtitleTextOverride?.trim() || (websiteTagline || '').trim();
   const showSub = cfg.showSubtext !== false && Boolean(subText);
 
   const imagePx = compact
-    ? Math.min(cfg.logoImageSizePx || 40, 44)
-    : Math.max(20, Math.min(180, cfg.logoImageSizePx || 40));
+    ? Math.min(cfg.logoImageSizePx || 40, 48)
+    : Math.max(20, Math.min(220, cfg.logoImageSizePx || 40));
+  const rawWidthPx = Math.max(0, Math.min(480, cfg.logoImageWidthPx || 0));
+  const imageWidthPx = compact && rawWidthPx > 0 ? Math.min(rawWidthPx, 170) : rawWidthPx;
   const iconPx = compact
     ? Math.min(cfg.logoIconSizePx || 24, 28)
     : Math.max(14, Math.min(110, cfg.logoIconSizePx || 24));
@@ -219,6 +227,20 @@ export function BrandLockup({
   const subPx = compact
     ? Math.min(cfg.subtextSizePx || 10, 10)
     : Math.max(8, Math.min(28, cfg.subtextSizePx || 10));
+
+  const pt = compact ? Math.round((cfg.logoPaddingTopPx || 0) * 0.6) : Math.max(0, Math.min(80, cfg.logoPaddingTopPx || 0));
+  const pr = compact ? Math.round((cfg.logoPaddingRightPx || 0) * 0.6) : Math.max(0, Math.min(80, cfg.logoPaddingRightPx || 0));
+  const pb = compact ? Math.round((cfg.logoPaddingBottomPx || 0) * 0.6) : Math.max(0, Math.min(80, cfg.logoPaddingBottomPx || 0));
+  const pl = compact ? Math.round((cfg.logoPaddingLeftPx || 0) * 0.6) : Math.max(0, Math.min(80, cfg.logoPaddingLeftPx || 0));
+  const lockupPaddingStyle: CSSProperties | undefined =
+    pt || pr || pb || pl
+      ? {
+          paddingTop: `${pt}px`,
+          paddingRight: `${pr}px`,
+          paddingBottom: `${pb}px`,
+          paddingLeft: `${pl}px`,
+        }
+      : undefined;
 
   const titleInlineStyle: CSSProperties = {
     fontFamily: resolveFontStack(cfg.titleFont, "'Cormorant Garamond', Georgia, serif"),
@@ -249,13 +271,17 @@ export function BrandLockup({
       alt={titleText}
       size={compact ? 'sm' : 'md'}
       imageSizePx={imagePx}
+      imageWidthPx={imageWidthPx}
       iconSizePx={iconPx}
     />
   );
 
   if (cfg.displayMode === 'image_only') {
     return (
-      <span className="inline-flex items-center justify-center shrink-0">
+      <span
+        style={lockupPaddingStyle}
+        className="inline-flex items-center justify-center shrink-0"
+      >
         {markNode}
         <span className="sr-only">{titleText}</span>
       </span>
@@ -264,7 +290,10 @@ export function BrandLockup({
 
   if (cfg.displayMode === 'split_vertical') {
     return (
-      <span className="inline-flex flex-col items-center text-center gap-1 min-w-0">
+      <span
+        style={lockupPaddingStyle}
+        className="inline-flex flex-col items-center text-center gap-1 min-w-0"
+      >
         {markNode}
         <span className="flex flex-col items-center leading-none min-w-0">
           <span style={titleInlineStyle} className="tracking-tight truncate max-w-[260px] sm:max-w-none">
@@ -283,6 +312,7 @@ export function BrandLockup({
   if (cfg.displayMode === 'split_horizontal') {
     return (
       <span
+        style={lockupPaddingStyle}
         className={`inline-flex items-center gap-2.5 sm:gap-3 min-w-0 ${
           align === 'center' ? 'justify-center text-left' : 'text-left'
         }`}
@@ -305,6 +335,7 @@ export function BrandLockup({
 
   return (
     <span
+      style={lockupPaddingStyle}
       className={`inline-flex items-center gap-2 sm:gap-2.5 min-w-0 ${
         align === 'center' ? 'justify-center text-left' : 'text-left'
       }`}
