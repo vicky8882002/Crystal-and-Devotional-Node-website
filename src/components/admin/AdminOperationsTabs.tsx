@@ -24,9 +24,11 @@ import {useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatINR,
   type AdminRole,
   type CartItem,
+  type CategoryShippingOverride,
   type Coupon,
   type CouponDiscountType,
   type CouponEligibility,
@@ -40,6 +42,7 @@ import {
   type ShippingMethodOption,
   type ShippingZone,
   type StoreSettings,
+  type StorefrontShippingDisplayConfig,
   type TaxClassRule,
   type TaxMode,
 } from '../../lib/storeTypes.ts';
@@ -2172,6 +2175,52 @@ export function ShippingAndTaxTab({
   const [secretStatusMap, setSecretStatusMap] = useState<Record<string, boolean>>({});
   const [savingSecretId, setSavingSecretId] = useState('');
   const [syncingAllProducts, setSyncingAllProducts] = useState(false);
+  const [selectedShippingCat, setSelectedShippingCat] = useState<string>(
+    () => settings.homepage?.categories?.[0]?.name || 'Rudraksha',
+  );
+
+  const shippingDisplay: StorefrontShippingDisplayConfig = {
+    ...DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+    ...(settings.storefrontShipping || {}),
+    categoryOverrides: {...(settings.storefrontShipping?.categoryOverrides || {})},
+  };
+
+  function patchShippingDisplay(patch: Partial<StorefrontShippingDisplayConfig>) {
+    setSettings({
+      ...settings,
+      storefrontShipping: {
+        ...shippingDisplay,
+        ...patch,
+      },
+    });
+  }
+
+  function patchCategoryShippingOverride(
+    catKey: string,
+    patch: Partial<CategoryShippingOverride>,
+  ) {
+    const cleanKey = catKey.trim();
+    if (!cleanKey) return;
+    const prevMap = shippingDisplay.categoryOverrides || {};
+    const existing: CategoryShippingOverride = prevMap[cleanKey] || {
+      enabled: true,
+    };
+    patchShippingDisplay({
+      categoryOverrides: {
+        ...prevMap,
+        [cleanKey]: {
+          ...existing,
+          ...patch,
+        },
+      },
+    });
+  }
+
+  function removeCategoryShippingOverride(catKey: string) {
+    const nextMap = {...(shippingDisplay.categoryOverrides || {})};
+    delete nextMap[catKey];
+    patchShippingDisplay({categoryOverrides: nextMap});
+  }
 
   const shippingMethods =
     settings.shippingMethods && settings.shippingMethods.length > 0
@@ -2354,6 +2403,462 @@ export function ShippingAndTaxTab({
         >
           {savingSettings ? 'Saving...' : 'Save Shipping & Tax Rules'}
         </button>
+      </div>
+
+      {/* Storefront Delivery Copy, Most-Affordable Auto-Sort & Per-Category Overrides */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+              <Truck className="w-4 h-4 text-[#7A241D]" />
+              <span>Storefront Fast &amp; Secure Delivery Labels &amp; Per-Category Overrides</span>
+            </h2>
+            <p className="text-[11px] text-[#6B5E52] mt-0.5">
+              Customize customer-facing national &amp; international shipping text cleanly without exposing internal aggregator names, and automatically sort by lowest courier cost.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={shippingDisplay.pinCheckerEnabled !== false}
+                onChange={(e) => patchShippingDisplay({pinCheckerEnabled: e.target.checked})}
+                className="accent-[#7A241D]"
+              />
+              <span>Product PIN Checker: {shippingDisplay.pinCheckerEnabled !== false ? 'ON' : 'OFF'}</span>
+            </label>
+            <label className="inline-flex items-center gap-2 font-semibold text-[#2E6F40] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={shippingDisplay.autoSelectMostAffordable !== false}
+                onChange={(e) => patchShippingDisplay({autoSelectMostAffordable: e.target.checked})}
+                className="accent-[#2E6F40]"
+              />
+              <span>Auto-Pick Most Affordable Active Courier First</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Global Customer-Facing Shipping Labels */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="lg:col-span-2">
+            <label className="block font-semibold mb-1">Product Page Delivery Checker Title</label>
+            <input
+              value={shippingDisplay.pinCheckerTitle}
+              onChange={(e) => patchShippingDisplay({pinCheckerTitle: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Checker Sub-Label</label>
+            <input
+              value={shippingDisplay.pinCheckerSublabel}
+              onChange={(e) => patchShippingDisplay({pinCheckerSublabel: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">PIN / Postal Input Placeholder</label>
+            <input
+              value={shippingDisplay.pinCheckerPlaceholder}
+              onChange={(e) => patchShippingDisplay({pinCheckerPlaceholder: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Check Button Text</label>
+            <input
+              value={shippingDisplay.pinCheckerButtonText}
+              onChange={(e) => patchShippingDisplay({pinCheckerButtonText: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Homepage Trust Strip Shipping Title</label>
+            <input
+              value={shippingDisplay.homeTrustShippingTitle}
+              onChange={(e) => patchShippingDisplay({homeTrustShippingTitle: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <label className="block font-semibold mb-1">Homepage Trust Strip Shipping Subtitle</label>
+            <input
+              value={shippingDisplay.homeTrustShippingSubtitle}
+              onChange={(e) => patchShippingDisplay({homeTrustShippingSubtitle: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Cart / Checkout Delivery Label</label>
+            <input
+              value={shippingDisplay.cartDeliveryBadgeText}
+              onChange={(e) => patchShippingDisplay({cartDeliveryBadgeText: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label className="block font-semibold mb-1">Cart Drawer Subtotal Text</label>
+            <input
+              value={shippingDisplay.cartDrawerSubtotalLabel}
+              onChange={(e) => patchShippingDisplay({cartDrawerSubtotalLabel: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+        </div>
+
+        {/* Product Page 4 Editable Promises */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#F3ECE1]">
+          <div>
+            <label className="block font-semibold mb-1">Product Trust Line 1</label>
+            <input
+              value={shippingDisplay.trustPromise1}
+              onChange={(e) => patchShippingDisplay({trustPromise1: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Product Trust Line 2</label>
+            <input
+              value={shippingDisplay.trustPromise2}
+              onChange={(e) => patchShippingDisplay({trustPromise2: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Product Trust Line 3</label>
+            <input
+              value={shippingDisplay.trustPromise3}
+              onChange={(e) => patchShippingDisplay({trustPromise3: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Product Trust Line 4</label>
+            <input
+              value={shippingDisplay.trustPromise4}
+              onChange={(e) => patchShippingDisplay({trustPromise4: e.target.value})}
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            />
+          </div>
+        </div>
+
+        {/* Global Preferred Active Couriers */}
+        <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+          <p className="font-semibold text-[#1F1A16]">
+            Global Eligible Couriers for Most-Affordable Rate Calculation (leave all unchecked to allow every enabled courier):
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {courierPartners
+              .filter((c) => c.enabled)
+              .map((cp) => {
+                const selectedIds = shippingDisplay.preferredCourierIds || [];
+                const checked = selectedIds.includes(cp.id);
+                return (
+                  <label
+                    key={cp.id}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer ${
+                      checked
+                        ? 'bg-[#7A241D] text-white border-[#7A241D] font-semibold'
+                        : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const nextIds = e.target.checked
+                          ? Array.from(new Set([...selectedIds, cp.id]))
+                          : selectedIds.filter((id) => id !== cp.id);
+                        patchShippingDisplay({preferredCourierIds: nextIds});
+                      }}
+                      className="accent-[#7A241D]"
+                    />
+                    <span>{cp.name} ({cp.region.toUpperCase()})</span>
+                  </label>
+                );
+              })}
+          </div>
+        </div>
+
+        {/* Per-Category Shipping Copy & Rate Overrides */}
+        {(() => {
+          const allCategoryNames = Array.from(
+            new Set([
+              ...(settings.homepage?.categories || []).map((c) => c.name),
+              ...Object.keys(shippingDisplay.categoryOverrides || {}),
+            ]),
+          ).filter(Boolean);
+          const activeCatKey = selectedShippingCat || allCategoryNames[0] || '';
+          const catOverride = activeCatKey
+            ? shippingDisplay.categoryOverrides?.[activeCatKey]
+            : undefined;
+          const configuredCount = Object.values(shippingDisplay.categoryOverrides || {}).filter(
+            (o) => o && o.enabled,
+          ).length;
+
+          return (
+            <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#DFC99B] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4D9C8] pb-2.5">
+                <div>
+                  <p className="font-semibold text-sm text-[#1F1A16]">
+                    Per-Category Delivery Texts &amp; Rate Overrides ({configuredCount} active)
+                  </p>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Override PIN checker copy, 4 product trust bullets, shipping fee, free-shipping threshold, or preferred couriers per product category.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={activeCatKey}
+                    onChange={(e) => setSelectedShippingCat(e.target.value)}
+                    className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-white font-semibold"
+                  >
+                    {allCategoryNames.map((name) => {
+                      const hasOvr = Boolean(shippingDisplay.categoryOverrides?.[name]?.enabled);
+                      return (
+                        <option key={name} value={name}>
+                          {name} {hasOvr ? '★ Override Active' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {activeCatKey && !catOverride && (
+                    <button
+                      type="button"
+                      onClick={() => patchCategoryShippingOverride(activeCatKey, {enabled: true})}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#7A241D] text-white font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Enable Override for {activeCatKey}</span>
+                    </button>
+                  )}
+                  {activeCatKey && catOverride && (
+                    <button
+                      type="button"
+                      onClick={() => removeCategoryShippingOverride(activeCatKey)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#E4D9C8] bg-white text-[#7A241D] font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove Override</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {catOverride && activeCatKey ? (
+                <div className="space-y-3">
+                  <label className="inline-flex items-center gap-2 font-semibold text-[#7A241D] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={catOverride.enabled !== false}
+                      onChange={(e) =>
+                        patchCategoryShippingOverride(activeCatKey, {enabled: e.target.checked})
+                      }
+                      className="accent-[#7A241D]"
+                    />
+                    <span>Override Enabled for &ldquo;{activeCatKey}&rdquo;</span>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Checker Title (optional)
+                      </label>
+                      <input
+                        value={catOverride.pinCheckerTitle || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            pinCheckerTitle: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.pinCheckerTitle}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Checker Sub-Label
+                      </label>
+                      <input
+                        value={catOverride.pinCheckerSublabel || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            pinCheckerSublabel: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.pinCheckerSublabel}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Custom Shipping Fee (₹, optional)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={
+                          typeof catOverride.customShippingFeeInr === 'number'
+                            ? catOverride.customShippingFeeInr
+                            : ''
+                        }
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            customShippingFeeInr:
+                              e.target.value === '' ? undefined : Number(e.target.value),
+                          })
+                        }
+                        placeholder="Use zone rate"
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Free Shipping Above (₹, optional)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={
+                          typeof catOverride.freeShippingAboveInr === 'number'
+                            ? catOverride.freeShippingAboveInr
+                            : ''
+                        }
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            freeShippingAboveInr:
+                              e.target.value === '' ? undefined : Number(e.target.value),
+                          })
+                        }
+                        placeholder="Use zone threshold"
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Estimated Delivery Window Override
+                      </label>
+                      <input
+                        value={catOverride.estimatedDaysOverride || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            estimatedDaysOverride: e.target.value,
+                          })
+                        }
+                        placeholder="e.g. 2–3 express days"
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Trust Line 1
+                      </label>
+                      <input
+                        value={catOverride.trustPromise1 || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            trustPromise1: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.trustPromise1}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Trust Line 2
+                      </label>
+                      <input
+                        value={catOverride.trustPromise2 || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            trustPromise2: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.trustPromise2}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Trust Line 3
+                      </label>
+                      <input
+                        value={catOverride.trustPromise3 || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            trustPromise3: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.trustPromise3}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Category Trust Line 4
+                      </label>
+                      <input
+                        value={catOverride.trustPromise4 || ''}
+                        onChange={(e) =>
+                          patchCategoryShippingOverride(activeCatKey, {
+                            trustPromise4: e.target.value,
+                          })
+                        }
+                        placeholder={shippingDisplay.trustPromise4}
+                        className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-semibold text-[#1F1A16] mb-1.5">
+                      Couriers Restricted for &ldquo;{activeCatKey}&rdquo; (optional — leave empty to use global selection):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {courierPartners
+                        .filter((c) => c.enabled)
+                        .map((cp) => {
+                          const catIds = catOverride.preferredCourierIds || [];
+                          const checked = catIds.includes(cp.id);
+                          return (
+                            <label
+                              key={cp.id}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer ${
+                                checked
+                                  ? 'bg-[#7A241D] text-white border-[#7A241D] font-semibold'
+                                  : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const nextIds = e.target.checked
+                                    ? Array.from(new Set([...catIds, cp.id]))
+                                    : catIds.filter((id) => id !== cp.id);
+                                  patchCategoryShippingOverride(activeCatKey, {
+                                    preferredCourierIds: nextIds,
+                                  });
+                                }}
+                                className="accent-[#7A241D]"
+                              />
+                              <span>{cp.name}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#6B5E52]">
+                  Select a category and click &ldquo;Enable Override&rdquo; to customize delivery text, shipping fee, free-shipping threshold, or courier selection specifically for that category.
+                </p>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Tax Automation & 6 Modes */}

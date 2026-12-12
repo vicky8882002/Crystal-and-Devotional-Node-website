@@ -521,7 +521,7 @@ export function StorefrontFooter({
               </h3>
             )}
             <div className="flex flex-wrap gap-1.5">
-              {(w.paymentLabels || ['Razorpay', 'UPI', 'Cash on Delivery', 'Shiprocket']).map(
+              {(w.paymentLabels || ['Razorpay', 'UPI', 'Cash on Delivery', 'Fast & Secure Shipping']).map(
                 (lbl, idx) => (
                   <span
                     key={`${lbl}-${idx}`}

@@ -19,6 +19,7 @@ import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import {
   CURRENCY_META,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   formatINR,
   resolveProductOfferDisplay,
@@ -33,6 +34,7 @@ import {
   type Product,
   type ProductOfferConfig,
   type ShippingMethodOption,
+  type StorefrontShippingDisplayConfig,
 } from '../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
@@ -84,6 +86,7 @@ interface CartCheckoutPageProps {
   localPickupEnabled?: boolean;
   localPickupAddress?: string;
   shippingMethods?: ShippingMethodOption[];
+  storefrontShipping?: StorefrontShippingDisplayConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onUpdateQty: (
@@ -112,6 +115,7 @@ export function CartCheckoutPage({
   localPickupEnabled = false,
   localPickupAddress = '',
   shippingMethods = DEFAULT_SHIPPING_METHODS,
+  storefrontShipping,
   onChangeCurrency,
   onBackHome,
   onUpdateQty,
@@ -201,15 +205,22 @@ export function CartCheckoutPage({
   }, [prepaidGateways, selectedGatewayId]);
 
   useEffect(() => {
-    if (!/^\d{6}$/.test(pinCode.trim())) {
+    const cleanPin = pinCode.trim();
+    if (!/^\d{6}$/.test(cleanPin) && !/^[A-Za-z0-9\s-]{4,10}$/.test(cleanPin)) {
       setCouriers([]);
       return;
     }
     let cancelled = false;
+    const firstProd = products.find((p) => p.id === items[0]?.productId);
     fetch('/api/shipping/serviceability', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({pinCode: pinCode.trim()}),
+      body: JSON.stringify({
+        pinCode: cleanPin,
+        country,
+        category: firstProd?.category || '',
+        cartSubtotal: calcTotals?.subtotal || 0,
+      }),
     })
       .then((r) => r.json())
       .then((data: {couriers?: CourierEstimate[]}) => {
@@ -221,7 +232,7 @@ export function CartCheckoutPage({
     return () => {
       cancelled = true;
     };
-  }, [pinCode]);
+  }, [pinCode, country, products, items, calcTotals?.subtotal]);
 
   useEffect(() => {
     if (
@@ -879,7 +890,10 @@ export function CartCheckoutPage({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex items-center gap-2.5 text-xs text-[#4A3F35]">
                 <Truck className="w-4 h-4 text-[#9A6F26] shrink-0" />
-                <span>Shiprocket Pan-India Delivery</span>
+                <span>
+                  {storefrontShipping?.cartDeliveryBadgeText ||
+                    DEFAULT_STOREFRONT_SHIPPING_DISPLAY.cartDeliveryBadgeText}
+                </span>
               </div>
               <div className="bg-white border border-[#E4D9C8] rounded-lg p-3.5 flex items-center gap-2.5 text-xs text-[#4A3F35]">
                 <ShieldCheck className="w-4 h-4 text-[#9A6F26] shrink-0" />
@@ -1234,9 +1248,11 @@ export function CartCheckoutPage({
                     className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                   >
                     <option value="standard">
-                      Zone Courier ({calcTotals?.shippingZoneName || 'Shiprocket Standard'})
+                      Zone Courier ({calcTotals?.shippingZoneName || 'Fast & Secure Standard'})
                     </option>
-                    <option value="express">Express Air Courier (Shiprocket / FedEx / UPS)</option>
+                    <option value="express">
+                      Fast &amp; Secure Express Air (National &amp; International)
+                    </option>
                   </select>
                 )}
               </div>
@@ -1244,10 +1260,15 @@ export function CartCheckoutPage({
               {couriers.length > 0 && (
                 <div className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded text-xs space-y-1">
                   <p className="font-semibold text-[#1F1A16]">
-                    Shiprocket Courier Available for {pinCode}:
+                    Fast &amp; Secure Courier Options for {pinCode}:
                   </p>
-                  <p className="text-[#2E6F40]">
-                    {couriers[0].courierName} — Est. {couriers[0].etdDate}
+                  <p className="text-[#2E6F40] tabular-nums">
+                    {couriers[0].courierName}
+                    {couriers[0].recommended ? ' · Most Affordable' : ''} ·{' '}
+                    {couriers[0].rateInr === 0
+                      ? 'FREE'
+                      : formatCurrency(couriers[0].rateInr, currency, rates)}{' '}
+                    — Est. {couriers[0].etdDate}
                   </p>
                 </div>
               )}

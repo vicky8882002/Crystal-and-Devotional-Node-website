@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   getDiscountPercent,
   slugify,
@@ -22,10 +23,12 @@ import {
   type CategoryBannerRow,
   type CategoryHighlight,
   type CurrencyCode,
+  type FrontPageDesignConfig,
   type GoogleReviewItem,
   type HomepageContent,
   type HomepageSectionItem,
   type Product,
+  type StorefrontShippingDisplayConfig,
   type SummerBannerSlide,
   type TestimonialItem,
 } from '../lib/storeTypes.ts';
@@ -48,6 +51,8 @@ interface StorefrontHomeProps {
   multiSellerEnabled?: boolean;
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
+  frontPageDesign?: FrontPageDesignConfig;
+  storefrontShipping?: StorefrontShippingDisplayConfig;
   onSelectProduct: (slug: string) => void;
   onSelectCategory: (slug: string) => void;
   onQuickAdd: (product: Product) => void;
@@ -223,12 +228,38 @@ export function StorefrontHome({
   multiSellerEnabled = false,
   globalShowAddToCart = true,
   globalShowBuyNow = true,
+  frontPageDesign,
+  storefrontShipping,
   onSelectProduct,
   onSelectCategory,
   onQuickAdd,
   onBuyNow,
   onOpenAbout,
 }: StorefrontHomeProps) {
+  const shippingDisplay: StorefrontShippingDisplayConfig = {
+    ...DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+    ...(storefrontShipping || {}),
+  };
+
+  const cardAspectCls =
+    frontPageDesign?.cardAspect === '3/4'
+      ? 'aspect-[3/4]'
+      : frontPageDesign?.cardAspect === '4/5'
+        ? 'aspect-[4/5]'
+        : frontPageDesign?.cardAspect === '1/1'
+          ? 'aspect-square'
+          : 'aspect-[4/3]';
+
+  const desktopGridCls =
+    frontPageDesign?.gridColumnsDesktop === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3';
+
+  const cardElevationCls =
+    frontPageDesign?.surfaceElevation === 'bold_border'
+      ? 'border-2 shadow-none'
+      : frontPageDesign?.surfaceElevation === 'soft_shadow'
+        ? 'border shadow-sm'
+        : 'border shadow-none';
+
   const {
     summerBanner,
     allSplitLeftBanner,
@@ -312,12 +343,12 @@ export function StorefrontHome({
     return (
       <article
         key={product.id}
-        className="group bg-white border border-[#E4D9C8] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-[#CDBEAA]"
+        className={`fp-product-card group bg-white ${cardElevationCls} border-[#E4D9C8] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-[#CDBEAA]`}
       >
         <button
           type="button"
           onClick={() => onSelectProduct(product.slug)}
-          className="relative aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left"
+          className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
         >
           <ResilientImage
             src={product.imageUrl}
@@ -744,7 +775,7 @@ export function StorefrontHome({
           />
 
           {catProducts.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-6 sm:gap-7`}>
               {catProducts.map((product) => renderProductCard(product))}
             </div>
           ) : (
@@ -787,6 +818,21 @@ export function StorefrontHome({
               ),
             );
 
+        const heroLayoutMode = frontPageDesign?.heroLayoutMode || 'split_showcase';
+        const isFullCinematic = heroLayoutMode === 'full_cinematic';
+        const heroLeftSpan =
+          heroLayoutMode === 'lookbook_mosaic'
+            ? 'lg:col-span-5'
+            : heroLayoutMode === 'editorial_asymmetric'
+              ? 'lg:col-span-7'
+              : 'lg:col-span-6';
+        const heroRightSpan =
+          heroLayoutMode === 'lookbook_mosaic'
+            ? 'lg:col-span-7'
+            : heroLayoutMode === 'editorial_asymmetric'
+              ? 'lg:col-span-5'
+              : 'lg:col-span-6';
+
         return (
           <section
             key={sec.id}
@@ -801,155 +847,228 @@ export function StorefrontHome({
                 : 'w-full px-2 sm:px-2.5 md:px-[var(--hero-banner-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto pt-4 min-[1501px]:pt-7'
             }
           >
-            <div
-              onMouseEnter={() => setHeroPaused(true)}
-              onMouseLeave={() => setHeroPaused(false)}
-              style={{
-                backgroundColor: 'var(--theme-hero-bg, #F3ECE1)',
-                borderColor: 'var(--theme-hero-border, #DFC99B)',
-              }}
-              className={`relative overflow-hidden ${
-                heroPadPx === 0 ? 'rounded-none border-x-0 border-y' : 'rounded-xl min-[1501px]:rounded-2xl border'
-              } grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs`}
-            >
-              <div className="lg:col-span-6 p-6 sm:p-11 flex flex-col justify-center space-y-5">
-                <div className="flex items-center justify-between gap-2">
-                  <div
-                    style={{color: 'var(--theme-hero-eyebrow-color, #9A6F26)'}}
-                    className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>{activeSlide.eyebrow}</span>
-                  </div>
-                  {hasMultipleSlides && (
-                    <span
-                      style={{color: 'var(--theme-accent, #7A241D)'}}
-                      className="text-[11px] font-semibold tabular-nums"
-                    >
-                      Slide {safeHeroIdx + 1} / {heroSlides.length}
-                    </span>
-                  )}
-                </div>
-
-                <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
-                  {activeSlide.title}
-                </h1>
-
-                <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
-                  {activeSlide.subtitle}
-                </p>
-
-                {showHomeHeroCountdown && pageCountdown && (
-                  <CountdownTimer
-                    enabled={pageCountdown.enabled}
-                    endsAt={pageCountdown.endsAt}
-                    label={pageCountdown.label}
-                    variant="detail"
-                  />
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
-                    className="store-btn-primary inline-flex items-center gap-2 px-6 py-3 text-sm transition-colors cursor-pointer"
-                  >
-                    <span>{activeSlide.ctaLabel || 'Explore Collection'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectCategory('all')}
-                    className="store-secondary-btn px-5 py-3 text-sm font-semibold border rounded-md transition-colors cursor-pointer"
-                  >
-                    Shop All Categories
-                  </button>
-                </div>
-
-                {hasMultipleSlides && (
-                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]/80">
-                    <div className="flex items-center gap-1.5" role="tablist" aria-label="Hero banner slides">
-                      {heroSlides.map((sl, i) => (
-                        <button
-                          key={sl.id || i}
-                          type="button"
-                          role="tab"
-                          aria-selected={safeHeroIdx === i}
-                          aria-label={`Hero slide ${i + 1}`}
-                          onClick={() => setHeroSlideIdx(i)}
-                          className={`h-2 rounded-full transition-all cursor-pointer ${
-                            safeHeroIdx === i
-                              ? 'w-7 bg-[#7A241D]'
-                              : 'w-2.5 bg-[#CDBEAA] hover:bg-[#9A6F26]'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setHeroPaused((p) => !p)}
-                        aria-label={heroPaused ? 'Resume slider' : 'Pause slider'}
-                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#6B5E52] inline-flex items-center justify-center cursor-pointer"
-                      >
-                        {heroPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
-                        }
-                        aria-label="Previous hero slide"
-                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
-                        aria-label="Next hero slide"
-                        className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="lg:col-span-6 min-h-[240px] lg:min-h-[380px] relative">
+            {isFullCinematic ? (
+              <div
+                onMouseEnter={() => setHeroPaused(true)}
+                onMouseLeave={() => setHeroPaused(false)}
+                style={{
+                  backgroundColor: 'var(--theme-banner-scrim-color, #111111)',
+                  borderColor: 'var(--theme-hero-border, #DFC99B)',
+                  borderRadius: heroPadPx === 0 ? '0px' : `${frontPageDesign?.cardRadiusPx ?? 12}px`,
+                }}
+                className="relative overflow-hidden border min-h-[380px] sm:min-h-[470px] flex items-center shadow-sm"
+              >
                 <BannerMedia
                   key={activeSlide.id}
                   mediaType={activeSlide.mediaType}
                   imageUrl={activeSlide.imageUrl}
                   videoUrl={activeSlide.videoUrl}
                   alt={activeSlide.title}
-                  className="w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover"
                 />
-                {hasMultipleSlides && (
-                  <>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, rgba(10,10,12,0.88) 0%, rgba(10,10,12,0.58) 55%, rgba(10,10,12,0.18) 100%)',
+                  }}
+                />
+                <div className="relative z-10 max-w-2xl p-7 sm:p-14 space-y-5 text-white">
+                  <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.16em] uppercase text-[#F2D89B]">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{activeSlide.eyebrow}</span>
+                  </div>
+                  <h1 className="font-display text-3xl sm:text-5xl font-semibold leading-[1.06] text-white [text-wrap:balance]">
+                    {activeSlide.title}
+                  </h1>
+                  <p className="text-sm sm:text-base text-white/85 leading-relaxed">
+                    {activeSlide.subtitle}
+                  </p>
+                  {showHomeHeroCountdown && pageCountdown && (
+                    <CountdownTimer
+                      enabled={pageCountdown.enabled}
+                      endsAt={pageCountdown.endsAt}
+                      label={pageCountdown.label}
+                      variant="detail"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
-                      }
-                      aria-label="Previous slide"
-                      className="hidden sm:inline-flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                      onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
+                      className="store-btn-primary inline-flex items-center gap-2 px-6 py-3 text-sm transition-colors cursor-pointer"
                     >
-                      <ChevronLeft className="w-5 h-5" />
+                      <span>{activeSlide.ctaLabel || 'Explore Collection'}</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
-                      aria-label="Next slide"
-                      className="hidden sm:inline-flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                      onClick={() => onSelectCategory('all')}
+                      className="store-secondary-btn px-5 py-3 text-sm font-semibold border rounded-md transition-colors cursor-pointer"
                     >
-                      <ChevronRight className="w-5 h-5" />
+                      Shop All Categories
                     </button>
-                  </>
-                )}
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                onMouseEnter={() => setHeroPaused(true)}
+                onMouseLeave={() => setHeroPaused(false)}
+                style={{
+                  backgroundColor: 'var(--theme-hero-bg, #F3ECE1)',
+                  borderColor: 'var(--theme-hero-border, #DFC99B)',
+                  borderRadius: heroPadPx === 0 ? '0px' : `${frontPageDesign?.cardRadiusPx ?? 12}px`,
+                }}
+                className={`relative overflow-hidden ${
+                  heroPadPx === 0 ? 'border-x-0 border-y' : 'border'
+                } grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs ${
+                  heroLayoutMode === 'minimal_framed' ? 'p-3 sm:p-5 gap-4' : ''
+                }`}
+              >
+                <div className={`${heroLeftSpan} p-6 sm:p-11 flex flex-col justify-center space-y-5`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      style={{color: 'var(--theme-hero-eyebrow-color, #9A6F26)'}}
+                      className="flex items-center gap-2 text-xs font-semibold tracking-[0.14em] uppercase"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{activeSlide.eyebrow}</span>
+                    </div>
+                    {hasMultipleSlides && (
+                      <span
+                        style={{color: 'var(--theme-accent, #7A241D)'}}
+                        className="text-[11px] font-semibold tabular-nums"
+                      >
+                        Slide {safeHeroIdx + 1} / {heroSlides.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
+                    {activeSlide.title}
+                  </h1>
+
+                  <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
+                    {activeSlide.subtitle}
+                  </p>
+
+                  {showHomeHeroCountdown && pageCountdown && (
+                    <CountdownTimer
+                      enabled={pageCountdown.enabled}
+                      endsAt={pageCountdown.endsAt}
+                      label={pageCountdown.label}
+                      variant="detail"
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
+                      className="store-btn-primary inline-flex items-center gap-2 px-6 py-3 text-sm transition-colors cursor-pointer"
+                    >
+                      <span>{activeSlide.ctaLabel || 'Explore Collection'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectCategory('all')}
+                      className="store-secondary-btn px-5 py-3 text-sm font-semibold border rounded-md transition-colors cursor-pointer"
+                    >
+                      Shop All Categories
+                    </button>
+                  </div>
+
+                  {hasMultipleSlides && (
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]/80">
+                      <div className="flex items-center gap-1.5" role="tablist" aria-label="Hero banner slides">
+                        {heroSlides.map((sl, i) => (
+                          <button
+                            key={sl.id || i}
+                            type="button"
+                            role="tab"
+                            aria-selected={safeHeroIdx === i}
+                            aria-label={`Hero slide ${i + 1}`}
+                            onClick={() => setHeroSlideIdx(i)}
+                            className={`h-2 rounded-full transition-all cursor-pointer ${
+                              safeHeroIdx === i
+                                ? 'w-7 bg-[#7A241D]'
+                                : 'w-2.5 bg-[#CDBEAA] hover:bg-[#9A6F26]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setHeroPaused((p) => !p)}
+                          aria-label={heroPaused ? 'Resume slider' : 'Pause slider'}
+                          className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#6B5E52] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          {heroPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                          }
+                          aria-label="Previous hero slide"
+                          className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
+                          aria-label="Next hero slide"
+                          className="w-8 h-8 rounded-md border border-[#CDBEAA] bg-white/85 hover:bg-white text-[#1F1A16] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`${heroRightSpan} min-h-[240px] ${
+                    heroLayoutMode === 'lookbook_mosaic' ? 'lg:min-h-[460px]' : 'lg:min-h-[380px]'
+                  } relative overflow-hidden ${heroLayoutMode === 'minimal_framed' ? 'rounded-lg' : ''}`}
+                >
+                  <BannerMedia
+                    key={activeSlide.id}
+                    mediaType={activeSlide.mediaType}
+                    imageUrl={activeSlide.imageUrl}
+                    videoUrl={activeSlide.videoUrl}
+                    alt={activeSlide.title}
+                    className="w-full h-full object-cover"
+                  />
+                  {hasMultipleSlides && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeroSlideIdx((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                        }
+                        aria-label="Previous slide"
+                        className="hidden sm:inline-flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length)}
+                        aria-label="Next slide"
+                        className="hidden sm:inline-flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#1F1A16]/55 hover:bg-[#1F1A16]/80 text-white items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
         );
       }
@@ -1028,13 +1147,13 @@ export function StorefrontHome({
                     style={{color: 'var(--theme-trust-title-color, var(--theme-body-color, #1F1A16))'}}
                     className="text-sm font-semibold"
                   >
-                    Shiprocket Tracked Delivery
+                    {shippingDisplay.homeTrustShippingTitle}
                   </p>
                   <p
                     style={{color: 'var(--theme-trust-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
                     className="text-xs"
                   >
-                    Free pan-India dispatch with AWB
+                    {shippingDisplay.homeTrustShippingSubtitle}
                   </p>
                 </div>
               </div>
@@ -1132,7 +1251,7 @@ export function StorefrontHome({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-6 sm:gap-7`}>
               {products.slice(0, 6).map((product) => renderProductCard(product))}
             </div>
 

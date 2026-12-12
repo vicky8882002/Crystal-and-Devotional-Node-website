@@ -436,7 +436,7 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
   // Shipping fee calculation: check configured ShippingMethodOption first, else zone rules
   const zone = matchShippingZone(shippingZones, destinationCountry, destinationState, destinationPin);
   let shippingFee = 0;
-  let shippingZoneName = zone?.name || 'Pan-India Shiprocket Standard';
+  let shippingZoneName = zone?.name || 'Fast & Secure National Standard';
   let resolvedMethodId: string | undefined;
   let resolvedMethodName: string | undefined;
 

@@ -2,12 +2,14 @@ import {ArrowRight, Gift, Minus, Plus, Trash2, X} from 'lucide-react';
 import {createPortal} from 'react-dom';
 import {getCartWidgetStylePreset} from '../lib/commerceDesignPresets.ts';
 import {
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   resolveProductOfferDisplay,
   type CartItem,
   type CurrencyCode,
   type Product,
   type ProductOfferConfig,
+  type StorefrontShippingDisplayConfig,
 } from '../lib/storeTypes.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 
@@ -19,6 +21,7 @@ interface CartDrawerProps {
   rates: Record<CurrencyCode, number>;
   cartWidgetStyleId?: number;
   buttonStyleId?: number;
+  storefrontShipping?: StorefrontShippingDisplayConfig;
   onClose: () => void;
   onUpdateQty: (
     productId: string,
@@ -38,6 +41,7 @@ export function CartDrawer({
   currency,
   rates,
   cartWidgetStyleId = 1,
+  storefrontShipping,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -362,7 +366,10 @@ export function CartDrawer({
             className="p-6 border-t space-y-4"
           >
             <div className="flex items-center justify-between text-sm">
-              <span style={{color: pal.muted}}>Subtotal (Free Shiprocket Delivery)</span>
+              <span style={{color: pal.muted}}>
+                {storefrontShipping?.cartDrawerSubtotalLabel ||
+                  DEFAULT_STOREFRONT_SHIPPING_DISPLAY.cartDrawerSubtotalLabel}
+              </span>
               <span style={{color: pal.text}} className="text-lg font-bold tabular-nums">
                 {formatCurrency(subtotal, currency, rates)}
               </span>

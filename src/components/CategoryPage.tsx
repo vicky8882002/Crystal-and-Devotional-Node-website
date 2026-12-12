@@ -7,6 +7,7 @@ import {
   slugify,
   type CategoryHighlight,
   type CurrencyCode,
+  type FrontPageDesignConfig,
   type Product,
 } from '../lib/storeTypes.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
@@ -25,6 +26,7 @@ interface CategoryPageProps {
   pageCountdown?: {enabled: boolean; label: string; endsAt: string; pages?: string[]};
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
+  frontPageDesign?: FrontPageDesignConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onSelectCategory: (slug: string) => void;
   onSelectProduct: (slug: string) => void;
@@ -42,6 +44,7 @@ export function CategoryPage({
   pageCountdown,
   globalShowAddToCart = true,
   globalShowBuyNow = true,
+  frontPageDesign,
   onChangeCurrency,
   onSelectCategory,
   onSelectProduct,
@@ -247,9 +250,21 @@ export function CategoryPage({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            frontPageDesign?.gridColumnsDesktop === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+          } gap-7`}
+        >
           {filteredAndSorted.map((product) => {
             const discount = getDiscountPercent(product.regularPrice, product.salePrice);
+            const aspectCls =
+              frontPageDesign?.cardAspect === '4/5'
+                ? 'aspect-[4/5]'
+                : frontPageDesign?.cardAspect === '1/1'
+                  ? 'aspect-square'
+                  : frontPageDesign?.cardAspect === '3/4'
+                    ? 'aspect-[3/4]'
+                    : 'aspect-[4/3]';
             return (
               <article
                 key={product.id}
@@ -257,12 +272,12 @@ export function CategoryPage({
                   backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
                   borderColor: 'var(--theme-border-color, #E4D9C8)',
                 }}
-                className="group border rounded-lg overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                className="fp-product-card group border overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
               >
                 <button
                   type="button"
                   onClick={() => onSelectProduct(product.slug)}
-                  className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left"
+                  className={`${aspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
                 >
                   <ResilientImage
                     src={product.imageUrl}

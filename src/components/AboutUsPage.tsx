@@ -88,7 +88,7 @@ export function AboutUsPage({
           </h2>
           <p className="text-sm text-[#6B5E52] leading-relaxed">
             Upon request at checkout, Vedic pandits perform Rudrabhishekam and Prana-Pratishtha in
-            your family&apos;s name and Gotra before Shiprocket dispatch.
+            your family&apos;s name and Gotra before fast national &amp; international dispatch.
           </p>
         </div>
       </div>

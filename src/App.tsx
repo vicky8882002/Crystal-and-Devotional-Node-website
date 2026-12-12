@@ -21,7 +21,9 @@ import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.
 import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   resolveProductOfferPriceInr,
   type AjaxSearchPlacement,
   type ButtonCustomColorsConfig,
@@ -31,6 +33,7 @@ import {
   type CustomerProfile,
   type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
+  type FrontPageDesignConfig,
   type HomepageContent,
   type MenuItemConfig,
   type MultiSellerConfig,
@@ -40,6 +43,7 @@ import {
   type ReviewsSettingsConfig,
   type ShippingMethodOption,
   type ShiprocketConfig,
+  type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
 } from './lib/storeTypes.ts';
 import {DEFAULT_PORTAL_PATHS} from './lib/oauthMeta.ts';
@@ -160,7 +164,7 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
         eyebrow: 'Generational Sthapati Craftsmanship',
         title: 'Invite Timeless Chola Temple Elegance Into Your Puja Room',
         subtitle:
-          'Carefully wrapped in cushioned archival boxes with pan-India Shiprocket Air delivery.',
+          'Carefully wrapped in cushioned archival boxes with fast national & international delivery.',
         ctaLabel: 'Discover Brass Murtis',
         targetCategory: 'Brass Idols',
         imageUrl: '/src/assets/images/banner_temple_brass_1796473734125.jpg',
@@ -239,7 +243,7 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
     body: 'Every bead and murti begins in traditional Himalayan forests or multi-generational Kumbakonam foundries. We partner directly with ethical collectors and master sthapatis so every sacred offering arrives genuine, unbleached, and respected.',
     secondaryBody:
       'Before dispatch, each order undergoes X-ray & botanical inspection and optional Vedic Prana-Pratishtha in Kashi according to your family Gotra.',
-    founderNote: 'Direct from Kashi & Kumbakonam Workshops · Pan-India Shiprocket Dispatch',
+    founderNote: 'Direct from Kashi & Kumbakonam Workshops · Fast National & International Dispatch',
     imageUrl: '/src/assets/images/banner_heritage_story_1796473100165.jpg',
   },
   testimonials: [
@@ -265,7 +269,7 @@ const FALLBACK_HOMEPAGE_CONTENT: HomepageContent = {
       locationRole: 'Varanasi · Physician',
       productPurchased: 'Pure Quartz Sphatik Shivling',
       quote:
-        'Ice-cool natural quartz clarity with zero glass bubbles. Shiprocket tracking and email notifications kept me informed at every step.',
+        'Ice-cool natural quartz clarity with zero glass bubbles. Live courier tracking and email notifications kept me informed at every step.',
     },
   ],
 };
@@ -356,6 +360,12 @@ export default function App() {
   const [shippingMethods, setShippingMethods] = useState<ShippingMethodOption[]>(
     DEFAULT_SHIPPING_METHODS,
   );
+  const [frontPageDesign, setFrontPageDesign] = useState<FrontPageDesignConfig>(
+    DEFAULT_FRONT_PAGE_DESIGN,
+  );
+  const [storefrontShipping, setStorefrontShipping] = useState<StorefrontShippingDisplayConfig>(
+    DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+  );
   const [reviewsConfig, setReviewsConfig] = useState<ReviewsSettingsConfig>({
     enabled: true,
     verifiedBuyersOnly: false,
@@ -441,6 +451,8 @@ export default function App() {
           desktopSideMenuEnabled?: boolean;
           desktopSideMenuPosition?: 'left' | 'right';
           storeThemePresetId?: number;
+          frontPageDesign?: FrontPageDesignConfig;
+          storefrontShipping?: StorefrontShippingDisplayConfig;
           ajaxSearchStyleId?: number;
           ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
           ajaxSearchMobilePlacement?: AjaxSearchPlacement;
@@ -542,6 +554,15 @@ export default function App() {
         if (cfg.shiprocket) setShiprocketCfg(cfg.shiprocket);
         if (cfg.shippingMethods && cfg.shippingMethods.length > 0) {
           setShippingMethods(cfg.shippingMethods);
+        }
+        if (cfg.frontPageDesign) {
+          setFrontPageDesign({...DEFAULT_FRONT_PAGE_DESIGN, ...cfg.frontPageDesign});
+        }
+        if (cfg.storefrontShipping) {
+          setStorefrontShipping({
+            ...DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+            ...cfg.storefrontShipping,
+          });
         }
         if (cfg.homepage) setHomepage(cfg.homepage);
         if (cfg.menu && cfg.menu.length > 0) setMenuItems(cfg.menu);
@@ -1142,6 +1163,13 @@ export default function App() {
           ...(useCustomBtnColors && buttonColors.checkout?.borderColor
             ? {'--btn-checkout-border': buttonColors.checkout.borderColor}
             : {}),
+          '--fp-card-radius': `${frontPageDesign.cardRadiusPx ?? 12}px`,
+          '--fp-card-border-width':
+            frontPageDesign.surfaceElevation === 'bold_border' ? '2px' : '1px',
+          '--fp-card-shadow':
+            frontPageDesign.surfaceElevation === 'soft_shadow'
+              ? '0 8px 24px -10px rgba(0, 0, 0, 0.14)'
+              : 'none',
         } as Record<string, string>);
 
   const showDesktopSideMenu = desktopSideMenuEnabled && activePage !== 'admin';
@@ -1256,6 +1284,8 @@ export default function App() {
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
             globalShowAddToCart={globalShowAddToCart}
             globalShowBuyNow={globalShowBuyNow}
+            frontPageDesign={frontPageDesign}
+            storefrontShipping={storefrontShipping}
             onSelectProduct={handleSelectProduct}
             onSelectCategory={handleOpenCategory}
             onQuickAdd={(product) => handleAddToCart(product, undefined, 1, false)}
@@ -1275,6 +1305,7 @@ export default function App() {
             pageCountdown={homepage.pageCountdown}
             globalShowAddToCart={globalShowAddToCart}
             globalShowBuyNow={globalShowBuyNow}
+            frontPageDesign={frontPageDesign}
             onChangeCurrency={setCurrency}
             onSelectCategory={handleOpenCategory}
             onSelectProduct={handleSelectProduct}
@@ -1303,6 +1334,7 @@ export default function App() {
             globalShowBuyNow={globalShowBuyNow}
             theme={theme}
             productPageColors={productPageColors}
+            storefrontShipping={storefrontShipping}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onSelectProduct={handleSelectProduct}
@@ -1339,6 +1371,7 @@ export default function App() {
             localPickupEnabled={Boolean(shiprocketCfg?.localPickupEnabled)}
             localPickupAddress={shiprocketCfg?.localPickupAddress || ''}
             shippingMethods={shippingMethods}
+            storefrontShipping={storefrontShipping}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onUpdateQty={handleUpdateQty}
@@ -1414,6 +1447,7 @@ export default function App() {
         rates={rates}
         cartWidgetStyleId={cartWidgetStyleId}
         buttonStyleId={buttonStyleId}
+        storefrontShipping={storefrontShipping}
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}

@@ -54,7 +54,7 @@ export function TrackOrderPage() {
           style={{color: 'var(--theme-accent, #9A6F26)'}}
           className="text-xs font-semibold tracking-[0.12em] uppercase mb-1.5"
         >
-          Shiprocket Live Tracking
+          Fast &amp; Secure National &amp; International Tracking
         </p>
         <h1 className="font-display text-4xl font-semibold mb-2">
           Track Your Sacred Order
@@ -143,7 +143,7 @@ export function TrackOrderPage() {
             <div className="grid grid-cols-3 gap-4">
               {[
                 {label: 'Order Confirmed', icon: CheckCircle2},
-                {label: 'Shiprocket Dispatched', icon: Truck},
+                {label: 'Fast & Secure Dispatched', icon: Truck},
                 {label: 'Delivered', icon: Package},
               ].map((step, idx) => {
                 const Icon = step.icon;

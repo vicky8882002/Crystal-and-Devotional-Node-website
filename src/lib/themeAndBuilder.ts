@@ -983,7 +983,7 @@ export function createDefaultFooterWidget(type: FooterWidgetType): FooterWidget 
         id,
         type,
         title: 'Trusted Payments & Global Dispatch',
-        paymentLabels: ['Razorpay', 'UPI / PhonePe', 'Visa / Mastercard', 'Cash on Delivery', 'Shiprocket / DHL'],
+        paymentLabels: ['Razorpay', 'UPI / PhonePe', 'Visa / Mastercard', 'Cash on Delivery', 'Fast & Secure Shipping'],
       };
     case 'shortcode':
     default:

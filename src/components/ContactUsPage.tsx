@@ -60,8 +60,8 @@ export function ContactUsPage({
         </p>
         <h1 className="font-display text-4xl font-semibold mb-2">Contact Us</h1>
         <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm max-w-2xl">
-          Have questions about Rudraksha selection, custom Chola brass idol dimensions, bulk temple
-          orders, or Shiprocket tracking? Send an email directly below.
+          Have questions about product selection, custom orders, bulk shipments, or national and
+          international courier tracking? Send an email directly below.
         </p>
       </div>
 
@@ -165,8 +165,8 @@ export function ContactUsPage({
                 <option value="Product Consultation / Rudraksha Guidance">
                   Product Consultation / Rudraksha Guidance
                 </option>
-                <option value="Order & Shiprocket Tracking Support">
-                  Order &amp; Shiprocket Tracking Support
+                <option value="Order & Courier Tracking Support">
+                  Order &amp; Courier Tracking Support
                 </option>
                 <option value="Custom Brass Idol / Temple Order">
                   Custom Brass Idol / Temple Order

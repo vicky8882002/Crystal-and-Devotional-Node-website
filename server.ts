@@ -10,7 +10,9 @@ import {createServer as createViteServer} from 'vite';
 import {
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
@@ -20,6 +22,7 @@ import {
   type CategoryBannerLayout,
   type CategoryBannerRow,
   type CategoryHighlight,
+  type CategoryShippingOverride,
   type CmsPostPage,
   type ContactInquiry,
   type Coupon,
@@ -31,6 +34,9 @@ import {
   type EmailDispatchLog,
   type FestivalRuntimeInfo,
   type FestivalThemeKey,
+  type FrontPageDesignConfig,
+  type FrontPageHeroLayoutMode,
+  type FrontPageLayoutArchitecture,
   type GatewaySetting,
   type GoogleReviewsConfig,
   type HomepageContent,
@@ -59,6 +65,7 @@ import {
   type SizeChartPresetKey,
   type ShippingMethodOption,
   type StoreSettings,
+  type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
   type WebhookConfig,
   type WebhookDeliveryLog,
@@ -418,7 +425,7 @@ const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
       locationRole: 'Architect · Pune, Maharashtra',
       productPurchased: 'Chola Heritage Antique Brass Ganesha Idol',
       quote:
-        'The chisel work and solid weight of the 7-inch Ganesha idol look straight out of a centuries-old sanctum. Arrived via Shiprocket in double-cushioned wooden packaging.',
+        'The chisel work and solid weight of the 7-inch Ganesha idol look straight out of a centuries-old sanctum. Arrived via fast courier in double-cushioned wooden packaging.',
     },
     {
       id: 'test-2',
@@ -689,6 +696,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   desktopSideMenuEnabled: false,
   desktopSideMenuPosition: 'left',
   storeThemePresetId: 191,
+  frontPageDesign: DEFAULT_FRONT_PAGE_DESIGN,
   ajaxSearchStyleId: 1,
   ajaxSearchDesktopPlacement: 'header_inline',
   ajaxSearchMobilePlacement: 'below_header',
@@ -724,6 +732,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   },
   shippingMethods: DEFAULT_SHIPPING_METHODS,
   courierPartners: DEFAULT_COURIER_PARTNERS,
+  storefrontShipping: DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   email: {
     enabled: true,
     providerId: process.env.EMAIL_PROVIDER || 'custom_smtp',
@@ -785,40 +794,40 @@ const DEFAULT_SETTINGS: StoreSettings = {
   shippingZones: [
     {
       id: 'zone-india-metro',
-      name: 'India Metro & North/Central (Shiprocket Priority)',
+      name: 'India Metro & North/Central (Fast & Secure Priority)',
       countries: ['India'],
       states: ['Delhi', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Uttar Pradesh', 'Gujarat', 'West Bengal', 'Telangana'],
       pinPrefixes: ['11', '22', '40', '56', '60', '70', '38', '50'],
       flatRate: 0,
       freeShippingThreshold: 499,
       perKgRate: 0,
-      carrierOptions: ['Shiprocket Air', 'Shiprocket Surface', 'Local Pickup'],
+      carrierOptions: ['Fast & Secure Express Air', 'Fast & Secure Standard Surface', 'Local Pickup'],
       estimatedDays: '2–4 business days',
       enabled: true,
     },
     {
       id: 'zone-india-rest',
-      name: 'Rest of India (Standard Courier)',
+      name: 'Rest of India (Fast & Secure National)',
       countries: ['India'],
       states: [],
       pinPrefixes: [],
       flatRate: 79,
       freeShippingThreshold: 999,
       perKgRate: 40,
-      carrierOptions: ['Shiprocket Surface', 'India Post / USPS Partner', 'Local Pickup'],
+      carrierOptions: ['Fast & Secure Standard', 'India Post Speed Post', 'Local Pickup'],
       estimatedDays: '4–6 business days',
       enabled: true,
     },
     {
       id: 'zone-intl',
-      name: 'International Worldwide (FedEx / DHL / UPS)',
+      name: 'International Worldwide (Fast & Secure Air Express)',
       countries: ['*'],
       states: [],
       pinPrefixes: [],
       flatRate: 1450,
       freeShippingThreshold: 12000,
       perKgRate: 650,
-      carrierOptions: ['FedEx International', 'UPS Worldwide', 'USPS Partner'],
+      carrierOptions: ['DHL Express Worldwide', 'FedEx International', 'UPS Worldwide'],
       estimatedDays: '6–10 business days',
       enabled: true,
     },
@@ -1249,6 +1258,167 @@ function sanitizeProductPageColorsConfig(
   };
 }
 
+function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPageDesignConfig {
+  const archList: FrontPageLayoutArchitecture[] = [
+    'jordan_athletic_split',
+    'famita_editorial_lookbook',
+    'minimal_nordic_atelier',
+    'brutalist_street_drop',
+    'luxury_boutique_maison',
+    'mega_mart_catalog',
+    'clinical_med_precision',
+    'industrial_workshop_grid',
+    'organic_artisan_harvest',
+    'dark_flagship_showcase',
+  ];
+  const heroModes: FrontPageHeroLayoutMode[] = [
+    'split_showcase',
+    'full_cinematic',
+    'minimal_framed',
+    'editorial_asymmetric',
+    'lookbook_mosaic',
+  ];
+  const cardAspects: FrontPageDesignConfig['cardAspect'][] = ['4/3', '4/5', '1/1', '3/4'];
+  const elevations: FrontPageDesignConfig['surfaceElevation'][] = [
+    'flat_hairline',
+    'soft_shadow',
+    'bold_border',
+  ];
+  const rhythms: FrontPageDesignConfig['sectionRhythm'][] = [
+    'balanced',
+    'airy_lookbook',
+    'dense_grid',
+    'bold_editorial',
+  ];
+  return {
+    presetId:
+      typeof raw?.presetId === 'number' && Number.isFinite(raw.presetId)
+        ? Math.max(1, Math.min(500, Math.round(raw.presetId)))
+        : DEFAULT_FRONT_PAGE_DESIGN.presetId,
+    architecture: archList.includes(raw?.architecture as FrontPageLayoutArchitecture)
+      ? (raw!.architecture as FrontPageLayoutArchitecture)
+      : DEFAULT_FRONT_PAGE_DESIGN.architecture,
+    heroLayoutMode: heroModes.includes(raw?.heroLayoutMode as FrontPageHeroLayoutMode)
+      ? (raw!.heroLayoutMode as FrontPageHeroLayoutMode)
+      : DEFAULT_FRONT_PAGE_DESIGN.heroLayoutMode,
+    cardAspect: cardAspects.includes(raw?.cardAspect as FrontPageDesignConfig['cardAspect'])
+      ? (raw!.cardAspect as FrontPageDesignConfig['cardAspect'])
+      : DEFAULT_FRONT_PAGE_DESIGN.cardAspect,
+    cardRadiusPx:
+      typeof raw?.cardRadiusPx === 'number' && Number.isFinite(raw.cardRadiusPx)
+        ? Math.max(0, Math.min(28, Math.round(raw.cardRadiusPx)))
+        : DEFAULT_FRONT_PAGE_DESIGN.cardRadiusPx,
+    gridColumnsDesktop: raw?.gridColumnsDesktop === 4 ? 4 : 3,
+    surfaceElevation: elevations.includes(raw?.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
+      ? (raw!.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
+      : DEFAULT_FRONT_PAGE_DESIGN.surfaceElevation,
+    sectionRhythm: rhythms.includes(raw?.sectionRhythm as FrontPageDesignConfig['sectionRhythm'])
+      ? (raw!.sectionRhythm as FrontPageDesignConfig['sectionRhythm'])
+      : DEFAULT_FRONT_PAGE_DESIGN.sectionRhythm,
+  };
+}
+
+function sanitizeStorefrontShipping(
+  raw?: Partial<StorefrontShippingDisplayConfig>,
+): StorefrontShippingDisplayConfig {
+  const cleanStr = (v: unknown, def: string, max = 220) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : def;
+  const rawOverrides =
+    raw?.categoryOverrides && typeof raw.categoryOverrides === 'object' ? raw.categoryOverrides : {};
+  const categoryOverrides: Record<string, CategoryShippingOverride> = {};
+  for (const [k, val] of Object.entries(rawOverrides)) {
+    const cleanKey = String(k || '').trim().slice(0, 80);
+    if (!cleanKey || !val || typeof val !== 'object') continue;
+    categoryOverrides[cleanKey] = {
+      enabled: val.enabled !== false,
+      pinCheckerTitle:
+        typeof val.pinCheckerTitle === 'string' ? val.pinCheckerTitle.trim().slice(0, 180) : undefined,
+      pinCheckerSublabel:
+        typeof val.pinCheckerSublabel === 'string'
+          ? val.pinCheckerSublabel.trim().slice(0, 160)
+          : undefined,
+      pinCheckerPlaceholder:
+        typeof val.pinCheckerPlaceholder === 'string'
+          ? val.pinCheckerPlaceholder.trim().slice(0, 140)
+          : undefined,
+      trustPromise1:
+        typeof val.trustPromise1 === 'string' ? val.trustPromise1.trim().slice(0, 180) : undefined,
+      trustPromise2:
+        typeof val.trustPromise2 === 'string' ? val.trustPromise2.trim().slice(0, 180) : undefined,
+      trustPromise3:
+        typeof val.trustPromise3 === 'string' ? val.trustPromise3.trim().slice(0, 180) : undefined,
+      trustPromise4:
+        typeof val.trustPromise4 === 'string' ? val.trustPromise4.trim().slice(0, 180) : undefined,
+      preferredCourierIds: Array.isArray(val.preferredCourierIds)
+        ? val.preferredCourierIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+        : undefined,
+      customShippingFeeInr:
+        typeof val.customShippingFeeInr === 'number' && Number.isFinite(val.customShippingFeeInr)
+          ? Math.max(0, Math.round(val.customShippingFeeInr))
+          : undefined,
+      freeShippingAboveInr:
+        typeof val.freeShippingAboveInr === 'number' && Number.isFinite(val.freeShippingAboveInr)
+          ? Math.max(0, Math.round(val.freeShippingAboveInr))
+          : undefined,
+      estimatedDaysOverride:
+        typeof val.estimatedDaysOverride === 'string'
+          ? val.estimatedDaysOverride.trim().slice(0, 80)
+          : undefined,
+    };
+  }
+  return {
+    pinCheckerEnabled:
+      typeof raw?.pinCheckerEnabled === 'boolean'
+        ? raw.pinCheckerEnabled
+        : DEFAULT_STOREFRONT_SHIPPING_DISPLAY.pinCheckerEnabled,
+    pinCheckerTitle: cleanStr(
+      raw?.pinCheckerTitle,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.pinCheckerTitle,
+    ),
+    pinCheckerSublabel: cleanStr(
+      raw?.pinCheckerSublabel,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.pinCheckerSublabel,
+    ),
+    pinCheckerPlaceholder: cleanStr(
+      raw?.pinCheckerPlaceholder,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.pinCheckerPlaceholder,
+    ),
+    pinCheckerButtonText: cleanStr(
+      raw?.pinCheckerButtonText,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.pinCheckerButtonText,
+      40,
+    ),
+    autoSelectMostAffordable:
+      typeof raw?.autoSelectMostAffordable === 'boolean'
+        ? raw.autoSelectMostAffordable
+        : DEFAULT_STOREFRONT_SHIPPING_DISPLAY.autoSelectMostAffordable,
+    trustPromise1: cleanStr(raw?.trustPromise1, DEFAULT_STOREFRONT_SHIPPING_DISPLAY.trustPromise1),
+    trustPromise2: cleanStr(raw?.trustPromise2, DEFAULT_STOREFRONT_SHIPPING_DISPLAY.trustPromise2),
+    trustPromise3: cleanStr(raw?.trustPromise3, DEFAULT_STOREFRONT_SHIPPING_DISPLAY.trustPromise3),
+    trustPromise4: cleanStr(raw?.trustPromise4, DEFAULT_STOREFRONT_SHIPPING_DISPLAY.trustPromise4),
+    homeTrustShippingTitle: cleanStr(
+      raw?.homeTrustShippingTitle,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.homeTrustShippingTitle,
+    ),
+    homeTrustShippingSubtitle: cleanStr(
+      raw?.homeTrustShippingSubtitle,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.homeTrustShippingSubtitle,
+    ),
+    cartDeliveryBadgeText: cleanStr(
+      raw?.cartDeliveryBadgeText,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.cartDeliveryBadgeText,
+    ),
+    cartDrawerSubtotalLabel: cleanStr(
+      raw?.cartDrawerSubtotalLabel,
+      DEFAULT_STOREFRONT_SHIPPING_DISPLAY.cartDrawerSubtotalLabel,
+    ),
+    preferredCourierIds: Array.isArray(raw?.preferredCourierIds)
+      ? raw!.preferredCourierIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+      : [],
+    categoryOverrides,
+  };
+}
+
 function parseCategoryBannerRows(
   raw: unknown,
   fallbackCat: Pick<CategoryHighlight, 'name' | 'subtitle' | 'imageUrl'>,
@@ -1366,7 +1536,8 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         : Boolean(DEFAULT_SETTINGS.desktopSideMenuEnabled),
     desktopSideMenuPosition:
       saved?.desktopSideMenuPosition === 'right' ? 'right' : 'left',
-    storeThemePresetId: Math.max(1, Math.min(200, Number(saved?.storeThemePresetId || 191))),
+    storeThemePresetId: Math.max(1, Math.min(500, Number(saved?.storeThemePresetId || 191))),
+    frontPageDesign: sanitizeFrontPageDesign(saved?.frontPageDesign),
     ajaxSearchStyleId: Math.max(1, Math.min(100, Number(saved?.ajaxSearchStyleId || 1))),
     ajaxSearchDesktopPlacement:
       saved?.ajaxSearchDesktopPlacement === 'inside_menu' ||
@@ -1452,6 +1623,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         (c) => !DEFAULT_COURIER_PARTNERS.some((def) => def.id === c.id),
       ),
     ),
+    storefrontShipping: sanitizeStorefrontShipping(saved?.storefrontShipping),
     email: {
       ...DEFAULT_SETTINGS.email,
       ...(saved?.email || {}),
@@ -3116,43 +3288,256 @@ async function getShiprocketToken(db?: StoreDatabase): Promise<string | null> {
   }
 }
 
-function estimateZoneCouriers(originPin: string, destPin: string): CourierEstimate[] {
-  const sameRegion = originPin[0] === destPin[0];
+function findCategoryShippingOverride(
+  shippingCfg: StorefrontShippingDisplayConfig | undefined,
+  category?: string,
+): CategoryShippingOverride | undefined {
+  if (!category || !shippingCfg?.categoryOverrides) return undefined;
+  const target = category.trim().toLowerCase();
+  for (const [k, val] of Object.entries(shippingCfg.categoryOverrides)) {
+    if (k.trim().toLowerCase() === target && val?.enabled !== false) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+function estimateAffordableCouriers(params: {
+  db: StoreDatabase;
+  originPin: string;
+  destPin: string;
+  weightKg: number;
+  category?: string;
+  cartSubtotal?: number;
+  isInternational?: boolean;
+}): CourierEstimate[] {
+  const {db, originPin, destPin, weightKg, category, cartSubtotal = 0, isInternational = false} = params;
+  const isIndianPin = /^\d{6}$/.test(destPin) && !isInternational;
+  const sameRegion = isIndianPin && originPin[0] === destPin[0];
   const metroPrefixes = ['11', '40', '56', '60', '70', '50', '38', '41'];
-  const isMetro = metroPrefixes.includes(destPin.slice(0, 2));
-  const baseDays = sameRegion ? 2 : isMetro ? 3 : 5;
+  const isMetro = isIndianPin && metroPrefixes.includes(destPin.slice(0, 2));
+  const baseDays = !isIndianPin ? 6 : sameRegion ? 2 : isMetro ? 3 : 5;
+  const extraHalfKg = Math.max(0, Math.ceil((weightKg - 0.5) / 0.5));
+
   const addDays = (n: number) => {
     const d = new Date();
     d.setDate(d.getDate() + n);
     return d.toLocaleDateString('en-IN', {day: 'numeric', month: 'short'});
   };
 
-  return [
-    {
-      courierName: 'Shiprocket Express · BlueDart Air',
-      estimatedDays: `${baseDays}–${baseDays + 1} days`,
-      etdDate: addDays(baseDays),
-      rateInr: 0,
-      codAvailable: true,
-      liveShiprocket: false,
+  const catOverride = findCategoryShippingOverride(db.settings.storefrontShipping, category);
+  const activePartners = (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS).filter((c) => c.enabled);
+  const preferredIds =
+    catOverride?.preferredCourierIds && catOverride.preferredCourierIds.length > 0
+      ? catOverride.preferredCourierIds
+      : db.settings.storefrontShipping?.preferredCourierIds || [];
+
+  const candidatePartners =
+    preferredIds.length > 0
+      ? activePartners.filter((p) => preferredIds.includes(p.id))
+      : activePartners.filter((p) => (isIndianPin ? p.region === 'india' : p.region === 'global'));
+
+  const pool =
+    candidatePartners.length > 0
+      ? candidatePartners
+      : activePartners.length > 0
+        ? activePartners
+        : DEFAULT_COURIER_PARTNERS.filter((p) => p.enabled);
+
+  const partnerBaseProfile: Record<
+    string,
+    {label: string; baseRateInr: number; perHalfKg: number; minDaysOffset: number; maxDaysOffset: number; cod: boolean}
+  > = {
+    india_post: {
+      label: 'Fast & Secure Economy Parcel (India Post)',
+      baseRateInr: 45,
+      perHalfKg: 18,
+      minDaysOffset: 2,
+      maxDaysOffset: 4,
+      cod: true,
     },
-    {
-      courierName: 'Shiprocket Surface · Delhivery',
-      estimatedDays: `${baseDays + 1}–${baseDays + 3} days`,
-      etdDate: addDays(baseDays + 2),
-      rateInr: 0,
-      codAvailable: true,
-      liveShiprocket: false,
+    shadowfax: {
+      label: 'Fast & Secure Local & Surface (Shadowfax)',
+      baseRateInr: 52,
+      perHalfKg: 20,
+      minDaysOffset: 1,
+      maxDaysOffset: 3,
+      cod: true,
     },
-    {
-      courierName: 'Shiprocket Standard · DTDC / Xpressbees',
-      estimatedDays: `${baseDays + 2}–${baseDays + 4} days`,
-      etdDate: addDays(baseDays + 3),
-      rateInr: 0,
-      codAvailable: true,
-      liveShiprocket: false,
+    delhivery: {
+      label: 'Fast & Secure National Standard (Delhivery)',
+      baseRateInr: 59,
+      perHalfKg: 24,
+      minDaysOffset: 1,
+      maxDaysOffset: 2,
+      cod: true,
     },
-  ];
+    xpressbees: {
+      label: 'Fast & Secure National Value (Xpressbees)',
+      baseRateInr: 62,
+      perHalfKg: 22,
+      minDaysOffset: 1,
+      maxDaysOffset: 3,
+      cod: true,
+    },
+    ecom_express: {
+      label: 'Fast & Secure Surface Tracked (Ecom Express)',
+      baseRateInr: 65,
+      perHalfKg: 25,
+      minDaysOffset: 1,
+      maxDaysOffset: 3,
+      cod: true,
+    },
+    dtdc: {
+      label: 'Fast & Secure Express Parcel (DTDC)',
+      baseRateInr: 74,
+      perHalfKg: 28,
+      minDaysOffset: 1,
+      maxDaysOffset: 2,
+      cod: true,
+    },
+    shiprocket: {
+      label: 'Fast & Secure Multi-Carrier Aggregator',
+      baseRateInr: 64,
+      perHalfKg: 24,
+      minDaysOffset: 0,
+      maxDaysOffset: 2,
+      cod: true,
+    },
+    bluedart: {
+      label: 'Fast & Secure Priority Air (Blue Dart)',
+      baseRateInr: 99,
+      perHalfKg: 38,
+      minDaysOffset: 0,
+      maxDaysOffset: 1,
+      cod: true,
+    },
+    aramex: {
+      label: 'Fast & Secure Global Economy (Aramex)',
+      baseRateInr: 1180,
+      perHalfKg: 360,
+      minDaysOffset: 1,
+      maxDaysOffset: 4,
+      cod: false,
+    },
+    fedex: {
+      label: 'Fast & Secure International Priority (FedEx)',
+      baseRateInr: 1290,
+      perHalfKg: 420,
+      minDaysOffset: 0,
+      maxDaysOffset: 2,
+      cod: false,
+    },
+    dhl: {
+      label: 'Fast & Secure International Air Express (DHL)',
+      baseRateInr: 1390,
+      perHalfKg: 450,
+      minDaysOffset: 0,
+      maxDaysOffset: 2,
+      cod: false,
+    },
+    ups: {
+      label: 'Fast & Secure Worldwide Express (UPS)',
+      baseRateInr: 1440,
+      perHalfKg: 460,
+      minDaysOffset: 0,
+      maxDaysOffset: 3,
+      cod: false,
+    },
+    usps_royal_mail: {
+      label: 'Fast & Secure Postal Air Partner (USPS / Royal Mail)',
+      baseRateInr: 1090,
+      perHalfKg: 340,
+      minDaysOffset: 2,
+      maxDaysOffset: 5,
+      cod: false,
+    },
+  };
+
+  const matchedZone = (db.settings.shippingZones || []).find((z) => {
+    if (!z.enabled) return false;
+    if (isIndianPin && z.countries.some((c) => c.toLowerCase() === 'india')) {
+      if (z.pinPrefixes.length > 0) {
+        return z.pinPrefixes.some((p) => destPin.startsWith(p.trim()));
+      }
+      return true;
+    }
+    if (!isIndianPin && (z.countries.includes('*') || z.countries.some((c) => c.toLowerCase() !== 'india'))) {
+      return true;
+    }
+    return false;
+  });
+
+  const shippingMethods = (db.settings.shippingMethods || DEFAULT_SHIPPING_METHODS).filter(
+    (m) => m.enabled && m.type !== 'local_pickup',
+  );
+
+  const freeThreshold =
+    typeof catOverride?.freeShippingAboveInr === 'number' && catOverride.freeShippingAboveInr > 0
+      ? catOverride.freeShippingAboveInr
+      : matchedZone?.freeShippingThreshold || 0;
+
+  const isFreeByThreshold = freeThreshold > 0 && cartSubtotal >= freeThreshold;
+
+  const estimates: Array<CourierEstimate & {sortDays: number}> = pool.slice(0, 6).map((partner) => {
+    const prof = partnerBaseProfile[partner.id];
+    const regionAdjustedBase =
+      partner.region === 'global'
+        ? prof?.baseRateInr ?? 1290
+        : (prof?.baseRateInr ?? 68) + (sameRegion ? -8 : isMetro ? 0 : 12);
+
+    const linkedMethod = shippingMethods.find((m) => m.carrierId === partner.id);
+    const computedWeightRate = Math.max(
+      0,
+      Math.round(
+        typeof catOverride?.customShippingFeeInr === 'number'
+          ? catOverride.customShippingFeeInr
+          : linkedMethod && linkedMethod.price > 0
+            ? linkedMethod.price + extraHalfKg * 15
+            : regionAdjustedBase + extraHalfKg * (prof?.perHalfKg ?? 24),
+      ),
+    );
+
+    const finalRate =
+      isFreeByThreshold ||
+      (linkedMethod?.freeOverAmount && linkedMethod.freeOverAmount > 0 && cartSubtotal >= linkedMethod.freeOverAmount)
+        ? 0
+        : computedWeightRate;
+
+    const minD = Math.max(1, baseDays + (prof?.minDaysOffset ?? 1));
+    const maxD = Math.max(minD + 1, baseDays + (prof?.maxDaysOffset ?? 2));
+    const estDaysText =
+      catOverride?.estimatedDaysOverride?.trim() || `${minD}–${maxD} business days`;
+
+    return {
+      courierName: prof?.label || `Fast & Secure · ${partner.name}`,
+      estimatedDays: estDaysText,
+      etdDate: addDays(minD),
+      rateInr: finalRate,
+      codAvailable: isIndianPin ? (prof ? prof.cod : true) : false,
+      liveShiprocket: false,
+      region: partner.region,
+      carrierId: partner.id,
+      sortDays: minD,
+    };
+  });
+
+  const autoAffordable = db.settings.storefrontShipping?.autoSelectMostAffordable !== false;
+  if (autoAffordable) {
+    estimates.sort((a, b) => a.rateInr - b.rateInr || a.sortDays - b.sortDays);
+  }
+
+  return estimates.map((item, idx) => ({
+    courierName: item.courierName,
+    estimatedDays: item.estimatedDays,
+    etdDate: item.etdDate,
+    rateInr: item.rateInr,
+    codAvailable: item.codAvailable,
+    liveShiprocket: item.liveShiprocket,
+    recommended: idx === 0,
+    region: item.region,
+    carrierId: item.carrierId,
+  }));
 }
 
 function sqlEscape(val: string): string {
@@ -3339,6 +3724,8 @@ async function startServer() {
       desktopSideMenuEnabled: Boolean(db.settings.desktopSideMenuEnabled),
       desktopSideMenuPosition: db.settings.desktopSideMenuPosition || 'left',
       storeThemePresetId: db.settings.storeThemePresetId || 191,
+      frontPageDesign: db.settings.frontPageDesign || DEFAULT_FRONT_PAGE_DESIGN,
+      storefrontShipping: db.settings.storefrontShipping || DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
       ajaxSearchStyleId: db.settings.ajaxSearchStyleId || 1,
       ajaxSearchDesktopPlacement: db.settings.ajaxSearchDesktopPlacement || 'header_inline',
       ajaxSearchMobilePlacement: db.settings.ajaxSearchMobilePlacement || 'below_header',
@@ -4614,68 +5001,125 @@ async function startServer() {
     });
   });
 
-  // Shiprocket PIN Code Serviceability & Courier Estimator
+  // Fast & Secure PIN / Postal Code Serviceability & Most-Affordable Courier Estimator
   app.post('/api/shipping/serviceability', async (req, res) => {
-    const body = req.body as {pinCode?: unknown; weightKg?: unknown};
+    const body = req.body as {
+      pinCode?: unknown;
+      country?: unknown;
+      weightKg?: unknown;
+      category?: unknown;
+      productId?: unknown;
+      cartSubtotal?: unknown;
+    };
     const pinCode = String(body.pinCode || '').trim();
-    if (!/^\d{6}$/.test(pinCode)) {
-      res.status(400).json({error: 'Enter a valid 6-digit Indian PIN code.'});
+    const country = String(body.country || '').trim();
+    const isIndianPin = /^\d{6}$/.test(pinCode);
+    const isIntlPostal = /^[A-Za-z0-9\s-]{4,10}$/.test(pinCode);
+    if (!isIndianPin && !isIntlPostal) {
+      res.status(400).json({error: 'Enter a valid 6-digit Indian PIN code or International postal code.'});
       return;
     }
     const db = loadDatabase();
     const originPin = db.settings.shiprocket.originPinCode || '221001';
+    const matchedProd =
+      typeof body.productId === 'string' && body.productId.trim()
+        ? db.products.find((p) => p.id === body.productId || p.slug === body.productId)
+        : undefined;
+    const category =
+      typeof body.category === 'string' && body.category.trim()
+        ? body.category.trim()
+        : matchedProd?.category || '';
     const weight = Math.max(
       0.1,
-      Number(body.weightKg || db.settings.shiprocket.defaultWeightKg || 0.35),
+      Number(body.weightKg || matchedProd?.weightKg || db.settings.shiprocket.defaultWeightKg || 0.35),
+    );
+    const cartSubtotal = Math.max(0, Number(body.cartSubtotal || matchedProd?.salePrice || 0));
+    const isInternational = Boolean(country && country.toLowerCase() !== 'india') || !isIndianPin;
+
+    const catOverride = findCategoryShippingOverride(db.settings.storefrontShipping, category);
+    const autoAffordable = db.settings.storefrontShipping?.autoSelectMostAffordable !== false;
+    const srPartnerEnabled = (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS).some(
+      (c) => c.id === 'shiprocket' && c.enabled,
     );
 
-    const srToken = await getShiprocketToken(db);
-    if (srToken) {
-      try {
-        const url = new URL('https://apiv2.shiprocket.in/v1/external/courier/serviceability/');
-        url.searchParams.set('pickup_postcode', originPin);
-        url.searchParams.set('delivery_postcode', pinCode);
-        url.searchParams.set('weight', String(weight));
-        url.searchParams.set('cod', '1');
+    if (isIndianPin && srPartnerEnabled) {
+      const srToken = await getShiprocketToken(db);
+      if (srToken) {
+        try {
+          const url = new URL('https://apiv2.shiprocket.in/v1/external/courier/serviceability/');
+          url.searchParams.set('pickup_postcode', originPin);
+          url.searchParams.set('delivery_postcode', pinCode);
+          url.searchParams.set('weight', String(weight));
+          url.searchParams.set('cod', '1');
 
-        const srRes = await fetch(url.toString(), {
-          headers: {Authorization: `Bearer ${srToken}`},
-        });
-        if (srRes.ok) {
-          const data = (await srRes.json()) as {
-            data?: {
-              available_courier_companies?: Array<{
-                courier_name: string;
-                estimated_delivery_days: string;
-                etd: string;
-                rate: number;
-                cod: number;
-              }>;
+          const srRes = await fetch(url.toString(), {
+            headers: {Authorization: `Bearer ${srToken}`},
+          });
+          if (srRes.ok) {
+            const data = (await srRes.json()) as {
+              data?: {
+                available_courier_companies?: Array<{
+                  courier_name: string;
+                  estimated_delivery_days: string;
+                  etd: string;
+                  rate: number;
+                  cod: number;
+                }>;
+              };
             };
-          };
-          const companies = data?.data?.available_courier_companies || [];
-          if (companies.length > 0) {
-            const couriers: CourierEstimate[] = companies.slice(0, 3).map((c) => ({
-              courierName: `Shiprocket · ${c.courier_name}`,
-              estimatedDays: `${c.estimated_delivery_days} days`,
-              etdDate: c.etd || '3–5 business days',
-              rateInr: 0,
-              codAvailable: c.cod === 1,
-              liveShiprocket: true,
-            }));
-            res.json({pinCode, serviceable: true, couriers});
-            return;
+            const companies = data?.data?.available_courier_companies || [];
+            if (companies.length > 0) {
+              const freeOver = catOverride?.freeShippingAboveInr || 0;
+              const isFree = freeOver > 0 && cartSubtotal >= freeOver;
+              const mapped: CourierEstimate[] = companies.map((c) => {
+                const rawRate =
+                  typeof catOverride?.customShippingFeeInr === 'number'
+                    ? catOverride.customShippingFeeInr
+                    : Math.max(0, Math.round(Number(c.rate || 0)));
+                return {
+                  courierName: `Fast & Secure · ${c.courier_name}`,
+                  estimatedDays:
+                    catOverride?.estimatedDaysOverride?.trim() ||
+                    `${c.estimated_delivery_days} days`,
+                  etdDate: c.etd || '3–5 business days',
+                  rateInr: isFree ? 0 : rawRate,
+                  codAvailable: c.cod === 1,
+                  liveShiprocket: true,
+                  region: 'india',
+                };
+              });
+              if (autoAffordable) {
+                mapped.sort((a, b) => a.rateInr - b.rateInr);
+              }
+              const topCouriers = mapped.slice(0, 4).map((c, idx) => ({
+                ...c,
+                recommended: idx === 0,
+              }));
+              res.json({pinCode, serviceable: true, autoAffordable, couriers: topCouriers});
+              return;
+            }
           }
+        } catch {
+          // Fall through to zone & enabled admin courier estimator
         }
-      } catch {
-        // Fall through
       }
     }
+
+    const couriers = estimateAffordableCouriers({
+      db,
+      originPin,
+      destPin: pinCode,
+      weightKg: weight,
+      category,
+      cartSubtotal,
+      isInternational,
+    });
 
     res.json({
       pinCode,
       serviceable: true,
-      couriers: estimateZoneCouriers(originPin, pinCode),
+      autoAffordable,
+      couriers,
     });
   });
 
@@ -6638,8 +7082,12 @@ async function startServer() {
           : db.settings.desktopSideMenuPosition,
       storeThemePresetId:
         typeof body.storeThemePresetId === 'number'
-          ? Math.max(1, Math.min(200, body.storeThemePresetId))
+          ? Math.max(1, Math.min(500, body.storeThemePresetId))
           : db.settings.storeThemePresetId,
+      frontPageDesign:
+        body.frontPageDesign && typeof body.frontPageDesign === 'object'
+          ? sanitizeFrontPageDesign(body.frontPageDesign as Partial<FrontPageDesignConfig>)
+          : db.settings.frontPageDesign,
       ajaxSearchStyleId:
         typeof body.ajaxSearchStyleId === 'number'
           ? Math.max(1, Math.min(100, body.ajaxSearchStyleId))
@@ -6719,6 +7167,12 @@ async function startServer() {
       courierPartners: Array.isArray(body.courierPartners)
         ? (body.courierPartners as CourierPartnerConfig[])
         : db.settings.courierPartners,
+      storefrontShipping:
+        body.storefrontShipping && typeof body.storefrontShipping === 'object'
+          ? sanitizeStorefrontShipping(
+              body.storefrontShipping as Partial<StorefrontShippingDisplayConfig>,
+            )
+          : db.settings.storefrontShipping,
       email: body.email ?? db.settings.email,
       auth: nextAuth,
       homepage: body.homepage ?? db.settings.homepage,

@@ -19,6 +19,7 @@ import {
   GripVertical,
   ImagePlus,
   LayoutDashboard,
+  LayoutGrid,
   LayoutTemplate,
   ListTree,
   Lock,
@@ -199,6 +200,7 @@ import {
   ElementorSectionsBuilder,
   SacredIconPicker,
 } from './admin/ElementorAndShortcodeEditors.tsx';
+import {FrontPageTheme500Tab} from './admin/FrontPageTheme500Tab.tsx';
 
 interface AdminPanelProps {
   language?: string;
@@ -213,6 +215,7 @@ type AdminTab =
   | 'editor'
   | 'categories'
   | 'menu'
+  | 'front_page_theme'
   | 'homepage'
   | 'footer_studio'
   | 'orders'
@@ -236,6 +239,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'editor',
     'categories',
     'menu',
+    'front_page_theme',
     'homepage',
     'footer_studio',
     'orders',
@@ -258,6 +262,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'editor',
     'categories',
     'menu',
+    'front_page_theme',
     'homepage',
     'footer_studio',
     'reviews',
@@ -2430,6 +2435,7 @@ export function AdminPanel({
                   icon: FolderTree,
                 },
                 {id: 'menu', label: 'Menu Builder', icon: ListTree},
+                {id: 'front_page_theme', label: 'Front Page Theme (500)', icon: LayoutGrid},
                 {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
                 {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
                 {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
@@ -5076,6 +5082,17 @@ export function AdminPanel({
           </form>
         )}
 
+        {/* TAB 3A: Front Page Theme Studio (500 Designs + 9 Demo Previews) */}
+        {activeTab === 'front_page_theme' && settings && (
+          <FrontPageTheme500Tab
+            settings={settings}
+            setSettings={setSettings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+          />
+        )}
+
         {/* TAB 3B: Homepage Banners, Categories, Story & Testimonials CMS */}
         {activeTab === 'homepage' && settings && (
           <div className="space-y-8">
@@ -6444,6 +6461,13 @@ export function AdminPanel({
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('front_page_theme')}
+                              className="px-3 py-1.5 rounded-lg bg-[#111111] text-white border border-[#111111] font-semibold cursor-pointer"
+                            >
+                              Open 500 Front Page Themes + 9 Demo Previews →
+                            </button>
                             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] cursor-pointer text-[11px] font-medium">
                               <input
                                 type="checkbox"
@@ -10937,12 +10961,24 @@ export function AdminPanel({
               </div>
             </div>
 
-            {/* Shiprocket Pickup Config */}
+            {/* Shiprocket Backend Pickup Config */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
-                <Truck className="w-4 h-4 text-[#9A6F26]" />
-                <span>Shiprocket Courier Configuration</span>
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#9A6F26]" />
+                  <span>Shiprocket Backend Dispatch &amp; Pickup Configuration</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('shipping_tax')}
+                  className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer"
+                >
+                  Edit Storefront Shipping Copy &amp; Category Overrides →
+                </button>
+              </div>
+              <p className="text-xs text-[#6B5E52]">
+                Customers on the storefront see &ldquo;Fast &amp; Secure Shipping — National &amp; International&rdquo; and automatically receive the lowest-cost eligible courier rate from your active partners.
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#4A3F35] mb-1">

@@ -68,6 +68,12 @@
   background-color: var(--theme-surface-bg, #FFFFFF);
 }
 
+#storefront-shell .fp-product-card {
+  border-radius: var(--fp-card-radius, 12px);
+  border-width: var(--fp-card-border-width, 1px);
+  box-shadow: var(--fp-card-shadow, none);
+}
+
 #storefront-shell main .text-\[\#1F1A16\],
 #storefront-shell section .text-\[\#1F1A16\] {
   color: var(--theme-body-color, #1F1A16);

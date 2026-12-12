@@ -111,19 +111,19 @@ export interface CourierPartnerConfig {
 export const DEFAULT_SHIPPING_METHODS: ShippingMethodOption[] = [
   {
     id: 'ship-india-standard',
-    name: 'India Standard Surface (Shiprocket / Delhivery)',
+    name: 'Fast & Secure Standard (National)',
     type: 'live_carrier',
-    carrierId: 'shiprocket',
+    carrierId: 'delhivery',
     region: 'india',
     price: 79,
     freeOverAmount: 999,
     estimatedDays: '3–5 business days',
-    addressOrNote: 'Tracked surface courier across all Indian PIN codes',
+    addressOrNote: 'Fast & secure tracked surface delivery across all Indian PIN codes',
     enabled: true,
   },
   {
     id: 'ship-india-express',
-    name: 'India Express Air (Blue Dart / Shiprocket Priority)',
+    name: 'Fast & Secure Express Air (National Priority)',
     type: 'live_carrier',
     carrierId: 'bluedart',
     region: 'india',
@@ -135,7 +135,7 @@ export const DEFAULT_SHIPPING_METHODS: ShippingMethodOption[] = [
   },
   {
     id: 'ship-global-dhl',
-    name: 'Worldwide Express Air (DHL / FedEx / UPS)',
+    name: 'Fast & Secure International Express (Worldwide)',
     type: 'live_carrier',
     carrierId: 'dhl',
     region: 'global',
@@ -1358,6 +1358,100 @@ export interface ProductPageColorOverrideConfig {
   borderColor: string;
 }
 
+export type FrontPageLayoutArchitecture =
+  | 'jordan_athletic_split'
+  | 'famita_editorial_lookbook'
+  | 'minimal_nordic_atelier'
+  | 'brutalist_street_drop'
+  | 'luxury_boutique_maison'
+  | 'mega_mart_catalog'
+  | 'clinical_med_precision'
+  | 'industrial_workshop_grid'
+  | 'organic_artisan_harvest'
+  | 'dark_flagship_showcase';
+
+export type FrontPageHeroLayoutMode =
+  | 'split_showcase'
+  | 'full_cinematic'
+  | 'minimal_framed'
+  | 'editorial_asymmetric'
+  | 'lookbook_mosaic';
+
+export interface FrontPageDesignConfig {
+  presetId?: number; // 1..500
+  architecture: FrontPageLayoutArchitecture;
+  heroLayoutMode: FrontPageHeroLayoutMode;
+  cardAspect: '4/3' | '4/5' | '1/1' | '3/4';
+  cardRadiusPx: number;
+  gridColumnsDesktop: 3 | 4;
+  surfaceElevation: 'flat_hairline' | 'soft_shadow' | 'bold_border';
+  sectionRhythm: 'balanced' | 'airy_lookbook' | 'dense_grid' | 'bold_editorial';
+}
+
+export const DEFAULT_FRONT_PAGE_DESIGN: FrontPageDesignConfig = {
+  presetId: 191,
+  architecture: 'luxury_boutique_maison',
+  heroLayoutMode: 'split_showcase',
+  cardAspect: '4/3',
+  cardRadiusPx: 12,
+  gridColumnsDesktop: 3,
+  surfaceElevation: 'flat_hairline',
+  sectionRhythm: 'balanced',
+};
+
+export interface CategoryShippingOverride {
+  enabled: boolean;
+  pinCheckerTitle?: string;
+  pinCheckerSublabel?: string;
+  pinCheckerPlaceholder?: string;
+  trustPromise1?: string;
+  trustPromise2?: string;
+  trustPromise3?: string;
+  trustPromise4?: string;
+  preferredCourierIds?: string[];
+  customShippingFeeInr?: number;
+  freeShippingAboveInr?: number;
+  estimatedDaysOverride?: string;
+}
+
+export interface StorefrontShippingDisplayConfig {
+  pinCheckerEnabled: boolean;
+  pinCheckerTitle: string;
+  pinCheckerSublabel: string;
+  pinCheckerPlaceholder: string;
+  pinCheckerButtonText: string;
+  autoSelectMostAffordable: boolean;
+  trustPromise1: string;
+  trustPromise2: string;
+  trustPromise3: string;
+  trustPromise4: string;
+  homeTrustShippingTitle: string;
+  homeTrustShippingSubtitle: string;
+  cartDeliveryBadgeText: string;
+  cartDrawerSubtotalLabel: string;
+  preferredCourierIds?: string[];
+  categoryOverrides?: Record<string, CategoryShippingOverride>;
+}
+
+export const DEFAULT_STOREFRONT_SHIPPING_DISPLAY: StorefrontShippingDisplayConfig = {
+  pinCheckerEnabled: true,
+  pinCheckerTitle: 'Fast & Secure Delivery (National & International) & COD Check',
+  pinCheckerSublabel: 'Auto-sorted by Most Affordable Courier Rate',
+  pinCheckerPlaceholder: 'Enter 6-digit PIN / Postal Code (e.g. 110001)',
+  pinCheckerButtonText: 'Check',
+  autoSelectMostAffordable: true,
+  trustPromise1: 'Fast & Secure Shipping — National & International',
+  trustPromise2: 'Multiple Secure Gateways & Cash on Delivery',
+  trustPromise3: 'Quality Checked & Authenticity Verified',
+  trustPromise4: 'Protected Cushion-Grade Archival Packaging',
+  homeTrustShippingTitle: 'Fast & Secure Shipping',
+  homeTrustShippingSubtitle: 'National & international tracked courier dispatch',
+  cartDeliveryBadgeText: 'Fast & Secure National & International Delivery',
+  cartDrawerSubtotalLabel: 'Subtotal (Fast & Secure Shipping — National & International)',
+  preferredCourierIds: [],
+  categoryOverrides: {},
+};
+
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
@@ -1366,7 +1460,8 @@ export interface StoreSettings {
   sideMenuStyleId?: number; // 1..100
   desktopSideMenuEnabled?: boolean;
   desktopSideMenuPosition?: 'left' | 'right';
-  storeThemePresetId?: number; // 1..200
+  storeThemePresetId?: number; // 1..500
+  frontPageDesign?: FrontPageDesignConfig;
   ajaxSearchStyleId?: number; // 1..100
   ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
   ajaxSearchMobilePlacement?: AjaxSearchPlacement;
@@ -1389,6 +1484,7 @@ export interface StoreSettings {
   shiprocket: ShiprocketConfig;
   shippingMethods?: ShippingMethodOption[];
   courierPartners?: CourierPartnerConfig[];
+  storefrontShipping?: StorefrontShippingDisplayConfig;
   email: EmailConfig;
   auth: AuthSecurityConfig;
   homepage: HomepageContent;
@@ -1699,6 +1795,9 @@ export interface CourierEstimate {
   rateInr: number;
   codAvailable: boolean;
   liveShiprocket: boolean;
+  recommended?: boolean;
+  region?: 'india' | 'global';
+  carrierId?: string;
 }
 
 export interface AdminAuthStatus {

@@ -27,11 +27,13 @@ import {
 } from '../lib/commerceDesignPresets.ts';
 import {
   CURRENCY_META,
+  DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   formatINR,
   getDiscountPercent,
   resolveProductOfferDisplay,
   type AttributeOptionTerm,
+  type CategoryShippingOverride,
   type CourierEstimate,
   type CurrencyCode,
   type Product,
@@ -40,6 +42,7 @@ import {
   type ProductReview,
   type ProductSizeChart,
   type ReviewsSettingsConfig,
+  type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
 } from '../lib/storeTypes.ts';
 import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
@@ -94,6 +97,7 @@ interface ProductDetailViewProps {
   globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;
   productPageColors?: ProductPageColorOverrideConfig;
+  storefrontShipping?: StorefrontShippingDisplayConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onSelectProduct: (slug: string) => void;
@@ -125,6 +129,7 @@ export function ProductDetailView({
   globalShowBuyNow = true,
   theme,
   productPageColors,
+  storefrontShipping,
   onChangeCurrency,
   onBackHome,
   onSelectProduct,
@@ -163,7 +168,7 @@ export function ProductDetailView({
   } | null>(null);
   const [inlineSizeChartOpen, setInlineSizeChartOpen] = useState(false);
 
-  // Shiprocket PIN code check state
+  // Fast & Secure Delivery & COD serviceability check state
   const [pinCode, setPinCode] = useState('');
   const [checkingPin, setCheckingPin] = useState(false);
   const [couriers, setCouriers] = useState<CourierEstimate[]>([]);
@@ -494,12 +499,24 @@ export function ProductDetailView({
   const activeCurrencies: CurrencyCode[] =
     enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
 
+  const shippingDisplay = storefrontShipping || DEFAULT_STOREFRONT_SHIPPING_DISPLAY;
+  const catShippingOverride: CategoryShippingOverride | undefined = useMemo(() => {
+    const map = shippingDisplay.categoryOverrides;
+    if (!map) return undefined;
+    const catLower = product.category.trim().toLowerCase();
+    for (const [k, v] of Object.entries(map)) {
+      if (k.trim().toLowerCase() === catLower && v?.enabled !== false) return v;
+    }
+    return undefined;
+  }, [shippingDisplay.categoryOverrides, product.category]);
+
   async function handlePinCheck(e: FormEvent) {
     e.preventDefault();
     setPinError('');
     setCouriers([]);
-    if (!/^\d{6}$/.test(pinCode.trim())) {
-      setPinError('Enter a valid 6-digit PIN code.');
+    const cleanPin = pinCode.trim();
+    if (!/^\d{6}$/.test(cleanPin) && !/^[A-Za-z0-9\s-]{4,10}$/.test(cleanPin)) {
+      setPinError('Enter a valid 6-digit PIN code or international postal code.');
       return;
     }
     setCheckingPin(true);
@@ -507,16 +524,22 @@ export function ProductDetailView({
       const res = await fetch('/api/shipping/serviceability', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({pinCode: pinCode.trim()}),
+        body: JSON.stringify({
+          pinCode: cleanPin,
+          weightKg: product.weightKg,
+          category: product.category,
+          productId: product.id,
+          cartSubtotal: finalSalePrice * quantity,
+        }),
       });
       const data = (await res.json()) as {couriers?: CourierEstimate[]; error?: string};
       if (!res.ok || !data.couriers) {
-        setPinError(data.error || 'Unable to check PIN code.');
+        setPinError(data.error || 'Unable to check postal delivery serviceability.');
         return;
       }
       setCouriers(data.couriers);
     } catch {
-      setPinError('Network error checking Shiprocket serviceability.');
+      setPinError('Network error checking delivery serviceability.');
     } finally {
       setCheckingPin(false);
     }
@@ -1464,55 +1487,80 @@ export function ProductDetailView({
               </div>
             )}
 
-          {/* Shiprocket Live Delivery & COD Serviceability Checker */}
-          {product.productType !== 'virtual' && product.productType !== 'downloadable' && (
-            <div className="bg-white border border-[#E4D9C8] rounded-lg p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#1F1A16]">
-                  <MapPin className="w-4 h-4 text-[#9A6F26]" />
-                  <span>Check Shiprocket Delivery &amp; COD Availability</span>
+          {/* Fast & Secure Delivery (National & International) & COD Serviceability Checker */}
+          {product.productType !== 'virtual' &&
+            product.productType !== 'downloadable' &&
+            shippingDisplay.pinCheckerEnabled !== false && (
+              <div className="bg-white border border-[#E4D9C8] rounded-lg p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#1F1A16]">
+                    <MapPin className="w-4 h-4 text-[#9A6F26] shrink-0" />
+                    <span>
+                      {catShippingOverride?.pinCheckerTitle?.trim() || shippingDisplay.pinCheckerTitle}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    {catShippingOverride?.pinCheckerSublabel?.trim() ||
+                      shippingDisplay.pinCheckerSublabel}
+                  </span>
                 </div>
-                <span className="text-[11px] text-[#6B5E52]">Calculated by Shipping Zone</span>
+
+                <form onSubmit={handlePinCheck} className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={pinCode}
+                    onChange={(e) => setPinCode(e.target.value)}
+                    placeholder={
+                      catShippingOverride?.pinCheckerPlaceholder?.trim() ||
+                      shippingDisplay.pinCheckerPlaceholder
+                    }
+                    aria-label="Delivery PIN or Postal Code"
+                    className="flex-1 px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={checkingPin}
+                    className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    {checkingPin ? 'Checking...' : shippingDisplay.pinCheckerButtonText || 'Check'}
+                  </button>
+                </form>
+
+                {pinError && <p className="text-xs text-[#7A241D]">{pinError}</p>}
+
+                {couriers.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {couriers.map((c, idx) => (
+                      <div
+                        key={`${c.courierName}-${idx}`}
+                        className={`flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded border ${
+                          c.recommended
+                            ? 'bg-[#F3F8F4] border-[#2E6F40]/40'
+                            : 'bg-[#FAF7F2] border-[#F3ECE1]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-semibold text-[#1F1A16] truncate">
+                            {c.courierName}
+                          </span>
+                          {c.recommended && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F4E2C]">
+                              · Best Affordable Rate
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[#2E6F40] font-semibold tabular-nums whitespace-nowrap">
+                          {c.rateInr === 0 ? 'FREE' : formatCurrency(c.rateInr, currency, rates)} ·
+                          Est. {c.etdDate} ({c.estimatedDays})
+                          {c.codAvailable ? ' · COD Ready' : ' · Prepaid'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-
-              <form onSubmit={handlePinCheck} className="flex gap-2">
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  placeholder="Enter 6-digit PIN (e.g. 110001)"
-                  aria-label="Delivery PIN code"
-                  className="flex-1 px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
-                />
-                <button
-                  type="submit"
-                  disabled={checkingPin}
-                  className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer whitespace-nowrap"
-                >
-                  {checkingPin ? 'Checking...' : 'Check'}
-                </button>
-              </form>
-
-              {pinError && <p className="text-xs text-[#7A241D]">{pinError}</p>}
-
-              {couriers.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {couriers.map((c) => (
-                    <div
-                      key={c.courierName}
-                      className="flex items-center justify-between text-xs bg-[#FAF7F2] px-3 py-2 rounded border border-[#F3ECE1]"
-                    >
-                      <span className="font-medium text-[#1F1A16]">{c.courierName}</span>
-                      <span className="text-[#2E6F40] font-semibold tabular-nums">
-                        Est. {c.etdDate} ({c.estimatedDays}) · COD Ready
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
           {/* Product Restock / Email Notification Signup */}
           <div className="bg-white border border-[#E4D9C8] rounded-lg p-4 space-y-2.5">
@@ -1544,23 +1592,23 @@ export function ProductDetailView({
             {notifyMsg && <p className="text-xs text-[#2E6F40] font-medium">{notifyMsg}</p>}
           </div>
 
-          {/* Store Trust Promises */}
+          {/* Store Trust Promises (Editable Global & Per-Category) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
               <Truck className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>Shiprocket insured delivery across India</span>
+              <span>{catShippingOverride?.trustPromise1?.trim() || shippingDisplay.trustPromise1}</span>
             </div>
             <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
               <CheckCircle2 className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>Razorpay, PhonePe, Paytm, Cashfree &amp; COD</span>
+              <span>{catShippingOverride?.trustPromise2?.trim() || shippingDisplay.trustPromise2}</span>
             </div>
             <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
               <ShieldCheck className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>Government-lab X-ray certified</span>
+              <span>{catShippingOverride?.trustPromise3?.trim() || shippingDisplay.trustPromise3}</span>
             </div>
             <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
               <Sparkles className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>Temple puja in your name &amp; Gotra</span>
+              <span>{catShippingOverride?.trustPromise4?.trim() || shippingDisplay.trustPromise4}</span>
             </div>
           </div>
 

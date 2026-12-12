@@ -83,17 +83,19 @@ export function PoliciesPage({websiteName = 'Advitya Sanatani Store'}: PoliciesP
         {tab === 'shipping' && (
           <>
             <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-              Shipping &amp; Shiprocket Delivery Policy
+              Fast &amp; Secure Shipping Policy — National &amp; International
             </h2>
             <p>
-              Orders are dispatched within 24–48 business hours from our Varanasi &amp; partner
-              craft hubs via Shiprocket courier partners (BlueDart, Delhivery, DTDC, Xpressbees).
-              Standard domestic delivery takes 2–6 business days depending on your PIN code.
+              Orders are dispatched within 24–48 business hours from our origin fulfillment hubs via
+              verified national and international courier partners (BlueDart, Delhivery, DTDC,
+              Xpressbees, India Post, DHL, FedEx &amp; UPS). Standard domestic delivery takes 2–6
+              business days and international air express takes 5–9 business days depending on your
+              PIN or postal code.
             </p>
             <p>
               Every parcel is insured against transit breakage. You receive an automated email with
-              your Shiprocket AWB tracking number upon dispatch, which can also be checked anytime
-              on the Track Order page.
+              your courier AWB tracking number upon dispatch, which can also be checked anytime on
+              the Track Order page.
             </p>
           </>
         )}
