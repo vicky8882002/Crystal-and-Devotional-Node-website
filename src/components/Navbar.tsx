@@ -21,6 +21,7 @@ import {
   type AjaxSearchPlacement,
   type BrandLogoPreset,
   type BrandLogoStyleConfig,
+  type ButtonCustomColorsConfig,
   type CartWidgetPlacement,
   type CurrencyCode,
   type EcommerceMenuPresetId,
@@ -83,6 +84,7 @@ interface NavbarProps {
   cartDesktopPlacement?: CartWidgetPlacement;
   cartMobilePlacement?: CartWidgetPlacement;
   buttonStyleId?: number;
+  buttonColors?: ButtonCustomColorsConfig;
   supportPhone?: string;
   theme?: ThemeTypographyAndColorConfig;
   topHeader?: TopHeaderCmsConfig;
@@ -121,6 +123,7 @@ export function Navbar({
   cartWidgetStyleId = 1,
   cartDesktopPlacement = 'header_right',
   cartMobilePlacement = 'header_right',
+  buttonColors,
   supportPhone,
   theme,
   topHeader,
@@ -148,7 +151,23 @@ export function Navbar({
   const menuStyle = getMenuStylePreset(menuStyleId);
   const drawerSideStyle = getSideMenuStylePreset(sideMenuStyleId);
   const ajaxStyle = getAjaxSearchStylePreset(ajaxSearchStyleId);
-  const cartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
+  const rawCartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
+  const customCartSpec = buttonColors?.customColorsEnabled ? buttonColors.cart : undefined;
+  const cartStyle =
+    customCartSpec &&
+    (customCartSpec.bgColor || customCartSpec.textColor || customCartSpec.borderColor)
+      ? {
+          ...rawCartStyle,
+          palette: {
+            ...rawCartStyle.palette,
+            surface: customCartSpec.bgColor || rawCartStyle.palette.surface,
+            accent: customCartSpec.bgColor || rawCartStyle.palette.accent,
+            text: customCartSpec.textColor || rawCartStyle.palette.text,
+            accentText: customCartSpec.textColor || rawCartStyle.palette.accentText,
+            border: customCartSpec.borderColor || rawCartStyle.palette.border,
+          },
+        }
+      : rawCartStyle;
   const hasCustomMenuStyle = (menuStyleId || 1) > 1;
   const activeTheme = theme || DEFAULT_THEME_CONFIG;
   const activeTopHeader = {...DEFAULT_TOP_HEADER_CMS, ...(topHeader || {})};

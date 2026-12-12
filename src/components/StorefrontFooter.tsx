@@ -131,32 +131,32 @@ export function StorefrontFooter({
 
   const preset = getFooterStylePreset(cfg.styleId || 1);
 
-  const bgColor = isThemeFieldOverridden(theme, 'footerBgColor')
-    ? theme?.footerBgColor || preset.bgColor
-    : cfg.customColorsEnabled
-      ? cfg.bgColor || preset.bgColor
+  const bgColor = cfg.customColorsEnabled
+    ? cfg.bgColor || preset.bgColor
+    : isThemeFieldOverridden(theme, 'footerBgColor')
+      ? theme?.footerBgColor || preset.bgColor
       : preset.bgColor || theme?.footerBgColor || '#F3ECE1';
-  const textColor = isThemeFieldOverridden(theme, 'footerTextColor')
-    ? theme?.footerTextColor || preset.textColor
-    : cfg.customColorsEnabled
-      ? cfg.textColor || preset.textColor
+  const textColor = cfg.customColorsEnabled
+    ? cfg.textColor || preset.textColor
+    : isThemeFieldOverridden(theme, 'footerTextColor')
+      ? theme?.footerTextColor || preset.textColor
       : preset.textColor || theme?.footerTextColor || '#1F1A16';
-  const linkColor = isThemeFieldOverridden(theme, 'footerLinkColor')
-    ? theme?.footerLinkColor || preset.linkColor
-    : isThemeFieldOverridden(theme, 'linkColor')
-      ? theme?.linkColor || preset.linkColor
-      : cfg.customColorsEnabled
-        ? cfg.linkColor || preset.linkColor
+  const linkColor = cfg.customColorsEnabled
+    ? cfg.linkColor || preset.linkColor
+    : isThemeFieldOverridden(theme, 'footerLinkColor')
+      ? theme?.footerLinkColor || preset.linkColor
+      : isThemeFieldOverridden(theme, 'linkColor')
+        ? theme?.linkColor || preset.linkColor
         : preset.linkColor || theme?.footerLinkColor || '#4A3F35';
-  const accentColor = isThemeFieldOverridden(theme, 'primaryAccentColor')
-    ? theme?.primaryAccentColor || preset.accentColor
-    : cfg.customColorsEnabled
-      ? cfg.accentColor || preset.accentColor
+  const accentColor = cfg.customColorsEnabled
+    ? cfg.accentColor || preset.accentColor
+    : isThemeFieldOverridden(theme, 'primaryAccentColor')
+      ? theme?.primaryAccentColor || preset.accentColor
       : preset.accentColor;
-  const borderColor = isThemeFieldOverridden(theme, 'cardBorderColor')
-    ? theme?.cardBorderColor || preset.borderColor
-    : cfg.customColorsEnabled
-      ? cfg.borderColor || preset.borderColor
+  const borderColor = cfg.customColorsEnabled
+    ? cfg.borderColor || preset.borderColor
+    : isThemeFieldOverridden(theme, 'cardBorderColor')
+      ? theme?.cardBorderColor || preset.borderColor
       : preset.borderColor;
 
   async function handleNewsletterSubmit(e: FormEvent) {

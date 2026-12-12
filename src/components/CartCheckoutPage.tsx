@@ -685,7 +685,7 @@ export function CartCheckoutPage({
           <button
             type="button"
             onClick={onBackHome}
-            className="px-6 py-3 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+            className="store-btn-primary px-6 py-3 text-sm cursor-pointer"
           >
             Browse Sacred Offerings
           </button>
@@ -1318,7 +1318,7 @@ export function CartCheckoutPage({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-12 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+              className="store-btn-primary store-btn-checkout w-full h-12 text-sm disabled:opacity-60 transition-colors cursor-pointer"
             >
               {submitting
                 ? 'Confirming Order...'

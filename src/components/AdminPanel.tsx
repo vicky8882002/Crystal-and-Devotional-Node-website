@@ -183,6 +183,7 @@ import {
   ShippingAndTaxTab,
   downloadAuthenticatedBlob,
 } from './admin/AdminOperationsTabs.tsx';
+import {DatabaseSyncAndBackupPanel} from './admin/DatabaseSyncAndBackupPanel.tsx';
 import {
   AjaxCartButton100Studio,
   ProductDesignAndCtaStudio,
@@ -11035,7 +11036,10 @@ export function AdminPanel({
                       (selectedProvider.id === 'brevo' && envSecrets.email_brevo) ||
                       (selectedProvider.id === 'postmark' && envSecrets.email_postmark) ||
                       (selectedProvider.id === 'mailgun' && envSecrets.email_mailgun) ||
-                      (selectedProvider.id === 'mailersend' && envSecrets.email_mailersend),
+                      (selectedProvider.id === 'mailersend' && envSecrets.email_mailersend) ||
+                      (selectedProvider.id === 'zepto_mail' && envSecrets.email_zeptomail) ||
+                      (selectedProvider.id === 'zoho_mail' && envSecrets.email_zoho_api) ||
+                      (selectedProvider.id === 'custom_rest_api' && envSecrets.email_custom_api),
                   );
                   const transportMode: EmailTransportPreference =
                     settings.email.transportMode === 'api' && selectedProvider.supportsHttpApi
@@ -11069,8 +11073,8 @@ export function AdminPanel({
                             <span>SMTP &amp; Worldwide Email Provider Settings</span>
                           </h2>
                           <p className="text-[11px] text-[#6B5E52]">
-                            Select any global email provider to auto-fill SMTP host, port, TLS, and
-                            env requirements.
+                            Select any global email provider to auto-fill SMTP host, port, TLS, or
+                            Cloud HTTPS REST API (including Zoho Free Mail REST API &amp; ZeptoMail).
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -11136,10 +11140,12 @@ export function AdminPanel({
                                     smtpPort: preset.smtpPort,
                                     securityMode: preset.securityMode,
                                     transportMode:
-                                      settings.email.transportMode === 'api' &&
-                                      preset.supportsHttpApi
+                                      preset.id === 'custom_rest_api'
                                         ? 'api'
-                                        : 'smtp',
+                                        : settings.email.transportMode === 'api' &&
+                                            preset.supportsHttpApi
+                                          ? 'api'
+                                          : 'smtp',
                                     smtpUser: autoUser,
                                   },
                                 });
@@ -11172,12 +11178,26 @@ export function AdminPanel({
                                   const variant = selectedProvider.hostVariants?.find(
                                     (v) => v.host === e.target.value,
                                   );
+                                  const hostLower = e.target.value.toLowerCase();
+                                  const inferredDc = hostLower.endsWith('.com.au')
+                                    ? 'com.au'
+                                    : hostLower.endsWith('.eu')
+                                      ? 'eu'
+                                      : hostLower.endsWith('.jp')
+                                        ? 'jp'
+                                        : hostLower.endsWith('.com')
+                                          ? 'com'
+                                          : 'in';
                                   setSettings({
                                     ...settings,
                                     email: {
                                       ...settings.email,
                                       smtpHost: e.target.value,
                                       smtpPort: variant?.port || settings.email.smtpPort,
+                                      ...(selectedProvider.id === 'zoho_mail' ||
+                                      selectedProvider.id === 'zepto_mail'
+                                        ? {apiRegionDc: inferredDc}
+                                        : {}),
                                     },
                                   });
                                 }}
@@ -11212,10 +11232,12 @@ export function AdminPanel({
                               }
                               className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
                             >
-                              <option value="smtp">SMTP Relay (Port 465 / 587 / 2525)</option>
+                              <option value="smtp" disabled={selectedProvider.id === 'custom_rest_api'}>
+                                SMTP Relay (Port 465 / 587 / 2525)
+                              </option>
                               <option value="api" disabled={!selectedProvider.supportsHttpApi}>
                                 {selectedProvider.supportsHttpApi
-                                  ? 'Cloud HTTPS REST API (Port 443 · Recommended on Cloud)'
+                                  ? 'Cloud HTTPS REST API (Port 443 · Works Without SMTP)'
                                   : 'Cloud REST API (Not used by this SMTP provider)'}
                               </option>
                             </select>
@@ -11244,6 +11266,84 @@ export function AdminPanel({
                             </select>
                           </div>
                         </div>
+
+                        {transportMode === 'api' &&
+                          (selectedProvider.id === 'zoho_mail' ||
+                            selectedProvider.id === 'zepto_mail' ||
+                            selectedProvider.id === 'custom_rest_api') && (
+                            <div className="p-2.5 rounded border border-[#E4D9C8] bg-white grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                              {(selectedProvider.id === 'zoho_mail' ||
+                                selectedProvider.id === 'zepto_mail') && (
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                    Zoho Cloud Data Center
+                                  </label>
+                                  <select
+                                    value={settings.email.apiRegionDc || 'in'}
+                                    onChange={(e) =>
+                                      setSettings({
+                                        ...settings,
+                                        email: {
+                                          ...settings.email,
+                                          apiRegionDc: e.target.value as
+                                            | 'in'
+                                            | 'com'
+                                            | 'eu'
+                                            | 'com.au'
+                                            | 'jp',
+                                        },
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  >
+                                    <option value="in">India (.in)</option>
+                                    <option value="com">United States / Global (.com)</option>
+                                    <option value="eu">Europe (.eu)</option>
+                                    <option value="com.au">Australia (.com.au)</option>
+                                    <option value="jp">Japan (.jp)</option>
+                                  </select>
+                                </div>
+                              )}
+                              {selectedProvider.id === 'zoho_mail' && (
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                    Zoho Account ID (Optional · Auto-Detected via API)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={settings.email.zohoAccountId || ''}
+                                    onChange={(e) =>
+                                      setSettings({
+                                        ...settings,
+                                        email: {...settings.email, zohoAccountId: e.target.value},
+                                      })
+                                    }
+                                    placeholder="Leave blank to auto-detect or enter Zoho Account ID"
+                                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  />
+                                </div>
+                              )}
+                              {selectedProvider.id === 'custom_rest_api' && (
+                                <div className="sm:col-span-2">
+                                  <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                    Cloud REST Mail API HTTPS Endpoint URL (or set CUSTOM_MAIL_API_URL in .env)
+                                  </label>
+                                  <input
+                                    type="url"
+                                    value={settings.email.apiEndpointUrl || ''}
+                                    onChange={(e) =>
+                                      setSettings({
+                                        ...settings,
+                                        email: {...settings.email, apiEndpointUrl: e.target.value},
+                                      })
+                                    }
+                                    placeholder="https://mailer.yourdomain.com/api/send"
+                                    className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -12855,6 +12955,16 @@ export function AdminPanel({
                 </button>
               </div>
             </div>
+
+            <DatabaseSyncAndBackupPanel
+              token={token}
+              onFeedback={setFeedbackMsg}
+              onError={setErrorMsg}
+              onDataRestored={() => {
+                void fetchAdminData(token);
+                onCatalogUpdated();
+              }}
+            />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 space-y-2">

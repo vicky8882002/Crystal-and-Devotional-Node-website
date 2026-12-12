@@ -84,7 +84,28 @@ import {
   generateConfigurationGuideHtml,
   generateConfigurationManualPdfBuffer,
 } from './server/configGuide.ts';
-import {initSqliteDatabase, syncDatabaseToSqlite} from './server/sqliteStore.ts';
+import {
+  getSqliteMeta,
+  initSqliteDatabase,
+  recoverCoreStateFromSqlite,
+  syncDatabaseToSqlite,
+} from './server/sqliteStore.ts';
+import {
+  APP_SCHEMA_VERSION,
+  bootstrapLocalFromExternalDbIfMissing,
+  createTimestampedBackupSnapshot,
+  generateReadableCsvBackup,
+  generateReadableJsonBackup,
+  getDbStatusSummary,
+  getExternalDbEnvSummary,
+  parseReadableBackupPayload,
+  readSafeBackupFile,
+  resolveStoreDataDir,
+  runSafeDatabaseUpgradeAndSync,
+  syncSnapshotToExternalDb,
+  testExternalDbConnection,
+  writeLatestReadableBackups,
+} from './server/dbSyncAndBackup.ts';
 import {
   registerExtendedRoutes,
   validateCouponForOrder,
@@ -124,7 +145,7 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
-const DATA_DIR = path.resolve(ROOT_DIR, 'data');
+const DATA_DIR = resolveStoreDataDir(ROOT_DIR).dataDir;
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const ASSETS_IMAGES_DIR = path.resolve(ROOT_DIR, 'src/assets/images');
 const PHP_EXPORT_DIR = path.resolve(ROOT_DIR, 'php-website');
@@ -1446,6 +1467,22 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         saved?.email?.securityMode === 'none'
           ? saved.email.securityMode
           : 'auto',
+      apiRegionDc:
+        saved?.email?.apiRegionDc === 'com' ||
+        saved?.email?.apiRegionDc === 'eu' ||
+        saved?.email?.apiRegionDc === 'com.au' ||
+        saved?.email?.apiRegionDc === 'jp'
+          ? saved.email.apiRegionDc
+          : 'in',
+      apiEndpointUrl:
+        typeof saved?.email?.apiEndpointUrl === 'string' &&
+        isSafeExternalUrl(saved.email.apiEndpointUrl)
+          ? saved.email.apiEndpointUrl.trim().slice(0, 300)
+          : '',
+      zohoAccountId:
+        typeof saved?.email?.zohoAccountId === 'string'
+          ? saved.email.zohoAccountId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+          : '',
       templates: {
         ...DEFAULT_SETTINGS.email.templates!,
         ...(saved?.email?.templates || {}),
@@ -1619,10 +1656,68 @@ function hydrateProducts(savedProducts?: Product[]): Product[] {
   });
 }
 
+let pendingExternalSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let latestDbForExternalSync: StoreDatabase | null = null;
+
+function scheduleExternalDbSync(db: StoreDatabase): void {
+  const env = getExternalDbEnvSummary();
+  if (!env.externalConfigured) return;
+  latestDbForExternalSync = db;
+  if (pendingExternalSyncTimer) return;
+  pendingExternalSyncTimer = setTimeout(() => {
+    pendingExternalSyncTimer = null;
+    if (latestDbForExternalSync) {
+      void syncSnapshotToExternalDb(DATA_DIR, latestDbForExternalSync, 'auto-save');
+    }
+  }, 600);
+}
+
 function loadDatabase(): StoreDatabase {
   ensureDirs();
   initSqliteDatabase(DATA_DIR);
   if (!fs.existsSync(STORE_FILE)) {
+    const recovered = recoverCoreStateFromSqlite(DATA_DIR);
+    if (recovered && recovered.settings) {
+      const recoveredDb: StoreDatabase = {
+        products: hydrateProducts(recovered.products),
+        orders: Array.isArray(recovered.orders) ? recovered.orders : [],
+        nextOrderSeq:
+          Array.isArray(recovered.orders) && recovered.orders.length > 0
+            ? 1001 + recovered.orders.length
+            : 1001,
+        adminCredential: null,
+        adminUsers: Array.isArray(recovered.adminUsers)
+          ? (recovered.adminUsers as AdminUserRecord[])
+          : [],
+        customers: Array.isArray(recovered.customers)
+          ? (recovered.customers as CustomerRecord[])
+          : [],
+        vendors: [],
+        vendorPayouts: [],
+        newsletterEmails: [],
+        resetCodes: [],
+        inquiries: [],
+        settings: mergeSettings(recovered.settings),
+        subscribers: [],
+        emailLogs: [],
+        reviews: Array.isArray(recovered.reviews) ? recovered.reviews : [],
+        coupons:
+          Array.isArray(recovered.coupons) && recovered.coupons.length > 0
+            ? recovered.coupons
+            : DEFAULT_COUPONS,
+        pages:
+          Array.isArray(recovered.pages) && recovered.pages.length > 0
+            ? recovered.pages
+            : DEFAULT_CMS_PAGES,
+        webhooks: Array.isArray(recovered.webhooks) ? recovered.webhooks : [],
+        webhookLogs: [],
+      };
+      const tmpFile = `${STORE_FILE}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(recoveredDb, null, 2), 'utf8');
+      fs.renameSync(tmpFile, STORE_FILE);
+      return recoveredDb;
+    }
+
     const initial: StoreDatabase = {
       products: DEFAULT_PRODUCTS,
       orders: [],
@@ -1693,6 +1788,8 @@ function saveDatabase(db: StoreDatabase): void {
     shippingZones: db.settings.shippingZones,
     settings: db.settings,
   });
+  writeLatestReadableBackups(DATA_DIR, db);
+  scheduleExternalDbSync(db);
 }
 
 function hashPassword(password: string, existingSalt?: string): {salt: string; hash: string} {
@@ -2400,9 +2497,49 @@ function getBaseAppUrl(): string {
   return `http://localhost:${PORT}`;
 }
 
+function isSafePublicHttpsEndpoint(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '::1'
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveZohoRegionDc(rawDc?: string, smtpHost?: string, envDc?: string): string {
+  const allowed = ['in', 'com', 'eu', 'com.au', 'jp'];
+  if (envDc && allowed.includes(envDc.toLowerCase())) return envDc.toLowerCase();
+  if (rawDc && allowed.includes(rawDc.toLowerCase())) return rawDc.toLowerCase();
+  const h = (smtpHost || '').toLowerCase();
+  if (h.endsWith('.com.au')) return 'com.au';
+  if (h.endsWith('.eu')) return 'eu';
+  if (h.endsWith('.jp')) return 'jp';
+  if (h.endsWith('.com')) return 'com';
+  return 'in';
+}
+
 async function sendViaCloudEmailApi(params: {
   providerId: string;
   smtpHost: string;
+  apiRegionDc?: string;
+  apiEndpointUrl?: string;
+  zohoAccountId?: string;
   fromName: string;
   fromEmail: string;
   replyToEmail?: string;
@@ -2414,6 +2551,9 @@ async function sendViaCloudEmailApi(params: {
   const {
     providerId,
     smtpHost,
+    apiRegionDc,
+    apiEndpointUrl,
+    zohoAccountId,
     fromName,
     fromEmail,
     replyToEmail,
@@ -2579,6 +2719,191 @@ async function sendViaCloudEmailApi(params: {
     return {attempted: true, ok: true, detail: 'Delivered via MailerSend REST API (HTTPS)'};
   }
 
+  if (providerId === 'zepto_mail') {
+    const key = (process.env.ZEPTOMAIL_API_KEY || '').trim();
+    if (!key) {
+      return {
+        attempted: false,
+        ok: false,
+        detail: 'ZEPTOMAIL_API_KEY missing in Secrets/.env',
+      };
+    }
+    const dc = resolveZohoRegionDc(apiRegionDc, smtpHost, process.env.ZEPTOMAIL_DC);
+    const endpoint = `https://api.zeptomail.${dc}/v1.1/email`;
+    const authHeader = key.toLowerCase().startsWith('zoho-enczapikey')
+      ? key
+      : `Zoho-enczapikey ${key}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: authHeader,
+      },
+      body: JSON.stringify({
+        from: {address: fromEmail, ...(fromName ? {name: fromName} : {})},
+        to: [{email_address: {address: to}}],
+        ...(replyToEmail ? {reply_to: [{address: replyToEmail}]} : {}),
+        subject,
+        ...(html ? {htmlbody: html} : {textbody: text}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {
+        attempted: true,
+        ok: false,
+        detail: `ZeptoMail API (${dc}) ${res.status}: ${errText.slice(0, 180)}`,
+      };
+    }
+    return {
+      attempted: true,
+      ok: true,
+      detail: `Delivered via Zoho ZeptoMail Cloud REST API (.${dc})`,
+    };
+  }
+
+  if (providerId === 'zoho_mail') {
+    const clientId = (process.env.ZOHO_MAIL_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.ZOHO_MAIL_CLIENT_SECRET || '').trim();
+    const refreshToken = (process.env.ZOHO_MAIL_REFRESH_TOKEN || '').trim();
+    if (!clientId || !clientSecret || !refreshToken) {
+      return {
+        attempted: false,
+        ok: false,
+        detail:
+          'ZOHO_MAIL_CLIENT_ID, ZOHO_MAIL_CLIENT_SECRET, or ZOHO_MAIL_REFRESH_TOKEN missing in Secrets/.env',
+      };
+    }
+    const dc = resolveZohoRegionDc(apiRegionDc, smtpHost, process.env.ZOHO_MAIL_DC);
+    const tokenForm = new URLSearchParams();
+    tokenForm.set('refresh_token', refreshToken);
+    tokenForm.set('client_id', clientId);
+    tokenForm.set('client_secret', clientSecret);
+    tokenForm.set('grant_type', 'refresh_token');
+    const tokenRes = await fetch(`https://accounts.zoho.${dc}/oauth/v2/token`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: tokenForm.toString(),
+    });
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text().catch(() => tokenRes.statusText);
+      return {
+        attempted: true,
+        ok: false,
+        detail: `Zoho OAuth (${dc}) ${tokenRes.status}: ${errText.slice(0, 160)}`,
+      };
+    }
+    const tokenJson = (await tokenRes.json()) as {access_token?: string; error?: string};
+    const accessToken = tokenJson.access_token || '';
+    if (!accessToken) {
+      return {
+        attempted: true,
+        ok: false,
+        detail: `Zoho OAuth token error: ${tokenJson.error || 'No access_token returned'}`,
+      };
+    }
+    let resolvedAccountId = (process.env.ZOHO_MAIL_ACCOUNT_ID || zohoAccountId || '').trim();
+    if (!resolvedAccountId) {
+      const acctRes = await fetch(`https://mail.zoho.${dc}/api/accounts`, {
+        headers: {Authorization: `Zoho-oauthtoken ${accessToken}`, Accept: 'application/json'},
+      });
+      if (acctRes.ok) {
+        const acctData = (await acctRes.json()) as {
+          data?: Array<{accountId?: string; primaryEmailAddress?: string}>;
+        };
+        const matched =
+          acctData.data?.find(
+            (a) => a.primaryEmailAddress?.toLowerCase() === fromEmail.toLowerCase(),
+          ) || acctData.data?.[0];
+        resolvedAccountId = String(matched?.accountId || '').trim();
+      }
+    }
+    if (!resolvedAccountId) {
+      return {
+        attempted: true,
+        ok: false,
+        detail:
+          'Unable to detect Zoho Mail Account ID; set ZOHO_MAIL_ACCOUNT_ID in .env or Admin -> Email Settings.',
+      };
+    }
+    const sendRes = await fetch(
+      `https://mail.zoho.${dc}/api/accounts/${encodeURIComponent(resolvedAccountId)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Zoho-oauthtoken ${accessToken}`,
+        },
+        body: JSON.stringify({
+          fromAddress: fromEmail,
+          toAddress: to,
+          subject,
+          content: html || text,
+          mailFormat: html ? 'html' : 'plaintext',
+        }),
+      },
+    );
+    if (!sendRes.ok) {
+      const errText = await sendRes.text().catch(() => sendRes.statusText);
+      return {
+        attempted: true,
+        ok: false,
+        detail: `Zoho Mail REST API (${dc}) ${sendRes.status}: ${errText.slice(0, 180)}`,
+      };
+    }
+    return {
+      attempted: true,
+      ok: true,
+      detail: `Delivered via Zoho Mail Cloud REST API (.${dc}) — Free Plan Compatible`,
+    };
+  }
+
+  if (providerId === 'custom_rest_api') {
+    const endpoint = (process.env.CUSTOM_MAIL_API_URL || apiEndpointUrl || '').trim();
+    const key = (process.env.CUSTOM_MAIL_API_KEY || '').trim();
+    if (!endpoint || !key) {
+      return {
+        attempted: false,
+        ok: false,
+        detail: 'CUSTOM_MAIL_API_URL or CUSTOM_MAIL_API_KEY missing in Secrets/.env',
+      };
+    }
+    if (!isSafePublicHttpsEndpoint(endpoint)) {
+      return {
+        attempted: true,
+        ok: false,
+        detail: 'Blocked unsafe Cloud Mail REST endpoint URL (must be public https:// URL).',
+      };
+    }
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        fromName,
+        to,
+        ...(replyToEmail ? {replyTo: replyToEmail} : {}),
+        subject,
+        text,
+        ...(html ? {html} : {}),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return {
+        attempted: true,
+        ok: false,
+        detail: `Cloud Mail REST API ${res.status}: ${errText.slice(0, 180)}`,
+      };
+    }
+    return {attempted: true, ok: true, detail: 'Delivered via Custom Cloud REST Mail API (HTTPS)'};
+  }
+
   return {attempted: false, ok: false, detail: 'Selected provider uses standard SMTP relay.'};
 }
 
@@ -2607,7 +2932,9 @@ async function dispatchEmail(
           ? process.env.POSTMARK_SERVER_TOKEN || ''
           : providerId === 'mailersend'
             ? process.env.MAILERSEND_API_KEY || ''
-            : '';
+            : providerId === 'zepto_mail'
+              ? process.env.ZEPTOMAIL_API_KEY || ''
+              : '';
   const smtpPass = (process.env.SMTP_PASS || apiBackedSmtpSecret || '').trim();
   const smtpPort = Number(emailCfg.smtpPort || process.env.SMTP_PORT || providerPreset.smtpPort || 587);
   const securityMode = emailCfg.securityMode || providerPreset.securityMode || 'auto';
@@ -2636,6 +2963,9 @@ async function dispatchEmail(
       const apiRes = await sendViaCloudEmailApi({
         providerId,
         smtpHost,
+        apiRegionDc: emailCfg.apiRegionDc,
+        apiEndpointUrl: emailCfg.apiEndpointUrl,
+        zohoAccountId: emailCfg.zohoAccountId,
         fromName,
         fromEmail,
         replyToEmail: replyToEmail || undefined,
@@ -2972,6 +3302,25 @@ async function startServer() {
   app.use(express.json({limit: '30mb'}));
 
   ensureDirs();
+  await bootstrapLocalFromExternalDbIfMissing(STORE_FILE);
+  const bootDb = loadDatabase();
+  const savedVer = getSqliteMeta(DATA_DIR, 'schema_version');
+  if (savedVer !== APP_SCHEMA_VERSION) {
+    try {
+      await runSafeDatabaseUpgradeAndSync({
+        dataDir: DATA_DIR,
+        db: bootDb,
+        mergeSettingsFn: mergeSettings,
+        hydrateProductsFn: hydrateProducts,
+        saveDatabaseFn: saveDatabase,
+        reason: 'pre-upgrade',
+      });
+    } catch (err) {
+      console.warn('Boot schema sync notice:', err instanceof Error ? err.message : err);
+    }
+  } else {
+    writeLatestReadableBackups(DATA_DIR, bootDb);
+  }
   app.use('/uploads', express.static(UPLOADS_DIR));
 
   // Public Storefront Config (Website Name, Currency, Gateways, Homepage CMS, Categories, Menu, Tax/Shipping/Reviews)
@@ -5878,6 +6227,16 @@ async function startServer() {
         email_postmark: Boolean(process.env.POSTMARK_SERVER_TOKEN),
         email_mailgun: Boolean(process.env.MAILGUN_API_KEY && process.env.MAILGUN_DOMAIN),
         email_mailersend: Boolean(process.env.MAILERSEND_API_KEY),
+        email_zeptomail: Boolean(process.env.ZEPTOMAIL_API_KEY),
+        email_zoho_api: Boolean(
+          process.env.ZOHO_MAIL_CLIENT_ID &&
+            process.env.ZOHO_MAIL_CLIENT_SECRET &&
+            process.env.ZOHO_MAIL_REFRESH_TOKEN,
+        ),
+        email_custom_api: Boolean(
+          (process.env.CUSTOM_MAIL_API_URL || db.settings.email.apiEndpointUrl) &&
+            process.env.CUSTOM_MAIL_API_KEY,
+        ),
         googleOAuth: Boolean(
           (process.env.GOOGLE_CLIENT_ID || '').trim() &&
             (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
@@ -6439,6 +6798,118 @@ async function startServer() {
     res.json({sentCount: uniqueEmails.length, logs});
   });
 
+  // Database Status, Connection Test, Safe Auto-Backup & Upgrade Sync, Readable JSON/CSV Backups
+  app.get('/api/admin/database/status', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json(getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db));
+  });
+
+  app.post('/api/admin/database/test-connection', requireAdmin, async (_req, res) => {
+    const result = await testExternalDbConnection(DATA_DIR);
+    res.json(result);
+  });
+
+  app.post('/api/admin/database/sync-upgrade', requireAdmin, async (_req, res) => {
+    const db = loadDatabase();
+    const result = await runSafeDatabaseUpgradeAndSync({
+      dataDir: DATA_DIR,
+      db,
+      mergeSettingsFn: mergeSettings,
+      hydrateProductsFn: hydrateProducts,
+      saveDatabaseFn: saveDatabase,
+      reason: 'pre-upgrade',
+    });
+    const status = getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db);
+    res.json({...result, status});
+  });
+
+  app.get('/api/admin/backup/download', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    writeLatestReadableBackups(DATA_DIR, db);
+    const fmt = String(req.query.format || 'json').toLowerCase() === 'csv' ? 'csv' : 'json';
+    const fileParam = typeof req.query.file === 'string' ? req.query.file : undefined;
+    const fileData = readSafeBackupFile(DATA_DIR, fileParam, fmt);
+    if (!fileData) {
+      res.status(404).json({error: 'Backup file not found.'});
+      return;
+    }
+    res.setHeader('Content-Type', fileData.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileData.filename}"`);
+    res.send(fileData.content);
+  });
+
+  app.post('/api/admin/backup/restore', requireAdmin, async (req, res) => {
+    const {format, content, mode} = req.body as {
+      format?: 'json' | 'csv';
+      content?: string;
+      mode?: 'settings_only' | 'full';
+    };
+    if (!content || typeof content !== 'string') {
+      res.status(400).json({error: 'Backup file content is required.'});
+      return;
+    }
+    const resolvedFormat: 'json' | 'csv' =
+      format === 'csv' || (!format && content.trimStart().startsWith('record_type,'))
+        ? 'csv'
+        : 'json';
+
+    try {
+      const parsed = parseReadableBackupPayload(resolvedFormat, content);
+      const db = loadDatabase();
+
+      // Always create an automatic safety snapshot BEFORE restoring
+      const safetyBackup = createTimestampedBackupSnapshot(DATA_DIR, db, 'pre-restore');
+
+      if (parsed.settings) {
+        db.settings = mergeSettings({
+          ...db.settings,
+          ...parsed.settings,
+        });
+      }
+
+      if (mode === 'full' && resolvedFormat === 'json') {
+        if (Array.isArray(parsed.products) && parsed.products.length > 0) {
+          db.products = hydrateProducts(parsed.products);
+        }
+        if (Array.isArray(parsed.coupons) && parsed.coupons.length > 0) {
+          db.coupons = parsed.coupons;
+        }
+        if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+          db.pages = parsed.pages;
+        }
+        if (Array.isArray(parsed.reviews)) {
+          db.reviews = parsed.reviews;
+        }
+        if (Array.isArray(parsed.orders)) {
+          db.orders = parsed.orders;
+        }
+      }
+
+      saveDatabase(db);
+      const externalSync = await syncSnapshotToExternalDb(dataDirSafe(), db, 'backup-restore');
+      const status = getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db);
+
+      res.json({
+        ok: true,
+        format: resolvedFormat,
+        mode: mode === 'full' && resolvedFormat === 'json' ? 'full' : 'settings_only',
+        restoredKeysCount: parsed.restoredSettingKeys.length,
+        safetyBackup,
+        externalSync,
+        websiteName: db.settings.websiteName,
+        status,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to parse or restore backup file.',
+      });
+    }
+  });
+
+  function dataDirSafe(): string {
+    return DATA_DIR;
+  }
+
   // PHP Source & ZIP Bundle
   app.get('/api/admin/php-bundle', requireAdmin, (_req, res) => {
     if (!fs.existsSync(PHP_EXPORT_DIR)) {
@@ -6446,6 +6917,7 @@ async function startServer() {
       return;
     }
     const db = loadDatabase();
+    writeLatestReadableBackups(DATA_DIR, db);
     const descriptions: Record<string, string> = {
       'schema.sql': 'MySQL database schema & seeded catalog',
       'config.php': 'PDO MySQL connection, currency, Shiprocket & email helpers',
@@ -6491,11 +6963,24 @@ async function startServer() {
       content: generateSqlDump(db),
     });
 
+    files.push({
+      filename: 'backups/latest_settings_backup.json',
+      description: 'Readable latest website settings, theme, CMS & catalog JSON backup (restore-ready)',
+      content: generateReadableJsonBackup(db),
+    });
+
+    files.push({
+      filename: 'backups/latest_settings_backup.csv',
+      description: 'Readable spreadsheet CSV backup of all store settings, categories & products',
+      content: generateReadableCsvBackup(db),
+    });
+
     res.json({files});
   });
 
   app.get('/api/admin/download-bundle', requireAdmin, async (_req, res) => {
     const db = loadDatabase();
+    writeLatestReadableBackups(DATA_DIR, db);
     const zip = new JSZip();
     const rootFolder = zip.folder('advitya-sanatani-php-website')!;
 
@@ -6514,6 +6999,8 @@ async function startServer() {
       await generateConfigurationManualPdfBuffer(db.settings),
     );
     rootFolder.file('database-dump.sql', generateSqlDump(db));
+    rootFolder.file('backups/latest_settings_backup.json', generateReadableJsonBackup(db));
+    rootFolder.file('backups/latest_settings_backup.csv', generateReadableCsvBackup(db));
     rootFolder.file(
       'data-backup.json',
       JSON.stringify(

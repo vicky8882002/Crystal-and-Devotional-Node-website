@@ -183,10 +183,84 @@ export function initSqliteDatabase(dataDir: string): DatabaseSync {
       value_json TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS store_meta (
+      meta_key TEXT PRIMARY KEY,
+      meta_value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   dbInstance = db;
   return db;
+}
+
+export function getSqliteMeta(dataDir: string, key: string): string | null {
+  const db = initSqliteDatabase(dataDir);
+  const row = db
+    .prepare('SELECT meta_value FROM store_meta WHERE meta_key = ?')
+    .get(key) as {meta_value?: string} | undefined;
+  return typeof row?.meta_value === 'string' ? row.meta_value : null;
+}
+
+export function setSqliteMeta(dataDir: string, key: string, value: string): void {
+  const db = initSqliteDatabase(dataDir);
+  db.prepare(
+    `INSERT INTO store_meta (meta_key, meta_value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value, updated_at=excluded.updated_at`,
+  ).run(key, value, new Date().toISOString());
+}
+
+export function recoverCoreStateFromSqlite(dataDir: string): {
+  settings?: Partial<StoreSettings>;
+  products?: Product[];
+  orders?: Order[];
+  reviews?: ProductReview[];
+  coupons?: Coupon[];
+  pages?: CmsPostPage[];
+  adminUsers?: AdminUserProfile[];
+  customers?: CustomerProfile[];
+  webhooks?: WebhookConfig[];
+} | null {
+  try {
+    const db = initSqliteDatabase(dataDir);
+    const settingsRow = db
+      .prepare('SELECT value_json FROM store_settings_kv WHERE setting_key = ?')
+      .get('store_settings') as {value_json?: string} | undefined;
+    if (!settingsRow?.value_json) return null;
+
+    const readPayloadRows = <T,>(table: string): T[] => {
+      const rows = db.prepare(`SELECT payload_json FROM ${table}`).all() as Array<{
+        payload_json?: string;
+      }>;
+      const out: T[] = [];
+      for (const r of rows) {
+        if (r.payload_json) {
+          try {
+            out.push(JSON.parse(r.payload_json) as T);
+          } catch {
+            // ignore corrupted row
+          }
+        }
+      }
+      return out;
+    };
+
+    return {
+      settings: JSON.parse(settingsRow.value_json) as Partial<StoreSettings>,
+      products: readPayloadRows<Product>('products'),
+      orders: readPayloadRows<Order>('hpos_orders'),
+      reviews: readPayloadRows<ProductReview>('reviews'),
+      coupons: readPayloadRows<Coupon>('coupons'),
+      pages: readPayloadRows<CmsPostPage>('cms_posts_pages'),
+      adminUsers: readPayloadRows<AdminUserProfile>('admin_users'),
+      customers: readPayloadRows<CustomerProfile>('customers'),
+      webhooks: readPayloadRows<WebhookConfig>('webhooks'),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function syncDatabaseToSqlite(

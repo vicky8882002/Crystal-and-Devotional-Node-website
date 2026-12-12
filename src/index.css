@@ -99,10 +99,66 @@
   background-color: var(--theme-secondary-btn-bg, #FAF7F2);
   color: var(--theme-secondary-btn-text, #1F1A16);
   border-color: var(--theme-secondary-btn-border, #CDBEAA);
+  border-radius: var(--store-btn-radius, 6px);
+  font-weight: var(--store-btn-weight, 600);
+  letter-spacing: var(--store-btn-tracking, 0em);
+  text-transform: var(--store-btn-transform, none);
+  box-shadow: var(--store-btn-shadow, none);
 }
 
 #storefront-shell .store-secondary-btn:hover:not(:disabled) {
   filter: brightness(0.96);
+}
+
+#storefront-shell .store-btn-add-to-cart {
+  background-color: var(--btn-add-bg, var(--store-btn-bg, var(--theme-accent, #7A241D)));
+  color: var(--btn-add-fg, var(--store-btn-fg, var(--theme-accent-fg, #FAF7F2)));
+  border-radius: var(--store-btn-radius, 6px);
+  font-weight: var(--store-btn-weight, 600);
+  letter-spacing: var(--store-btn-tracking, 0em);
+  text-transform: var(--store-btn-transform, none);
+  box-shadow: var(--store-btn-shadow, none);
+  border-color: var(--btn-add-border, transparent);
+}
+
+#storefront-shell .store-btn-add-to-cart:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+#storefront-shell .store-btn-buy-now {
+  background-color: var(--btn-buy-bg, var(--theme-secondary-btn-bg, #FAF7F2));
+  color: var(--btn-buy-fg, var(--theme-secondary-btn-text, #1F1A16));
+  border-color: var(--btn-buy-border, var(--theme-secondary-btn-border, #CDBEAA));
+  border-radius: var(--store-btn-radius, 6px);
+  font-weight: var(--store-btn-weight, 600);
+  letter-spacing: var(--store-btn-tracking, 0em);
+  text-transform: var(--store-btn-transform, none);
+  box-shadow: var(--store-btn-shadow, none);
+}
+
+#storefront-shell .store-btn-buy-now.store-btn-primary {
+  background-color: var(--btn-buy-bg, var(--store-btn-bg, var(--theme-accent, #7A241D)));
+  color: var(--btn-buy-fg, var(--store-btn-fg, var(--theme-accent-fg, #FAF7F2)));
+  border-color: var(--btn-buy-border, transparent);
+}
+
+#storefront-shell .store-btn-buy-now:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+#storefront-shell .store-btn-checkout {
+  background-color: var(--btn-checkout-bg, var(--store-btn-bg, var(--theme-accent, #7A241D)));
+  color: var(--btn-checkout-fg, var(--store-btn-fg, var(--theme-accent-fg, #FAF7F2)));
+  border-radius: var(--store-btn-radius, 6px);
+  font-weight: var(--store-btn-weight, 600);
+  letter-spacing: var(--store-btn-tracking, 0em);
+  text-transform: var(--store-btn-transform, none);
+  box-shadow: var(--store-btn-shadow, none);
+  border: 1px solid var(--btn-checkout-border, transparent);
+}
+
+#storefront-shell .store-btn-checkout:hover:not(:disabled) {
+  filter: brightness(0.93);
 }
 
 #storefront-shell .store-hyperlink,

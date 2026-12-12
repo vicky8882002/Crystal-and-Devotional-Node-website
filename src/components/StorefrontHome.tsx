@@ -426,7 +426,7 @@ export function StorefrontHome({
                       type="button"
                       onClick={() => onQuickAdd(product)}
                       disabled={unavailable}
-                      className="store-btn-primary px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      className="store-btn-primary store-btn-add-to-cart px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {product.stock > (product.outOfStockThreshold ?? 0)
                         ? 'Add to Bag'
@@ -439,7 +439,7 @@ export function StorefrontHome({
                     <button
                       type="button"
                       onClick={() => onBuyNow(product)}
-                      className={`px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`store-btn-buy-now px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         showAdd
                           ? 'store-secondary-btn border'
                           : 'store-btn-primary'

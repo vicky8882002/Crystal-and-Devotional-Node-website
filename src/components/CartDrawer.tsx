@@ -373,7 +373,7 @@ export function CartDrawer({
                 onClose();
                 onGoToCartPage();
               }}
-              className="store-btn-primary w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
+              className="store-btn-primary store-btn-checkout w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
             >
               <span>Proceed to Cart &amp; Checkout</span>
               <ArrowRight className="w-4 h-4" />

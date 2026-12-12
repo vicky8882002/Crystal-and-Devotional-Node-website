@@ -36,6 +36,7 @@ import {
   type CurrencyCode,
   type Product,
   type ProductAttribute,
+  type ProductPageColorOverrideConfig,
   type ProductReview,
   type ProductSizeChart,
   type ReviewsSettingsConfig,
@@ -92,6 +93,7 @@ interface ProductDetailViewProps {
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;
+  productPageColors?: ProductPageColorOverrideConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onSelectProduct: (slug: string) => void;
@@ -122,6 +124,7 @@ export function ProductDetailView({
   globalShowAddToCart = true,
   globalShowBuyNow = true,
   theme,
+  productPageColors,
   onChangeCurrency,
   onBackHome,
   onSelectProduct,
@@ -593,26 +596,45 @@ export function ProductDetailView({
 
   const isWideStageCenter = pdpStyle.archetype.buyBoxOrder === 'center';
   const isLeftBuyBox = pdpStyle.archetype.buyBoxOrder === 'left';
+  const useCustomPdpColors = Boolean(productPageColors?.customColorsEnabled);
   const pdpPal = {
     ...pdpStyle.palette,
-    bg: isThemeFieldOverridden(theme, 'pageBgColor')
-      ? theme?.pageBgColor || pdpStyle.palette.bg
-      : pdpStyle.palette.bg,
-    surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
-      ? theme?.surfaceBgColor || pdpStyle.palette.surface
-      : pdpStyle.palette.surface,
-    border: isThemeFieldOverridden(theme, 'cardBorderColor')
-      ? theme?.cardBorderColor || pdpStyle.palette.border
-      : pdpStyle.palette.border,
-    text: isThemeFieldOverridden(theme, 'bodyColor')
-      ? theme?.bodyColor || pdpStyle.palette.text
-      : pdpStyle.palette.text,
-    muted: isThemeFieldOverridden(theme, 'mutedTextColor')
-      ? theme?.mutedTextColor || pdpStyle.palette.muted
-      : pdpStyle.palette.muted,
-    accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
-      ? theme?.primaryAccentColor || pdpStyle.palette.accent
-      : pdpStyle.palette.accent,
+    bg:
+      useCustomPdpColors && productPageColors?.bgColor
+        ? productPageColors.bgColor
+        : isThemeFieldOverridden(theme, 'pageBgColor')
+          ? theme?.pageBgColor || pdpStyle.palette.bg
+          : pdpStyle.palette.bg,
+    surface:
+      useCustomPdpColors && productPageColors?.surfaceBgColor
+        ? productPageColors.surfaceBgColor
+        : isThemeFieldOverridden(theme, 'surfaceBgColor')
+          ? theme?.surfaceBgColor || pdpStyle.palette.surface
+          : pdpStyle.palette.surface,
+    border:
+      useCustomPdpColors && productPageColors?.borderColor
+        ? productPageColors.borderColor
+        : isThemeFieldOverridden(theme, 'cardBorderColor')
+          ? theme?.cardBorderColor || pdpStyle.palette.border
+          : pdpStyle.palette.border,
+    text:
+      useCustomPdpColors && productPageColors?.textColor
+        ? productPageColors.textColor
+        : isThemeFieldOverridden(theme, 'bodyColor')
+          ? theme?.bodyColor || pdpStyle.palette.text
+          : pdpStyle.palette.text,
+    muted:
+      useCustomPdpColors && productPageColors?.mutedTextColor
+        ? productPageColors.mutedTextColor
+        : isThemeFieldOverridden(theme, 'mutedTextColor')
+          ? theme?.mutedTextColor || pdpStyle.palette.muted
+          : pdpStyle.palette.muted,
+    accent:
+      useCustomPdpColors && productPageColors?.accentColor
+        ? productPageColors.accentColor
+        : isThemeFieldOverridden(theme, 'primaryAccentColor')
+          ? theme?.primaryAccentColor || pdpStyle.palette.accent
+          : pdpStyle.palette.accent,
     accentText: isThemeFieldOverridden(theme, 'primaryBtnTextColor')
       ? theme?.primaryBtnTextColor || pdpStyle.palette.accentText
       : pdpStyle.palette.accentText,
@@ -1354,7 +1376,7 @@ export function ProductDetailView({
                       customVariantLabel,
                     )
                   }
-                  className={`${
+                  className={`store-btn-add-to-cart ${
                     showBuyNow
                       ? 'store-secondary-btn flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold border rounded-md'
                       : 'store-btn-primary flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm'
@@ -1379,7 +1401,7 @@ export function ProductDetailView({
                       customVariantLabel,
                     )
                   }
-                  className="store-btn-primary flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  className="store-btn-primary store-btn-buy-now flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer"
                 >
                   <span>Buy Now &amp; Checkout</span>
                 </button>
@@ -1546,24 +1568,42 @@ export function ProductDetailView({
           {(() => {
             const dPal = {
               ...descStyle.palette,
-              bg: isThemeFieldOverridden(theme, 'pageBgColor')
-                ? theme?.pageBgColor || descStyle.palette.bg
-                : descStyle.palette.bg,
-              surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
-                ? theme?.surfaceBgColor || descStyle.palette.surface
-                : descStyle.palette.surface,
-              border: isThemeFieldOverridden(theme, 'cardBorderColor')
-                ? theme?.cardBorderColor || descStyle.palette.border
-                : descStyle.palette.border,
-              text: isThemeFieldOverridden(theme, 'bodyColor')
-                ? theme?.bodyColor || descStyle.palette.text
-                : descStyle.palette.text,
-              muted: isThemeFieldOverridden(theme, 'mutedTextColor')
-                ? theme?.mutedTextColor || descStyle.palette.muted
-                : descStyle.palette.muted,
-              accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
-                ? theme?.primaryAccentColor || descStyle.palette.accent
-                : descStyle.palette.accent,
+              bg:
+                useCustomPdpColors && productPageColors?.bgColor
+                  ? productPageColors.bgColor
+                  : isThemeFieldOverridden(theme, 'pageBgColor')
+                    ? theme?.pageBgColor || descStyle.palette.bg
+                    : descStyle.palette.bg,
+              surface:
+                useCustomPdpColors && productPageColors?.surfaceBgColor
+                  ? productPageColors.surfaceBgColor
+                  : isThemeFieldOverridden(theme, 'surfaceBgColor')
+                    ? theme?.surfaceBgColor || descStyle.palette.surface
+                    : descStyle.palette.surface,
+              border:
+                useCustomPdpColors && productPageColors?.borderColor
+                  ? productPageColors.borderColor
+                  : isThemeFieldOverridden(theme, 'cardBorderColor')
+                    ? theme?.cardBorderColor || descStyle.palette.border
+                    : descStyle.palette.border,
+              text:
+                useCustomPdpColors && productPageColors?.textColor
+                  ? productPageColors.textColor
+                  : isThemeFieldOverridden(theme, 'bodyColor')
+                    ? theme?.bodyColor || descStyle.palette.text
+                    : descStyle.palette.text,
+              muted:
+                useCustomPdpColors && productPageColors?.mutedTextColor
+                  ? productPageColors.mutedTextColor
+                  : isThemeFieldOverridden(theme, 'mutedTextColor')
+                    ? theme?.mutedTextColor || descStyle.palette.muted
+                    : descStyle.palette.muted,
+              accent:
+                useCustomPdpColors && productPageColors?.accentColor
+                  ? productPageColors.accentColor
+                  : isThemeFieldOverridden(theme, 'primaryAccentColor')
+                    ? theme?.primaryAccentColor || descStyle.palette.accent
+                    : descStyle.palette.accent,
               accentText: isThemeFieldOverridden(theme, 'primaryBtnTextColor')
                 ? theme?.primaryBtnTextColor || descStyle.palette.accentText
                 : descStyle.palette.accentText,
@@ -1851,7 +1891,7 @@ export function ProductDetailView({
                       onClick={() =>
                         onAddToCart(item, item.variants[0]?.id || 'var-standard', 1, false)
                       }
-                      className="store-btn-primary px-3 py-1.5 text-xs cursor-pointer"
+                      className="store-btn-primary store-btn-add-to-cart px-3 py-1.5 text-xs cursor-pointer"
                     >
                       Add
                     </button>
@@ -1867,24 +1907,42 @@ export function ProductDetailView({
       {reviewsConfig.enabled && (() => {
         const rPal = {
           ...revStyle.palette,
-          bg: isThemeFieldOverridden(theme, 'pageBgColor')
-            ? theme?.pageBgColor || revStyle.palette.bg
-            : revStyle.palette.bg,
-          surface: isThemeFieldOverridden(theme, 'surfaceBgColor')
-            ? theme?.surfaceBgColor || revStyle.palette.surface
-            : revStyle.palette.surface,
-          border: isThemeFieldOverridden(theme, 'cardBorderColor')
-            ? theme?.cardBorderColor || revStyle.palette.border
-            : revStyle.palette.border,
-          text: isThemeFieldOverridden(theme, 'bodyColor')
-            ? theme?.bodyColor || revStyle.palette.text
-            : revStyle.palette.text,
-          muted: isThemeFieldOverridden(theme, 'mutedTextColor')
-            ? theme?.mutedTextColor || revStyle.palette.muted
-            : revStyle.palette.muted,
-          accent: isThemeFieldOverridden(theme, 'primaryAccentColor')
-            ? theme?.primaryAccentColor || revStyle.palette.accent
-            : revStyle.palette.accent,
+          bg:
+            useCustomPdpColors && productPageColors?.bgColor
+              ? productPageColors.bgColor
+              : isThemeFieldOverridden(theme, 'pageBgColor')
+                ? theme?.pageBgColor || revStyle.palette.bg
+                : revStyle.palette.bg,
+          surface:
+            useCustomPdpColors && productPageColors?.surfaceBgColor
+              ? productPageColors.surfaceBgColor
+              : isThemeFieldOverridden(theme, 'surfaceBgColor')
+                ? theme?.surfaceBgColor || revStyle.palette.surface
+                : revStyle.palette.surface,
+          border:
+            useCustomPdpColors && productPageColors?.borderColor
+              ? productPageColors.borderColor
+              : isThemeFieldOverridden(theme, 'cardBorderColor')
+                ? theme?.cardBorderColor || revStyle.palette.border
+                : revStyle.palette.border,
+          text:
+            useCustomPdpColors && productPageColors?.textColor
+              ? productPageColors.textColor
+              : isThemeFieldOverridden(theme, 'bodyColor')
+                ? theme?.bodyColor || revStyle.palette.text
+                : revStyle.palette.text,
+          muted:
+            useCustomPdpColors && productPageColors?.mutedTextColor
+              ? productPageColors.mutedTextColor
+              : isThemeFieldOverridden(theme, 'mutedTextColor')
+                ? theme?.mutedTextColor || revStyle.palette.muted
+                : revStyle.palette.muted,
+          accent:
+            useCustomPdpColors && productPageColors?.accentColor
+              ? productPageColors.accentColor
+              : isThemeFieldOverridden(theme, 'primaryAccentColor')
+                ? theme?.primaryAccentColor || revStyle.palette.accent
+                : revStyle.palette.accent,
         };
         const rKey = revStyle.archetype.key;
         const topSpotlight =

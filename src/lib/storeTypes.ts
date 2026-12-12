@@ -361,6 +361,9 @@ export interface EmailConfig {
   providerId?: string;
   transportMode?: 'smtp' | 'api';
   securityMode?: 'auto' | 'ssl_tls' | 'starttls' | 'none';
+  apiRegionDc?: 'in' | 'com' | 'eu' | 'com.au' | 'jp';
+  apiEndpointUrl?: string;
+  zohoAccountId?: string;
   fromName: string;
   fromEmail: string;
   replyToEmail?: string;

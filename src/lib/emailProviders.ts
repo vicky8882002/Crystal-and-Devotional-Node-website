@@ -411,7 +411,8 @@ export const WORLDWIDE_EMAIL_PROVIDERS: EmailProviderPreset[] = [
     smtpPort: 587,
     securityMode: 'starttls',
     defaultSmtpUserHint: 'emailapikey',
-    supportsHttpApi: false,
+    supportsHttpApi: true,
+    apiEnvKeys: ['ZEPTOMAIL_API_KEY'],
     hostVariants: [
       {label: 'India (.in) — smtp.zeptomail.in', host: 'smtp.zeptomail.in', port: 587},
       {label: 'US (.com) — smtp.zeptomail.com', host: 'smtp.zeptomail.com', port: 587},
@@ -420,22 +421,30 @@ export const WORLDWIDE_EMAIL_PROVIDERS: EmailProviderPreset[] = [
       {label: 'Japan (.jp) — smtp.zeptomail.jp', host: 'smtp.zeptomail.jp', port: 587},
     ],
     setupInstructions: [
-      'Create a Mail Agent in ZeptoMail and verify your sending domain (DKIM & CNAME).',
-      'Set SMTP_USER literally to "emailapikey" and SMTP_PASS to your Mail Agent Send Mail Token.',
+      'Create a Mail Agent in Zoho ZeptoMail and verify your sending domain (DKIM & CNAME).',
+      'For Cloud HTTPS REST API mode (recommended—works even if SMTP ports or Zoho Mail Free SMTP are disabled): set ZEPTOMAIL_API_KEY to your Mail Agent Send Mail Token and choose Cloud HTTPS REST API.',
+      'For SMTP mode: set SMTP_USER literally to "emailapikey" and SMTP_PASS to your Send Mail Token.',
     ],
-    importantNotice: 'Use the exact DC host matching where your Zoho ZeptoMail account was created (.in, .com, .eu, .jp).',
-    docsUrl: 'https://www.zoho.com/zeptomail/help/smtp-home.html',
+    importantNotice:
+      'Use the exact Data Center (.in, .com, .eu, .com.au, .jp) matching where your Zoho ZeptoMail account was created. Includes generous free transactional email credits over REST API.',
+    docsUrl: 'https://www.zoho.com/zeptomail/help/api/email-sending.html',
   },
   {
     id: 'zoho_mail',
-    name: 'Zoho Mail India & Global Business',
+    name: 'Zoho Mail India & Global (SMTP + Free-Plan Cloud REST API)',
     group: 'India & Asia-Pacific Providers',
     regionLabel: 'India / US / EU / AU / JP',
     smtpHost: 'smtp.zoho.in',
     smtpPort: 465,
     securityMode: 'ssl_tls',
     defaultSmtpUserHint: 'orders@yourdomain.in',
-    supportsHttpApi: false,
+    supportsHttpApi: true,
+    apiEnvKeys: [
+      'ZOHO_MAIL_CLIENT_ID',
+      'ZOHO_MAIL_CLIENT_SECRET',
+      'ZOHO_MAIL_REFRESH_TOKEN',
+      'ZOHO_MAIL_ACCOUNT_ID',
+    ],
     hostVariants: [
       {label: 'India (.in) — smtp.zoho.in (Pro/Domain)', host: 'smtp.zoho.in', port: 465},
       {label: 'India Pro Relay — smtppro.zoho.in', host: 'smtppro.zoho.in', port: 465},
@@ -444,12 +453,13 @@ export const WORLDWIDE_EMAIL_PROVIDERS: EmailProviderPreset[] = [
       {label: 'Australia (.com.au) — smtp.zoho.com.au', host: 'smtp.zoho.com.au', port: 465},
     ],
     setupInstructions: [
-      'Enable SMTP access in Zoho Mail -> Settings -> Mail Accounts.',
-      'If 2FA is active on Zoho, generate a Zoho App-Specific Password for SMTP_PASS.',
-      'From Email MUST match your Zoho account email or configured Zoho alias.',
+      'Using Zoho Forever Free Plan (no SMTP access)? Switch Delivery Transport Method to "Cloud HTTPS REST API" to send via Zoho Mail OAuth REST API over HTTPS port 443!',
+      'In Zoho API Console (api-console.zoho.in or .com), create a Self Client, generate a Refresh Token with scopes ZohoMail.messages.CREATE,ZohoMail.accounts.READ, and add ZOHO_MAIL_CLIENT_ID, ZOHO_MAIL_CLIENT_SECRET, and ZOHO_MAIL_REFRESH_TOKEN in .env / Secrets.',
+      'For Paid Zoho Mail SMTP mode: enable SMTP under Mail Accounts, create an App-Specific Password if 2FA is active, and match From Email to your Zoho mailbox.',
     ],
-    importantNotice: 'Zoho Mail India accounts (.in) fail authentication on smtp.zoho.com — ensure smtp.zoho.in is selected.',
-    docsUrl: 'https://www.zoho.com/mail/help/zoho-smtp.html',
+    importantNotice:
+      'Zoho Forever Free accounts disable external SMTP access; Cloud HTTPS REST API (or Zoho ZeptoMail API) bypasses that SMTP restriction cleanly over HTTPS.',
+    docsUrl: 'https://www.zoho.com/mail/help/api/post-send-an-email.html',
   },
   {
     id: 'msg91',
@@ -871,6 +881,26 @@ export const WORLDWIDE_EMAIL_PROVIDERS: EmailProviderPreset[] = [
     importantNotice:
       'Many shared hosts limit hourly emails (100–250/hour); use a dedicated transactional relay as orders scale.',
     docsUrl: 'https://docs.cpanel.net/cpanel/email/email-accounts/',
+  },
+  {
+    id: 'custom_rest_api',
+    name: 'Generic Cloud REST Mail API (Any HTTPS Endpoint / Webhook)',
+    group: 'Global Cloud Transactional API & SMTP',
+    regionLabel: 'Cloud / Port 443 HTTPS',
+    smtpHost: '',
+    smtpPort: 443,
+    securityMode: 'ssl_tls',
+    defaultSmtpUserHint: 'Bearer API Key configured in CUSTOM_MAIL_API_KEY',
+    supportsHttpApi: true,
+    apiEnvKeys: ['CUSTOM_MAIL_API_URL', 'CUSTOM_MAIL_API_KEY'],
+    setupInstructions: [
+      'Choose Cloud HTTPS REST API as Delivery Transport Method and enter your HTTPS Mail API Endpoint URL (or set CUSTOM_MAIL_API_URL in .env).',
+      'Set CUSTOM_MAIL_API_KEY in server .env / Secrets — sent via Authorization: Bearer <token>.',
+      'The server sends a standard JSON POST payload: { from, fromName, to, replyTo, subject, text, html }.',
+    ],
+    importantNotice:
+      'Ideal for custom Postal HTTP API, Cloudflare Worker mail gateways, AWS Lambda/SES HTTPS bridges, or DirectAdmin mail API relays when SMTP ports 25/465/587 are blocked.',
+    docsUrl: 'https://nodemailer.com/transports/',
   },
   {
     id: 'custom_smtp',

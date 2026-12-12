@@ -80,6 +80,9 @@ Many cloud container platforms (Cloud Run, Heroku, DigitalOcean App Platform, Ve
 | **Postmark** | `POSTMARK_SERVER_TOKEN` | Built specifically for fast transactional order/OTP delivery. |
 | **Mailgun (US / EU)** | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` | Set host to `smtp.eu.mailgun.org` for EU API endpoint (`api.eu.mailgun.net`). |
 | **MailerSend** | `MAILERSEND_API_KEY` | Requires verified sending domain. |
+| **Zoho ZeptoMail** | `ZEPTOMAIL_API_KEY` | Dedicated transactional REST API (`api.zeptomail.in` / `.com` / `.eu` / `.com.au` / `.jp`). |
+| **Zoho Mail (Free Plan REST API)** | `ZOHO_MAIL_CLIENT_ID`, `ZOHO_MAIL_CLIENT_SECRET`, `ZOHO_MAIL_REFRESH_TOKEN`, `ZOHO_MAIL_ACCOUNT_ID` | Required on **Zoho Mail Forever Free**, which disables SMTP. Select Data Center (`in`, `com`, `eu`, etc.) in Admin. |
+| **Generic Cloud REST API** | `CUSTOM_MAIL_API_URL`, `CUSTOM_MAIL_API_KEY` | Any public HTTPS mail gateway accepting `{from, to, subject, text, html}` with Bearer token. |
 
 > **Preview Log Fallback Mode:** If neither `SMTP_PASS` nor a Cloud Email API key is configured yet, emails do not crash checkout — every test email, OTP, order confirmation, and dispatch alert is safely recorded under **Admin Panel → Notifications & Email → Email Dispatch Log** so you can inspect subject/recipient output while testing.
 
@@ -109,9 +112,13 @@ Many cloud container platforms (Cloud Run, Heroku, DigitalOcean App Platform, Ve
   - **Callback URL format to register in each OAuth app**:
     `{YOUR_APP_URL}/api/auth/oauth/{provider}/callback` (e.g., `https://yourstore.com/api/auth/oauth/google/callback`).
 
-### E. Optional PHP + MySQL Export Database
-Only required if exporting the `/php-website` standalone package:
-- `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`
+### E. Database Servers, DirectAdmin Node.js & GitHub Safe Upgrade Sync
+Supports **SQLite 3 WAL** (default zero-config), **MySQL 8.0+ / MariaDB 10.4+** (DirectAdmin / cPanel / PHP export), and **PostgreSQL 14+/15+/16+**:
+- `STORE_DATA_DIR`: Set a folder path **outside your Git repository** (e.g., `/home/username/advitya-data`) so GitHub pulls/imports never overwrite `store.json`, `store.db`, or `backups/`.
+- `DB_CLIENT`: `sqlite` (default), `mysql`, or `postgres`
+- `DB_HOST`, `DB_PORT` (`3306` MySQL / `5432` Postgres), `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_SSL` (`true`/`false`)
+- **Storage sizing**: Base store takes ~**3–6 MB**; 500–2,000 products + orders take **15–60 MB**; allocate **250 MB – 1 GB** minimum database quota (plus 500 MB–2 GB disk for images and auto-backups).
+- **Safe Upgrade Sync**: In **Admin Panel → Download PHP Website + MySQL Database**, click **Auto-Backup & Safe Upgrade / Sync Database** after updating code from GitHub — it automatically saves readable `.json` + `.csv` backups before upgrading schema tables and merging new settings without overwriting your website name, theme, or catalog.
 
 ---
 
@@ -127,9 +134,9 @@ Only required if exporting the `/php-website` standalone package:
    - Add **SPF**, **DKIM**, and **DMARC** TXT/CNAME records provided by your email vendor in your domain DNS.
    - Always test delivery using **Admin Panel → Notifications & Email → Send Test** after saving settings.
 
-3. **Data Storage & Backups**
-   - Storefront catalog, orders, CMS pages, multi-seller ledger, theme presets, reviews, and category banner configurations persist in **`data/store.json`** with uploaded media stored in **`uploads/`**.
-   - **Back up `/data` and `/uploads` regularly** before major migrations or server rebuilds.
+3. **Data Storage, Readable JSON/CSV Backups & GitHub Sync**
+   - Storefront catalog, orders, CMS pages, multi-seller ledger, theme presets, reviews, and website settings persist across **`store.json`**, **`store.db` (SQLite WAL)**, optional **MySQL / PostgreSQL**, and automatic readable **`backups/latest_settings_backup.json`** & **`backups/latest_settings_backup.csv`**.
+   - Download or restore any `.json` / `.csv` backup anytime under **Admin Panel → Download PHP Website + MySQL Database**.
 
 4. **Website Name, Tagline, Logo & Theme Overrides**
    - Edit **Website Name** and **Website Tagline** under **Admin Panel → Homepage Banners, Categories & Testimonials** (clearing the tagline removes tagline text everywhere).

@@ -24,6 +24,7 @@ import {
   DEFAULT_SHIPPING_METHODS,
   resolveProductOfferPriceInr,
   type AjaxSearchPlacement,
+  type ButtonCustomColorsConfig,
   type CartItem,
   type CartWidgetPlacement,
   type CurrencyCode,
@@ -35,6 +36,7 @@ import {
   type MultiSellerConfig,
   type PortalPathsConfig,
   type Product,
+  type ProductPageColorOverrideConfig,
   type ReviewsSettingsConfig,
   type ShippingMethodOption,
   type ShiprocketConfig,
@@ -42,6 +44,8 @@ import {
 } from './lib/storeTypes.ts';
 import {DEFAULT_PORTAL_PATHS} from './lib/oauthMeta.ts';
 import {
+  DEFAULT_BUTTON_COLORS_CONFIG,
+  DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
   isHexColorDark,
   isThemeFieldOverridden,
@@ -331,9 +335,15 @@ export default function App() {
   const [cartMobilePlacement, setCartMobilePlacement] =
     useState<CartWidgetPlacement>('header_right');
   const [buttonStyleId, setButtonStyleId] = useState<number>(1);
+  const [buttonColors, setButtonColors] = useState<ButtonCustomColorsConfig>(
+    DEFAULT_BUTTON_COLORS_CONFIG,
+  );
   const [productPageStyleId, setProductPageStyleId] = useState<number>(1);
   const [productReviewStyleId, setProductReviewStyleId] = useState<number>(1);
   const [productDescriptionStyleId, setProductDescriptionStyleId] = useState<number>(1);
+  const [productPageColors, setProductPageColors] = useState<ProductPageColorOverrideConfig>(
+    DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+  );
   const [globalShowAddToCart, setGlobalShowAddToCart] = useState<boolean>(true);
   const [globalShowBuyNow, setGlobalShowBuyNow] = useState<boolean>(true);
   const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
@@ -438,9 +448,11 @@ export default function App() {
           cartDesktopPlacement?: CartWidgetPlacement;
           cartMobilePlacement?: CartWidgetPlacement;
           buttonStyleId?: number;
+          buttonColors?: ButtonCustomColorsConfig;
           productPageStyleId?: number;
           productReviewStyleId?: number;
           productDescriptionStyleId?: number;
+          productPageColors?: ProductPageColorOverrideConfig;
           globalShowAddToCart?: boolean;
           globalShowBuyNow?: boolean;
           theme?: ThemeTypographyAndColorConfig;
@@ -489,12 +501,18 @@ export default function App() {
         if (cfg.cartDesktopPlacement) setCartDesktopPlacement(cfg.cartDesktopPlacement);
         if (cfg.cartMobilePlacement) setCartMobilePlacement(cfg.cartMobilePlacement);
         if (typeof cfg.buttonStyleId === 'number') setButtonStyleId(cfg.buttonStyleId);
+        if (cfg.buttonColors) {
+          setButtonColors({...DEFAULT_BUTTON_COLORS_CONFIG, ...cfg.buttonColors});
+        }
         if (typeof cfg.productPageStyleId === 'number') setProductPageStyleId(cfg.productPageStyleId);
         if (typeof cfg.productReviewStyleId === 'number') {
           setProductReviewStyleId(cfg.productReviewStyleId);
         }
         if (typeof cfg.productDescriptionStyleId === 'number') {
           setProductDescriptionStyleId(cfg.productDescriptionStyleId);
+        }
+        if (cfg.productPageColors) {
+          setProductPageColors({...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG, ...cfg.productPageColors});
         }
         if (typeof cfg.globalShowAddToCart === 'boolean') {
           setGlobalShowAddToCart(cfg.globalShowAddToCart);
@@ -787,26 +805,34 @@ export default function App() {
     ? theme.headerBorderColor || '#334155'
     : theme.headerBorderColor || '#E4D9C8';
 
-  const resolvedPrimaryBtnBg = resolveEffectiveColor(
-    theme,
-    'primaryBtnBgColor',
-    isOutlineBtn
-      ? activeBtnPreset.palette.surface
-      : usePresetBtnColors
+  const useCustomBtnColors = Boolean(buttonColors.customColorsEnabled);
+  const customPrimarySpec = useCustomBtnColors ? buttonColors.primaryCta : undefined;
+
+  const resolvedPrimaryBtnBg =
+    customPrimarySpec?.bgColor ||
+    resolveEffectiveColor(
+      theme,
+      'primaryBtnBgColor',
+      isOutlineBtn
+        ? activeBtnPreset.palette.surface
+        : usePresetBtnColors
+          ? activeBtnPreset.palette.accent
+          : theme.primaryAccentColor,
+    );
+  const resolvedPrimaryBtnText =
+    customPrimarySpec?.textColor ||
+    resolveEffectiveColor(
+      theme,
+      'primaryBtnTextColor',
+      isOutlineBtn
         ? activeBtnPreset.palette.accent
-        : theme.primaryAccentColor,
-  );
-  const resolvedPrimaryBtnText = resolveEffectiveColor(
-    theme,
-    'primaryBtnTextColor',
-    isOutlineBtn
-      ? activeBtnPreset.palette.accent
-      : usePresetBtnColors
-        ? activeBtnPreset.palette.accentText
-        : isHexColorDark(theme.primaryAccentColor)
-          ? '#FFFFFF'
-          : '#18181B',
-  );
+        : usePresetBtnColors
+          ? activeBtnPreset.palette.accentText
+          : isHexColorDark(theme.primaryAccentColor)
+            ? '#FFFFFF'
+            : '#18181B',
+    );
+  const resolvedPrimaryBtnBorder = customPrimarySpec?.borderColor || '';
 
   const hasCatIconOverride =
     isThemeFieldOverridden(theme, 'categoryIconColor') ||
@@ -1081,13 +1107,41 @@ export default function App() {
           '--store-btn-tracking': activeBtnPreset.archetype.letterSpacing,
           '--store-btn-transform': activeBtnPreset.archetype.uppercase ? 'uppercase' : 'none',
           '--store-btn-shadow': activeBtnPreset.archetype.shadowCss,
-          '--store-btn-border':
-            activeBtnPreset.archetype.borderMode === 'double'
+          '--store-btn-border': resolvedPrimaryBtnBorder
+            ? `1.5px solid ${resolvedPrimaryBtnBorder}`
+            : activeBtnPreset.archetype.borderMode === 'double'
               ? `3px double ${activeBtnPreset.palette.accentText}`
               : activeBtnPreset.archetype.borderMode === 'solid' ||
                   activeBtnPreset.archetype.borderMode === 'offset'
                 ? `1.5px solid ${resolvedPrimaryBtnBg}`
                 : '1px solid transparent',
+          ...(useCustomBtnColors && buttonColors.addToCart?.bgColor
+            ? {'--btn-add-bg': buttonColors.addToCart.bgColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.addToCart?.textColor
+            ? {'--btn-add-fg': buttonColors.addToCart.textColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.addToCart?.borderColor
+            ? {'--btn-add-border': buttonColors.addToCart.borderColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.buyNow?.bgColor
+            ? {'--btn-buy-bg': buttonColors.buyNow.bgColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.buyNow?.textColor
+            ? {'--btn-buy-fg': buttonColors.buyNow.textColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.buyNow?.borderColor
+            ? {'--btn-buy-border': buttonColors.buyNow.borderColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.checkout?.bgColor
+            ? {'--btn-checkout-bg': buttonColors.checkout.bgColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.checkout?.textColor
+            ? {'--btn-checkout-fg': buttonColors.checkout.textColor}
+            : {}),
+          ...(useCustomBtnColors && buttonColors.checkout?.borderColor
+            ? {'--btn-checkout-border': buttonColors.checkout.borderColor}
+            : {}),
         } as Record<string, string>);
 
   const showDesktopSideMenu = desktopSideMenuEnabled && activePage !== 'admin';
@@ -1127,6 +1181,7 @@ export default function App() {
         cartDesktopPlacement={cartDesktopPlacement}
         cartMobilePlacement={cartMobilePlacement}
         buttonStyleId={buttonStyleId}
+        buttonColors={buttonColors}
         supportPhone={supportPhone}
         theme={theme}
         topHeader={homepage.topHeader}
@@ -1247,6 +1302,7 @@ export default function App() {
             globalShowAddToCart={globalShowAddToCart}
             globalShowBuyNow={globalShowBuyNow}
             theme={theme}
+            productPageColors={productPageColors}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onSelectProduct={handleSelectProduct}
