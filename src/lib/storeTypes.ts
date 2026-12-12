@@ -1359,44 +1359,133 @@ export interface ProductPageColorOverrideConfig {
 }
 
 export type FrontPageLayoutArchitecture =
-  | 'jordan_athletic_split'
+  | 'amazon_marketplace_hub'
+  | 'flipkart_deals_grid'
+  | 'myntra_fashion_studio'
   | 'famita_editorial_lookbook'
-  | 'minimal_nordic_atelier'
-  | 'brutalist_street_drop'
-  | 'luxury_boutique_maison'
-  | 'mega_mart_catalog'
-  | 'clinical_med_precision'
-  | 'industrial_workshop_grid'
-  | 'organic_artisan_harvest'
-  | 'dark_flagship_showcase';
+  | 'jordan_athletic_split'
+  | 'meesho_value_bazaar'
+  | 'zara_avant_garde'
+  | 'apple_bento_flagship'
+  | 'ebay_curated_marketplace'
+  | 'etsy_artisan_masonry'
+  | 'woodmart_tabbed_showroom'
+  | 'tanishq_atelier_vault';
 
 export type FrontPageHeroLayoutMode =
   | 'split_showcase'
   | 'full_cinematic'
   | 'minimal_framed'
   | 'editorial_asymmetric'
-  | 'lookbook_mosaic';
+  | 'lookbook_mosaic'
+  | 'marketplace_sidebar_hero'
+  | 'bento_hero_split';
+
+export type FrontPageCardStyleMode =
+  | 'marketplace_dense'
+  | 'fashion_lookbook'
+  | 'bento_minimal'
+  | 'streetwear_drop'
+  | 'artisan_editorial'
+  | 'value_social_card';
+
+export type FrontPageCategoryNavMode =
+  | 'none'
+  | 'circular_rail'
+  | 'department_sidebar'
+  | 'collection_tabs'
+  | 'price_tiers';
+
+export type FrontPageShowcaseBandMode =
+  | 'none'
+  | 'bento_5_tile'
+  | 'deals_carousel_strip'
+  | 'editorial_3_pillar'
+  | 'shop_the_look_pair';
 
 export interface FrontPageDesignConfig {
   presetId?: number; // 1..500
   architecture: FrontPageLayoutArchitecture;
   heroLayoutMode: FrontPageHeroLayoutMode;
+  cardStyle?: FrontPageCardStyleMode;
+  categoryNavMode?: FrontPageCategoryNavMode;
+  showcaseBandMode?: FrontPageShowcaseBandMode;
   cardAspect: '4/3' | '4/5' | '1/1' | '3/4';
   cardRadiusPx: number;
-  gridColumnsDesktop: 3 | 4;
+  gridColumnsDesktop: 2 | 3 | 4 | 5;
+  mobileGridColumns?: 1 | 2;
   surfaceElevation: 'flat_hairline' | 'soft_shadow' | 'bold_border';
   sectionRhythm: 'balanced' | 'airy_lookbook' | 'dense_grid' | 'bold_editorial';
 }
 
 export const DEFAULT_FRONT_PAGE_DESIGN: FrontPageDesignConfig = {
   presetId: 191,
-  architecture: 'luxury_boutique_maison',
+  architecture: 'tanishq_atelier_vault',
   heroLayoutMode: 'split_showcase',
+  cardStyle: 'artisan_editorial',
+  categoryNavMode: 'none',
+  showcaseBandMode: 'none',
   cardAspect: '4/3',
   cardRadiusPx: 12,
   gridColumnsDesktop: 3,
+  mobileGridColumns: 1,
   surfaceElevation: 'flat_hairline',
   sectionRhythm: 'balanced',
+};
+
+export type CategoryPageMobileDensity = 'comfortable' | 'compact' | 'ultra_compact';
+export type CategoryPageMobileCtaLayout =
+  | 'stacked_full'
+  | 'side_by_side'
+  | 'add_only'
+  | 'compact_pills';
+export type CategoryPageMobileFilterLayout =
+  | 'horizontal_scroll'
+  | 'collapsible_drawer'
+  | 'stacked_pills';
+
+export interface CategoryPageConfig {
+  mobileColumns: 1 | 2;
+  tabletColumns: 2 | 3;
+  desktopColumns: 'inherit' | 2 | 3 | 4 | 5;
+  mobileCardDensity: CategoryPageMobileDensity;
+  mobileCtaLayout: CategoryPageMobileCtaLayout;
+  mobileFilterLayout: CategoryPageMobileFilterLayout;
+  mobileShowBanner: boolean;
+  mobileShowExcerpt: boolean;
+  mobileShowRatingAndOrigin: boolean;
+  mobileStickySortBar: boolean;
+  showDesktopSidebarFilters: boolean;
+  showCurrencySwitcher: boolean;
+  customColorsEnabled: boolean;
+  bgColor: string;
+  surfaceBgColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  accentColor: string;
+  borderColor: string;
+}
+
+export const DEFAULT_CATEGORY_PAGE_CONFIG: CategoryPageConfig = {
+  mobileColumns: 2,
+  tabletColumns: 2,
+  desktopColumns: 'inherit',
+  mobileCardDensity: 'compact',
+  mobileCtaLayout: 'stacked_full',
+  mobileFilterLayout: 'horizontal_scroll',
+  mobileShowBanner: true,
+  mobileShowExcerpt: false,
+  mobileShowRatingAndOrigin: true,
+  mobileStickySortBar: false,
+  showDesktopSidebarFilters: false,
+  showCurrencySwitcher: true,
+  customColorsEnabled: false,
+  bgColor: '#FAF7F2',
+  surfaceBgColor: '#FFFFFF',
+  textColor: '#1F1A16',
+  mutedTextColor: '#6B5E52',
+  accentColor: '#7A241D',
+  borderColor: '#E4D9C8',
 };
 
 export interface CategoryShippingOverride {
@@ -1470,6 +1559,8 @@ export interface StoreSettings {
   cartMobilePlacement?: CartWidgetPlacement;
   buttonStyleId?: number; // 1..200
   buttonColors?: ButtonCustomColorsConfig;
+  categoryPageStyleId?: number; // 1..200
+  categoryPageConfig?: CategoryPageConfig;
   productPageStyleId?: number; // 1..100
   productReviewStyleId?: number; // 1..100
   productDescriptionStyleId?: number; // 1..100

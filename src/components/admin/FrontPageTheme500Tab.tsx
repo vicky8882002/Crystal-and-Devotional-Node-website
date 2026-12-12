@@ -20,16 +20,21 @@ import {
   FRONT_PAGE_ARCHITECTURE_FILTERS,
   FRONT_PAGE_INDUSTRY_FILTERS_25,
   FRONT_PAGE_THEMES_500,
+  PLATFORM_INSPIRATION_FILTERS,
   getFrontPageTheme500,
   getThemeDemoGallery9,
   type FrontPageDemoSlide,
   type FrontPageIndustry25Key,
   type FrontPageTheme500Preset,
+  type PlatformInspirationFamilyKey,
 } from '../../lib/frontPageThemes500.ts';
 import {
   DEFAULT_FRONT_PAGE_DESIGN,
+  type FrontPageCardStyleMode,
+  type FrontPageCategoryNavMode,
   type FrontPageDesignConfig,
   type FrontPageHeroLayoutMode,
+  type FrontPageShowcaseBandMode,
   type StoreSettings,
   type ThemeTypographyAndColorConfig,
 } from '../../lib/storeTypes.ts';
@@ -70,7 +75,22 @@ function DemoScreenMockup({
   const th = preset.theme;
   const design = preset.frontPageDesign;
   const radius = `${Math.min(design.cardRadiusPx, compact ? 8 : 14)}px`;
-  const cols = design.gridColumnsDesktop === 4 ? 4 : 3;
+  const cols =
+    design.gridColumnsDesktop === 2
+      ? 2
+      : design.gridColumnsDesktop === 5
+        ? 5
+        : design.gridColumnsDesktop === 4
+          ? 4
+          : 3;
+  const catalogGridCls =
+    cols === 2
+      ? 'grid-cols-2'
+      : cols === 5
+        ? 'grid-cols-5'
+        : cols === 4
+          ? 'grid-cols-4'
+          : 'grid-cols-3';
 
   return (
     <div
@@ -105,13 +125,13 @@ function DemoScreenMockup({
             <>
               <span>Shop</span>
               <span>Collections</span>
-              <span>Rates</span>
+              <span>Deals</span>
             </>
           )}
           <span
             style={{
               backgroundColor: th.primaryAccentColor,
-              color: preset.isDark ? '#FFFFFF' : '#FFFFFF',
+              color: '#FFFFFF',
             }}
             className="px-1.5 py-0.5 rounded text-[8px] font-bold"
           >
@@ -121,13 +141,108 @@ function DemoScreenMockup({
       </div>
 
       {/* Screen-Specific Layout Visual */}
-      <div className={`flex-1 ${compact ? 'p-2' : 'p-4'} flex flex-col justify-between gap-2 overflow-hidden`}>
+      <div className={`flex-1 ${compact ? 'p-2' : 'p-4'} flex flex-col justify-between gap-1.5 overflow-hidden`}>
         {slide.screenType === 'hero' && (
-          <div className="grid grid-cols-12 gap-2 flex-1 items-stretch">
-            {design.heroLayoutMode === 'full_cinematic' ? (
+          <div className="flex flex-col gap-1.5 flex-1">
+            {design.categoryNavMode === 'circular_rail' && (
+              <div className="flex items-center justify-around gap-1 pb-1 border-b border-black/10">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <div key={idx} className="flex flex-col items-center gap-0.5">
+                    <div
+                      style={{borderColor: th.primaryAccentColor}}
+                      className={`${compact ? 'w-4 h-4' : 'w-7 h-7'} rounded-full border overflow-hidden`}
+                    >
+                      <ResilientImage
+                        src={preset.imagePool[idx % preset.imagePool.length] || slide.imageUrl}
+                        alt="Story"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {design.heroLayoutMode === 'marketplace_sidebar_hero' ? (
+              <div className="grid grid-cols-12 gap-1.5 flex-1 items-stretch">
+                <div
+                  style={{
+                    backgroundColor: th.surfaceBgColor,
+                    borderColor: th.headerBorderColor,
+                    borderRadius: radius,
+                  }}
+                  className="col-span-3 border p-1.5 flex flex-col justify-between text-[7px]"
+                >
+                  <p style={{color: th.primaryAccentColor}} className="font-bold uppercase truncate">
+                    Depts
+                  </p>
+                  <div className="space-y-0.5 opacity-80">
+                    <div className="truncate">• Featured</div>
+                    <div className="truncate">• Bestsellers</div>
+                    <div className="truncate">• New Drops</div>
+                    <div className="truncate">• Offers</div>
+                  </div>
+                </div>
+                <div className="col-span-9 flex flex-col gap-1.5">
+                  <div style={{borderRadius: radius}} className="flex-1 relative overflow-hidden min-h-[54px]">
+                    <ResilientImage src={slide.imageUrl} alt={slide.title} className="w-full h-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/35 to-transparent p-2 flex flex-col justify-center">
+                      <p className={`${compact ? 'text-[9px]' : 'text-sm'} font-bold text-white leading-tight line-clamp-1`}>
+                        {preset.sampleStoreName}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 h-6">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        style={{backgroundColor: th.surfaceBgColor, borderColor: th.headerBorderColor}}
+                        className="border rounded overflow-hidden"
+                      >
+                        <ResilientImage
+                          src={preset.imagePool[i % preset.imagePool.length] || slide.imageUrl}
+                          alt="Dept"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : design.heroLayoutMode === 'bento_hero_split' ? (
+              <div className="grid grid-cols-12 gap-1.5 flex-1 items-stretch">
+                <div style={{borderRadius: radius}} className="col-span-6 relative overflow-hidden min-h-[75px]">
+                  <ResilientImage src={slide.imageUrl} alt={slide.title} className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent p-2 flex flex-col justify-end">
+                    <p className={`${compact ? 'text-[9px]' : 'text-sm'} font-bold text-white truncate`}>
+                      {preset.sampleStoreName}
+                    </p>
+                  </div>
+                </div>
+                <div className="col-span-6 grid grid-cols-2 grid-rows-2 gap-1">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      style={{
+                        backgroundColor: th.surfaceBgColor,
+                        borderColor: th.headerBorderColor,
+                        borderRadius: radius,
+                      }}
+                      className="border overflow-hidden relative"
+                    >
+                      <ResilientImage
+                        src={preset.imagePool[(i + 1) % preset.imagePool.length] || slide.imageUrl}
+                        alt="Bento Tile"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : design.heroLayoutMode === 'full_cinematic' ? (
               <div
                 style={{borderRadius: radius}}
-                className="col-span-12 relative overflow-hidden min-h-[90px] flex items-center"
+                className="relative overflow-hidden flex-1 min-h-[85px] flex items-center"
               >
                 <ResilientImage
                   src={slide.imageUrl}
@@ -135,21 +250,21 @@ function DemoScreenMockup({
                   className="absolute inset-0 w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-transparent" />
-                <div className="relative z-10 p-3 text-white space-y-1 max-w-[75%]">
-                  <p className="text-[8px] uppercase tracking-widest opacity-80">{preset.code}</p>
-                  <p className={`${compact ? 'text-[11px]' : 'text-lg'} font-bold leading-tight`}>
+                <div className="relative z-10 p-3 text-white space-y-1 max-w-[78%]">
+                  <p className="text-[7px] uppercase tracking-widest opacity-80">{preset.platformLabel}</p>
+                  <p className={`${compact ? 'text-[10px]' : 'text-lg'} font-bold leading-tight`}>
                     {preset.sampleStoreName}
                   </p>
                   <span
                     style={{backgroundColor: th.primaryAccentColor}}
-                    className="inline-block px-2 py-0.5 rounded text-[8px] font-bold text-white"
+                    className="inline-block px-2 py-0.5 rounded text-[7px] font-bold text-white"
                   >
-                    Explore Flagship
+                    Explore Campaign
                   </span>
                 </div>
               </div>
             ) : (
-              <>
+              <div className="grid grid-cols-12 gap-1.5 flex-1 items-stretch">
                 <div
                   style={{backgroundColor: th.surfaceBgColor, borderRadius: radius}}
                   className={`${
@@ -158,24 +273,24 @@ function DemoScreenMockup({
                       : design.heroLayoutMode === 'editorial_asymmetric'
                         ? 'col-span-7'
                         : 'col-span-6'
-                  } p-2.5 flex flex-col justify-center gap-1 border`}
+                  } p-2 flex flex-col justify-center gap-1 border`}
                 >
                   <span
                     style={{color: th.primaryAccentColor}}
                     className="text-[7px] font-bold uppercase tracking-wider truncate"
                   >
-                    {preset.industryLabel}
+                    {preset.platformLabel}
                   </span>
                   <p
                     style={{color: th.h1Color}}
-                    className={`${compact ? 'text-[11px]' : 'text-base'} font-bold leading-tight line-clamp-2`}
+                    className={`${compact ? 'text-[10px]' : 'text-base'} font-bold leading-tight line-clamp-2`}
                   >
                     {preset.sampleTagline}
                   </p>
                   <div className="pt-0.5">
                     <span
                       style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
-                      className="inline-block px-2 py-0.5 rounded text-[8px] font-bold"
+                      className="inline-block px-2 py-0.5 rounded text-[7px] font-bold"
                     >
                       Shop Now
                     </span>
@@ -189,7 +304,7 @@ function DemoScreenMockup({
                       : design.heroLayoutMode === 'editorial_asymmetric'
                         ? 'col-span-5'
                         : 'col-span-6'
-                  } overflow-hidden relative min-h-[75px]`}
+                  } overflow-hidden relative min-h-[70px]`}
                 >
                   <ResilientImage
                     src={slide.imageUrl}
@@ -197,85 +312,144 @@ function DemoScreenMockup({
                     className="w-full h-full object-cover"
                   />
                 </div>
-              </>
+              </div>
             )}
           </div>
         )}
 
         {(slide.screenType === 'catalog' || slide.screenType === 'cards') && (
-          <div
-            className={`grid ${cols === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-2 flex-1 items-stretch`}
-          >
-            {Array.from({length: cols}).map((_, idx) => (
-              <div
-                key={idx}
-                style={{
-                  backgroundColor: th.surfaceBgColor,
-                  borderColor: th.headerBorderColor,
-                  borderRadius: radius,
-                }}
-                className="border overflow-hidden flex flex-col"
-              >
-                <div className="flex-1 min-h-[42px] overflow-hidden bg-black/5">
-                  <ResilientImage
-                    src={preset.imagePool[idx % preset.imagePool.length] || slide.imageUrl}
-                    alt={`Card ${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="p-1.5 space-y-0.5">
-                  <p
-                    style={{color: th.h2Color}}
-                    className="text-[8px] font-bold truncate"
+          <div className="flex flex-col gap-1.5 flex-1">
+            {(design.categoryNavMode === 'collection_tabs' ||
+              design.categoryNavMode === 'price_tiers') && (
+              <div className="flex items-center gap-1 text-[7px] font-bold">
+                {(design.categoryNavMode === 'price_tiers'
+                  ? ['All', 'Under ₹999', 'Under ₹1,999']
+                  : ['Featured', 'Bestsellers', 'New Drops']
+                ).map((lbl, i) => (
+                  <span
+                    key={lbl}
+                    style={
+                      i === 0
+                        ? {backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}
+                        : {borderColor: th.headerBorderColor}
+                    }
+                    className={`px-1.5 py-0.5 rounded ${i === 0 ? '' : 'border opacity-75'}`}
                   >
-                    Signature Item #{idx + 1}
-                  </p>
-                  <div className="flex items-center justify-between">
-                    <span
-                      style={{color: th.primaryAccentColor}}
-                      className="text-[8px] font-bold tabular-nums"
-                    >
-                      ₹{(1299 + idx * 450).toLocaleString('en-IN')}
-                    </span>
-                    {!compact && (
+                    {lbl}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className={`grid ${catalogGridCls} gap-1.5 flex-1 items-stretch`}>
+              {Array.from({length: cols}).map((_, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    backgroundColor: th.surfaceBgColor,
+                    borderColor: th.headerBorderColor,
+                    borderRadius: radius,
+                  }}
+                  className="border overflow-hidden flex flex-col"
+                >
+                  <div className="flex-1 min-h-[40px] overflow-hidden bg-black/5">
+                    <ResilientImage
+                      src={preset.imagePool[idx % preset.imagePool.length] || slide.imageUrl}
+                      alt={`Card ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-1.5 space-y-0.5">
+                    <p style={{color: th.h2Color}} className="text-[7px] font-bold truncate">
+                      Item #{idx + 1}
+                    </p>
+                    <div className="flex items-center justify-between">
                       <span
-                        style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
-                        className="px-1.5 py-0.5 rounded text-[7px] font-bold"
+                        style={{color: th.primaryAccentColor}}
+                        className="text-[7px] font-bold tabular-nums"
                       >
-                        Buy
+                        ₹{(1299 + idx * 450).toLocaleString('en-IN')}
                       </span>
-                    )}
+                      {!compact && (
+                        <span
+                          style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
+                          className="px-1.5 py-0.5 rounded text-[6px] font-bold"
+                        >
+                          Buy
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
-        {slide.screenType === 'lookbook' && (
-          <div className="grid grid-cols-12 gap-2 flex-1">
-            <div style={{borderRadius: radius}} className="col-span-7 relative overflow-hidden min-h-[80px]">
-              <ResilientImage
-                src={slide.imageUrl}
-                alt={slide.title}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-end p-2">
-                <span className="text-[9px] font-bold text-white">Editorial 1/2 Lookbook</span>
+        {slide.screenType === 'lookbook' &&
+          (design.showcaseBandMode === 'bento_5_tile' ? (
+            <div className="grid grid-cols-4 grid-rows-2 gap-1.5 flex-1">
+              <div
+                style={{borderRadius: radius}}
+                className="col-span-2 row-span-2 relative overflow-hidden min-h-[80px]"
+              >
+                <ResilientImage src={slide.imageUrl} alt={slide.title} className="w-full h-full object-cover" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent flex items-end p-2">
+                  <span className="text-[8px] font-bold text-white">5-Tile Bento Spotlight</span>
+                </div>
+              </div>
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} style={{borderRadius: radius}} className="relative overflow-hidden">
+                  <ResilientImage
+                    src={preset.imagePool[(i + 1) % preset.imagePool.length] || slide.imageUrl}
+                    alt={`Tile ${i}`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : design.showcaseBandMode === 'editorial_3_pillar' ? (
+            <div className="grid grid-cols-3 gap-1.5 flex-1">
+              {[0, 1, 2].map((i) => (
+                <div key={i} style={{borderRadius: radius}} className="relative overflow-hidden min-h-[80px]">
+                  <ResilientImage
+                    src={preset.imagePool[i % preset.imagePool.length] || slide.imageUrl}
+                    alt={`Pillar ${i + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent flex items-end p-1.5">
+                    <span className="text-[8px] font-bold text-white">Pillar {i + 1}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-12 gap-2 flex-1">
+              <div style={{borderRadius: radius}} className="col-span-7 relative overflow-hidden min-h-[80px]">
+                <ResilientImage
+                  src={slide.imageUrl}
+                  alt={slide.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-end p-2">
+                  <span className="text-[9px] font-bold text-white">
+                    {design.showcaseBandMode === 'deals_carousel_strip'
+                      ? 'Deals Carousel Showcase'
+                      : 'Shop-the-Look Split'}
+                  </span>
+                </div>
+              </div>
+              <div style={{borderRadius: radius}} className="col-span-5 relative overflow-hidden min-h-[80px]">
+                <ResilientImage
+                  src={preset.imagePool[1] || slide.imageUrl}
+                  alt="Right Split"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-end p-2">
+                  <span className="text-[9px] font-bold text-white">Pair &amp; Add</span>
+                </div>
               </div>
             </div>
-            <div style={{borderRadius: radius}} className="col-span-5 relative overflow-hidden min-h-[80px]">
-              <ResilientImage
-                src={preset.imagePool[1] || slide.imageUrl}
-                alt="Right Split"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-end p-2">
-                <span className="text-[9px] font-bold text-white">1/2 Category Drop</span>
-              </div>
-            </div>
-          </div>
-        )}
+          ))}
 
         {slide.screenType === 'pdp' && (
           <div className="grid grid-cols-12 gap-2.5 flex-1 items-stretch">
@@ -467,6 +641,7 @@ export function FrontPageTheme500Tab({
 }: FrontPageTheme500TabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [industryFilter, setIndustryFilter] = useState<string>('all');
+  const [platformFilter, setPlatformFilter] = useState<PlatformInspirationFamilyKey>('all');
   const [architectureFilter, setArchitectureFilter] = useState<string>('all');
   const [toneFilter, setToneFilter] = useState<'all' | 'light' | 'dark'>('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -494,6 +669,7 @@ export function FrontPageTheme500Tab({
     const q = searchQuery.trim().toLowerCase();
     return FRONT_PAGE_THEMES_500.filter((t) => {
       if (industryFilter !== 'all' && t.industry !== industryFilter) return false;
+      if (platformFilter !== 'all' && t.platformFamily !== platformFilter) return false;
       if (
         architectureFilter !== 'all' &&
         t.frontPageDesign.heroLayoutMode !== architectureFilter
@@ -507,12 +683,13 @@ export function FrontPageTheme500Tab({
         t.name.toLowerCase().includes(q) ||
         t.code.toLowerCase().includes(q) ||
         t.industryLabel.toLowerCase().includes(q) ||
+        t.platformLabel.toLowerCase().includes(q) ||
         t.inspirationNote.toLowerCase().includes(q) ||
         t.variantName.toLowerCase().includes(q) ||
         t.sampleStoreName.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, industryFilter, architectureFilter, toneFilter]);
+  }, [searchQuery, industryFilter, platformFilter, architectureFilter, toneFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredThemes.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -763,7 +940,7 @@ export function FrontPageTheme500Tab({
         </div>
 
         {/* Fine-tune active Front Page Layout Mechanics */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
               Hero Layout Geometry
@@ -787,6 +964,70 @@ export function FrontPageTheme500Tab({
 
           <div>
             <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+              Product Card Style
+            </label>
+            <select
+              value={currentDesign.cardStyle || 'artisan_editorial'}
+              onChange={(e) =>
+                updateFrontPageDesign({
+                  cardStyle: e.target.value as FrontPageCardStyleMode,
+                })
+              }
+              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
+            >
+              <option value="marketplace_dense">Amazon / Flipkart Marketplace Dense</option>
+              <option value="fashion_lookbook">Myntra / Zara / Famita Lookbook</option>
+              <option value="bento_minimal">Apple / WoodMart / IKEA Minimal</option>
+              <option value="streetwear_drop">Jordan / Nike Bold Streetwear</option>
+              <option value="value_social_card">Meesho / Decathlon Social Value</option>
+              <option value="artisan_editorial">Tanishq / Etsy Artisan Heritage</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+              Category Navigation Rail
+            </label>
+            <select
+              value={currentDesign.categoryNavMode || 'none'}
+              onChange={(e) =>
+                updateFrontPageDesign({
+                  categoryNavMode: e.target.value as FrontPageCategoryNavMode,
+                })
+              }
+              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
+            >
+              <option value="none">Clean Standard Flow</option>
+              <option value="circular_rail">Flipkart / JioMart Circular Bubbles</option>
+              <option value="department_sidebar">Amazon / Porto Left Dept Tree</option>
+              <option value="collection_tabs">WoodMart / Myntra Live Tabs</option>
+              <option value="price_tiers">Meesho / Decathlon Budget Tiers</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+              Showcase Section Band
+            </label>
+            <select
+              value={currentDesign.showcaseBandMode || 'none'}
+              onChange={(e) =>
+                updateFrontPageDesign({
+                  showcaseBandMode: e.target.value as FrontPageShowcaseBandMode,
+                })
+              }
+              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
+            >
+              <option value="none">Standard Category Grid</option>
+              <option value="bento_5_tile">Apple / WoodMart 5-Tile Bento</option>
+              <option value="deals_carousel_strip">Flipkart / Amazon Deals Shelf</option>
+              <option value="shop_the_look_pair">Myntra / Zara Shop-the-Look Split</option>
+              <option value="editorial_3_pillar">Famita / Etsy 3-Pillar Mosaic</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
               Product Card Aspect
             </label>
             <select
@@ -801,7 +1042,7 @@ export function FrontPageTheme500Tab({
               <option value="4/3">4/3 Wide Split</option>
               <option value="3/4">3/4 Editorial Fashion</option>
               <option value="4/5">4/5 Tall Boutique</option>
-              <option value="1/1">1/1 Square Lookbook</option>
+              <option value="1/1">1/1 Square Marketplace</option>
             </select>
           </div>
 
@@ -811,15 +1052,18 @@ export function FrontPageTheme500Tab({
             </label>
             <select
               value={String(currentDesign.gridColumnsDesktop)}
-              onChange={(e) =>
+              onChange={(e) => {
+                const n = Number(e.target.value);
                 updateFrontPageDesign({
-                  gridColumnsDesktop: Number(e.target.value) === 4 ? 4 : 3,
-                })
-              }
+                  gridColumnsDesktop: n === 2 ? 2 : n === 5 ? 5 : n === 4 ? 4 : 3,
+                });
+              }}
               className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
             >
+              <option value="2">2 Columns (Zara Gallery)</option>
               <option value="3">3 Columns (Boutique)</option>
               <option value="4">4 Columns (Flagship)</option>
+              <option value="5">5 Columns (Amazon Dense)</option>
             </select>
           </div>
 
@@ -859,83 +1103,38 @@ export function FrontPageTheme500Tab({
               <option value="bold_border">Bold Streetwear Border</option>
             </select>
           </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
-              Section Rhythm
-            </label>
-            <select
-              value={currentDesign.sectionRhythm}
-              onChange={(e) =>
-                updateFrontPageDesign({
-                  sectionRhythm: e.target.value as FrontPageDesignConfig['sectionRhythm'],
-                })
-              }
-              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
-            >
-              <option value="balanced">Balanced</option>
-              <option value="airy_lookbook">Airy Lookbook</option>
-              <option value="dense_grid">Dense Storefront</option>
-              <option value="bold_editorial">Bold Editorial</option>
-            </select>
-          </div>
         </div>
       </div>
 
       {/* Filter & Search Bar */}
       <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setIndustryFilter('all');
-              setArchitectureFilter('all');
-              setToneFilter('all');
-              setSearchQuery('');
-              setCurrentPage(1);
-            }}
-            className={`px-3 py-1.5 rounded-md font-semibold border cursor-pointer ${
-              industryFilter === 'all' && architectureFilter === 'all' && toneFilter === 'all'
-                ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
-            }`}
-          >
-            All 500 Themes
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIndustryFilter('jordan_streetwear');
-              setArchitectureFilter('all');
-              setCurrentPage(1);
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold border cursor-pointer ${
-              industryFilter === 'jordan_streetwear'
-                ? 'bg-[#111111] text-white border-[#111111]'
-                : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#111111]'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#DC2626]" />
-            <span>Jordan Athletic Split (Featured 20)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIndustryFilter('famita_fashion');
-              setArchitectureFilter('all');
-              setCurrentPage(1);
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold border cursor-pointer ${
-              industryFilter === 'famita_fashion'
-                ? 'bg-[#18181B] text-white border-[#18181B]'
-                : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#18181B]'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#854D0E]" />
-            <span>Famita Fashion Lookbook (Featured 20)</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {PLATFORM_INSPIRATION_FILTERS.map((pf) => {
+            const active = platformFilter === pf.key;
+            return (
+              <button
+                key={pf.key}
+                type="button"
+                onClick={() => {
+                  setPlatformFilter(pf.key);
+                  if (pf.key === 'all') {
+                    setIndustryFilter('all');
+                    setArchitectureFilter('all');
+                  }
+                  setCurrentPage(1);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-semibold border cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                    : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#7A241D]'
+                }`}
+              >
+                {pf.key === 'jordan_nike' && <Sparkles className="w-3 h-3" />}
+                {pf.key === 'apple_bento' && <LayoutGrid className="w-3 h-3" />}
+                <span>{pf.label}</span>
+              </button>
+            );
+          })}
 
           <div className="inline-flex rounded-md border border-[#E4D9C8] overflow-hidden ml-auto">
             {(['all', 'light', 'dark'] as const).map((tMode) => (
@@ -968,7 +1167,7 @@ export function FrontPageTheme500Tab({
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Search 500 themes (e.g. Jordan, Famita, Medical, Sneakers, FP-001)..."
+              placeholder="Search Amazon, Flipkart, Myntra, Meesho, Zara, WoodMart, Flatsome, FP-001..."
               className="w-full pl-9 pr-3 py-2 border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
             />
           </div>
@@ -1000,7 +1199,7 @@ export function FrontPageTheme500Tab({
               }}
               className="w-full px-3 py-2 border border-[#E4D9C8] rounded-md bg-[#FAF7F2] font-medium"
             >
-              <option value="all">All 5 Layout Geometries</option>
+              <option value="all">All 7 Hero Geometries</option>
               {FRONT_PAGE_ARCHITECTURE_FILTERS.map((arch) => (
                 <option key={arch.key} value={arch.key}>
                   {arch.label}
@@ -1085,8 +1284,8 @@ export function FrontPageTheme500Tab({
                     {preset.industryLabel}
                   </p>
                   <p className="text-[11px] text-[#6B5E52] line-clamp-1">
-                    {preset.frontPageDesign.gridColumnsDesktop} cols · {preset.frontPageDesign.cardAspect} ·{' '}
-                    {preset.frontPageDesign.cardRadiusPx}px radius · 9 demo screens
+                    {preset.platformLabel} · {preset.frontPageDesign.gridColumnsDesktop}-Col ·{' '}
+                    {preset.frontPageDesign.cardAspect} · {preset.frontPageDesign.cardRadiusPx}px
                   </p>
 
                   {/* Palette Swatches */}

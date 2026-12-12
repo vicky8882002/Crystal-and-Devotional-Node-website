@@ -9,9 +9,53 @@ import {
   syncDatabaseToSqlite,
 } from './sqliteStore.ts';
 
-export const APP_SCHEMA_VERSION = '2026.12.12-v2';
+export const APP_SCHEMA_VERSION = '2026.12.12-v3';
 
 export type SupportedDbClient = 'sqlite' | 'mysql' | 'postgres';
+
+export type BackupRestoreSectionKey =
+  | 'settings_core'
+  | 'theme_design'
+  | 'homepage_cms'
+  | 'navigation_menu'
+  | 'products'
+  | 'pages'
+  | 'coupons'
+  | 'reviews'
+  | 'orders'
+  | 'subscribers_inquiries';
+
+export const ALL_BACKUP_RESTORE_SECTIONS: BackupRestoreSectionKey[] = [
+  'settings_core',
+  'theme_design',
+  'homepage_cms',
+  'navigation_menu',
+  'products',
+  'pages',
+  'coupons',
+  'reviews',
+  'orders',
+  'subscribers_inquiries',
+];
+
+export interface BackupInspectSummary {
+  format: 'json' | 'csv';
+  schemaVersion: string | null;
+  exportedAt: string | null;
+  websiteName: string | null;
+  availableSections: BackupRestoreSectionKey[];
+  counts: {
+    settingKeys: number;
+    categories: number;
+    products: number;
+    pages: number;
+    coupons: number;
+    reviews: number;
+    orders: number;
+    subscribers: number;
+    inquiries: number;
+  };
+}
 
 export interface DbBackupFileInfo {
   filename: string;
@@ -197,6 +241,7 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('core', 'desktopSideMenuEnabled', s.desktopSideMenuEnabled);
   pushSetting('core', 'desktopSideMenuPosition', s.desktopSideMenuPosition);
   pushSetting('core', 'storeThemePresetId', s.storeThemePresetId);
+  pushSetting('core', 'frontPageDesign', s.frontPageDesign);
   pushSetting('core', 'ajaxSearchStyleId', s.ajaxSearchStyleId);
   pushSetting('core', 'ajaxSearchDesktopPlacement', s.ajaxSearchDesktopPlacement);
   pushSetting('core', 'ajaxSearchMobilePlacement', s.ajaxSearchMobilePlacement);
@@ -224,6 +269,7 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('commerce', 'shippingClasses', s.shippingClasses);
   pushSetting('commerce', 'shippingMethods', s.shippingMethods);
   pushSetting('commerce', 'courierPartners', s.courierPartners);
+  pushSetting('commerce', 'storefrontShipping', s.storefrontShipping);
   pushSetting('commerce', 'gateways', s.gateways);
   pushSetting('commerce', 'reviews', s.reviews);
   pushSetting('commerce', 'marketing', s.marketing);
@@ -240,7 +286,7 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
         csvCell(cat.slug),
         csvCell(cat.name),
         csvCell(cat.subtitle || ''),
-        csvCell(JSON.stringify({showOnHome: cat.showOnHome, showSideIcons: Boolean(cat.showSideIcons)})),
+        csvCell(JSON.stringify(cat)),
       ].join(','),
     );
   }
@@ -252,36 +298,79 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
         csvCell(p.sku),
         csvCell(p.id),
         csvCell(p.name),
-        csvCell(
-          JSON.stringify({
-            slug: p.slug,
-            category: p.category,
-            regularPrice: p.regularPrice,
-            salePrice: p.salePrice,
-            stock: p.stock,
-            status: p.status,
-          }),
-        ),
+        csvCell(JSON.stringify(p)),
       ].join(','),
     );
   }
 
-  for (const o of db.orders.slice(0, 500)) {
+  for (const pg of db.pages) {
+    lines.push(
+      [
+        csvCell('PAGE'),
+        csvCell(pg.slug),
+        csvCell(pg.id),
+        csvCell(pg.title),
+        csvCell(JSON.stringify(pg)),
+      ].join(','),
+    );
+  }
+
+  for (const c of db.coupons) {
+    lines.push(
+      [
+        csvCell('COUPON'),
+        csvCell(c.code),
+        csvCell(c.id),
+        csvCell(`${c.discountType}:${c.amount}`),
+        csvCell(JSON.stringify(c)),
+      ].join(','),
+    );
+  }
+
+  for (const rev of db.reviews) {
+    lines.push(
+      [
+        csvCell('REVIEW'),
+        csvCell(rev.productId),
+        csvCell(rev.id),
+        csvCell(`${rev.customerName} (${rev.rating}/5)`),
+        csvCell(JSON.stringify(rev)),
+      ].join(','),
+    );
+  }
+
+  for (const o of db.orders) {
     lines.push(
       [
         csvCell('ORDER'),
         csvCell(o.orderNumber),
         csvCell(o.id),
         csvCell(o.customerName),
-        csvCell(
-          JSON.stringify({
-            status: o.status,
-            totalAmount: o.totalAmount,
-            currency: o.displayCurrency,
-            paymentMethod: o.paymentMethod,
-            createdAt: o.createdAt,
-          }),
-        ),
+        csvCell(JSON.stringify(o)),
+      ].join(','),
+    );
+  }
+
+  for (const sub of db.subscribers) {
+    lines.push(
+      [
+        csvCell('SUBSCRIBER'),
+        csvCell(sub.productId),
+        csvCell(sub.id),
+        csvCell(sub.email),
+        csvCell(JSON.stringify(sub)),
+      ].join(','),
+    );
+  }
+
+  for (const inq of db.inquiries) {
+    lines.push(
+      [
+        csvCell('INQUIRY'),
+        csvCell(inq.emailStatus),
+        csvCell(inq.id),
+        csvCell(`${inq.name} <${inq.email}>`),
+        csvCell(JSON.stringify(inq)),
       ].join(','),
     );
   }
@@ -342,8 +431,117 @@ export interface ParsedBackupRestorePayload {
   pages?: ExtendedStoreDatabase['pages'];
   reviews?: ExtendedStoreDatabase['reviews'];
   orders?: ExtendedStoreDatabase['orders'];
+  subscribers?: ExtendedStoreDatabase['subscribers'];
+  inquiries?: ExtendedStoreDatabase['inquiries'];
   format: 'json' | 'csv';
+  schemaVersion: string | null;
+  exportedAt: string | null;
   restoredSettingKeys: string[];
+  summary: BackupInspectSummary;
+}
+
+const CORE_SETTING_KEYS: Array<keyof StoreSettings> = [
+  'websiteName',
+  'websiteTagline',
+  'globalShowAddToCart',
+  'globalShowBuyNow',
+  'geolocationEnabled',
+  'hideOutOfStock',
+  'currency',
+  'tax',
+  'invoice',
+  'shippingZones',
+  'shippingClasses',
+  'shippingMethods',
+  'courierPartners',
+  'storefrontShipping',
+  'gateways',
+  'reviews',
+  'marketing',
+  'multiSeller',
+  'email',
+  'shiprocket',
+  'auth',
+];
+
+const THEME_DESIGN_TOP_KEYS: Array<keyof StoreSettings> = [
+  'storeThemePresetId',
+  'frontPageDesign',
+  'headerPreset',
+  'menuStyleId',
+  'sideMenuStyleId',
+  'desktopSideMenuEnabled',
+  'desktopSideMenuPosition',
+  'ajaxSearchStyleId',
+  'ajaxSearchDesktopPlacement',
+  'ajaxSearchMobilePlacement',
+  'cartWidgetStyleId',
+  'cartDesktopPlacement',
+  'cartMobilePlacement',
+  'buttonStyleId',
+  'productPageStyleId',
+  'productReviewStyleId',
+  'productDescriptionStyleId',
+  'theme',
+  'buttonColors',
+  'productPageColors',
+];
+
+function computeAvailableSections(payload: {
+  settings?: Partial<StoreSettings>;
+  products?: Product[];
+  coupons?: ExtendedStoreDatabase['coupons'];
+  pages?: ExtendedStoreDatabase['pages'];
+  reviews?: ExtendedStoreDatabase['reviews'];
+  orders?: ExtendedStoreDatabase['orders'];
+  subscribers?: ExtendedStoreDatabase['subscribers'];
+  inquiries?: ExtendedStoreDatabase['inquiries'];
+}): BackupRestoreSectionKey[] {
+  const sections: BackupRestoreSectionKey[] = [];
+  const s = payload.settings || {};
+  const hasCore = CORE_SETTING_KEYS.some((k) => s[k] !== undefined);
+  const hasTheme =
+    THEME_DESIGN_TOP_KEYS.some((k) => s[k] !== undefined) ||
+    Boolean(s.homepage?.footer || s.homepage?.topHeader || s.homepage?.brandLogoPreset);
+  const hasHomepage = Boolean(
+    s.homepage &&
+      (s.homepage.summerBanner ||
+        s.homepage.categories ||
+        s.homepage.sectionOrder ||
+        s.homepage.storyBanner ||
+        s.homepage.testimonials),
+  );
+  const hasMenu = Array.isArray(s.menu);
+
+  if (hasCore) sections.push('settings_core');
+  if (hasTheme) sections.push('theme_design');
+  if (hasHomepage) sections.push('homepage_cms');
+  if (hasMenu) sections.push('navigation_menu');
+  if (Array.isArray(payload.products) && payload.products.length > 0) sections.push('products');
+  if (Array.isArray(payload.pages) && payload.pages.length > 0) sections.push('pages');
+  if (Array.isArray(payload.coupons) && payload.coupons.length > 0) sections.push('coupons');
+  if (Array.isArray(payload.reviews) && payload.reviews.length > 0) sections.push('reviews');
+  if (Array.isArray(payload.orders) && payload.orders.length > 0) sections.push('orders');
+  if (
+    (Array.isArray(payload.subscribers) && payload.subscribers.length > 0) ||
+    (Array.isArray(payload.inquiries) && payload.inquiries.length > 0)
+  ) {
+    sections.push('subscribers_inquiries');
+  }
+  return sections;
+}
+
+function tryParsePlainObject(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string' || !raw.trim().startsWith('{')) return null;
+  try {
+    const obj = JSON.parse(raw) as unknown;
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      return obj as Record<string, unknown>;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export function parseReadableBackupPayload(
@@ -360,33 +558,87 @@ export function parseReadableBackupPayload(
 
   if (format === 'json') {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('Invalid JSON backup payload.');
     }
     const rawSettings =
-      parsed.settings && typeof parsed.settings === 'object'
+      parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)
         ? (parsed.settings as Partial<StoreSettings>)
         : (parsed as Partial<StoreSettings>);
-    if (!rawSettings || (typeof rawSettings.websiteName !== 'string' && !rawSettings.homepage)) {
-      throw new Error('JSON file does not contain valid Advitya store settings.');
+
+    const products = Array.isArray(parsed.products) ? (parsed.products as Product[]) : undefined;
+    const coupons = Array.isArray(parsed.coupons)
+      ? (parsed.coupons as ExtendedStoreDatabase['coupons'])
+      : undefined;
+    const pages = Array.isArray(parsed.pages)
+      ? (parsed.pages as ExtendedStoreDatabase['pages'])
+      : undefined;
+    const reviews = Array.isArray(parsed.reviews)
+      ? (parsed.reviews as ExtendedStoreDatabase['reviews'])
+      : undefined;
+    const orders = Array.isArray(parsed.orders)
+      ? (parsed.orders as ExtendedStoreDatabase['orders'])
+      : undefined;
+    const subscribers = Array.isArray(parsed.subscribers)
+      ? (parsed.subscribers as ExtendedStoreDatabase['subscribers'])
+      : undefined;
+    const inquiries = Array.isArray(parsed.inquiries)
+      ? (parsed.inquiries as ExtendedStoreDatabase['inquiries'])
+      : undefined;
+
+    const settingKeys = rawSettings ? Object.keys(rawSettings) : [];
+    const availableSections = computeAvailableSections({
+      settings: rawSettings,
+      products,
+      coupons,
+      pages,
+      reviews,
+      orders,
+      subscribers,
+      inquiries,
+    });
+    if (availableSections.length === 0) {
+      throw new Error('JSON file does not contain recognized store settings, products, themes, or pages.');
     }
+
+    const schemaVersion =
+      typeof parsed.schemaVersion === 'string' ? parsed.schemaVersion : null;
+    const exportedAt = typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null;
+
     return {
       format: 'json',
+      schemaVersion,
+      exportedAt,
       settings: rawSettings,
-      products: Array.isArray(parsed.products) ? (parsed.products as Product[]) : undefined,
-      coupons: Array.isArray(parsed.coupons)
-        ? (parsed.coupons as ExtendedStoreDatabase['coupons'])
-        : undefined,
-      pages: Array.isArray(parsed.pages)
-        ? (parsed.pages as ExtendedStoreDatabase['pages'])
-        : undefined,
-      reviews: Array.isArray(parsed.reviews)
-        ? (parsed.reviews as ExtendedStoreDatabase['reviews'])
-        : undefined,
-      orders: Array.isArray(parsed.orders)
-        ? (parsed.orders as ExtendedStoreDatabase['orders'])
-        : undefined,
-      restoredSettingKeys: Object.keys(rawSettings),
+      products,
+      coupons,
+      pages,
+      reviews,
+      orders,
+      subscribers,
+      inquiries,
+      restoredSettingKeys: settingKeys,
+      summary: {
+        format: 'json',
+        schemaVersion,
+        exportedAt,
+        websiteName:
+          typeof rawSettings?.websiteName === 'string' ? rawSettings.websiteName : null,
+        availableSections,
+        counts: {
+          settingKeys: settingKeys.length,
+          categories: Array.isArray(rawSettings?.homepage?.categories)
+            ? rawSettings.homepage!.categories.length
+            : 0,
+          products: products?.length || 0,
+          pages: pages?.length || 0,
+          coupons: coupons?.length || 0,
+          reviews: reviews?.length || 0,
+          orders: orders?.length || 0,
+          subscribers: subscribers?.length || 0,
+          inquiries: inquiries?.length || 0,
+        },
+      },
     };
   }
 
@@ -396,44 +648,262 @@ export function parseReadableBackupPayload(
   }
   const partialSettings: Record<string, unknown> = {};
   const restoredSettingKeys: string[] = [];
+  const products: Product[] = [];
+  const pages: ExtendedStoreDatabase['pages'] = [];
+  const coupons: ExtendedStoreDatabase['coupons'] = [];
+  const reviews: ExtendedStoreDatabase['reviews'] = [];
+  const orders: ExtendedStoreDatabase['orders'] = [];
+  const subscribers: ExtendedStoreDatabase['subscribers'] = [];
+  const inquiries: ExtendedStoreDatabase['inquiries'] = [];
+  let schemaVersion: string | null = null;
+  let exportedAt: string | null = null;
 
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
     if (!r || r.length < 4) continue;
     const recordType = String(r[0] || '').trim().toUpperCase();
-    if (recordType !== 'SETTING') continue;
-    const key = String(r[2] || '').trim();
-    const rawVal = String(r[3] ?? '');
-    if (!key) continue;
 
-    let decoded: unknown = rawVal;
-    if (rawVal === 'true') decoded = true;
-    else if (rawVal === 'false') decoded = false;
-    else if (rawVal !== '' && !Number.isNaN(Number(rawVal)) && /^-?\d+(\.\d+)?$/.test(rawVal)) {
-      decoded = Number(rawVal);
-    } else if (
-      (rawVal.startsWith('{') && rawVal.endsWith('}')) ||
-      (rawVal.startsWith('[') && rawVal.endsWith(']'))
-    ) {
-      try {
-        decoded = JSON.parse(rawVal);
-      } catch {
-        decoded = rawVal;
-      }
+    if (recordType === 'META' && String(r[2] || '').trim() === 'schemaVersion') {
+      schemaVersion = String(r[3] || '').trim() || null;
+      exportedAt = String(r[4] || '').trim() || null;
+      continue;
     }
-    partialSettings[key] = decoded;
-    restoredSettingKeys.push(key);
+
+    if (recordType === 'SETTING') {
+      const key = String(r[2] || '').trim();
+      const rawVal = String(r[3] ?? '');
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+
+      let decoded: unknown = rawVal;
+      if (rawVal === 'true') decoded = true;
+      else if (rawVal === 'false') decoded = false;
+      else if (rawVal !== '' && !Number.isNaN(Number(rawVal)) && /^-?\d+(\.\d+)?$/.test(rawVal)) {
+        decoded = Number(rawVal);
+      } else if (
+        (rawVal.startsWith('{') && rawVal.endsWith('}')) ||
+        (rawVal.startsWith('[') && rawVal.endsWith(']'))
+      ) {
+        try {
+          decoded = JSON.parse(rawVal);
+        } catch {
+          decoded = rawVal;
+        }
+      }
+      partialSettings[key] = decoded;
+      restoredSettingKeys.push(key);
+      continue;
+    }
+
+    const extraObj = tryParsePlainObject(r[4]);
+    if (!extraObj) continue;
+
+    if (recordType === 'PRODUCT' && typeof extraObj.name === 'string' && typeof extraObj.id === 'string' && typeof extraObj.imageUrl === 'string') {
+      products.push(extraObj as unknown as Product);
+    } else if (recordType === 'PAGE' && typeof extraObj.id === 'string' && typeof extraObj.slug === 'string') {
+      pages.push(extraObj as unknown as ExtendedStoreDatabase['pages'][number]);
+    } else if (recordType === 'COUPON' && typeof extraObj.id === 'string' && typeof extraObj.code === 'string') {
+      coupons.push(extraObj as unknown as ExtendedStoreDatabase['coupons'][number]);
+    } else if (recordType === 'REVIEW' && typeof extraObj.id === 'string' && typeof extraObj.productId === 'string') {
+      reviews.push(extraObj as unknown as ExtendedStoreDatabase['reviews'][number]);
+    } else if (recordType === 'ORDER' && typeof extraObj.id === 'string' && typeof extraObj.orderNumber === 'string' && Array.isArray(extraObj.items)) {
+      orders.push(extraObj as unknown as ExtendedStoreDatabase['orders'][number]);
+    } else if (recordType === 'SUBSCRIBER' && typeof extraObj.id === 'string' && typeof extraObj.email === 'string') {
+      subscribers.push(extraObj as unknown as ExtendedStoreDatabase['subscribers'][number]);
+    } else if (recordType === 'INQUIRY' && typeof extraObj.id === 'string' && typeof extraObj.email === 'string') {
+      inquiries.push(extraObj as unknown as ExtendedStoreDatabase['inquiries'][number]);
+    }
   }
 
-  if (restoredSettingKeys.length === 0) {
-    throw new Error('CSV did not contain any [SETTING] rows generated by this store.');
+  const typedSettings = partialSettings as Partial<StoreSettings>;
+  const availableSections = computeAvailableSections({
+    settings: restoredSettingKeys.length > 0 ? typedSettings : undefined,
+    products: products.length > 0 ? products : undefined,
+    pages: pages.length > 0 ? pages : undefined,
+    coupons: coupons.length > 0 ? coupons : undefined,
+    reviews: reviews.length > 0 ? reviews : undefined,
+    orders: orders.length > 0 ? orders : undefined,
+    subscribers: subscribers.length > 0 ? subscribers : undefined,
+    inquiries: inquiries.length > 0 ? inquiries : undefined,
+  });
+
+  if (availableSections.length === 0) {
+    throw new Error('CSV did not contain recognized store backup records generated by this store.');
   }
 
   return {
     format: 'csv',
-    settings: partialSettings as Partial<StoreSettings>,
+    schemaVersion,
+    exportedAt,
+    settings: restoredSettingKeys.length > 0 ? typedSettings : undefined,
+    products: products.length > 0 ? products : undefined,
+    pages: pages.length > 0 ? pages : undefined,
+    coupons: coupons.length > 0 ? coupons : undefined,
+    reviews: reviews.length > 0 ? reviews : undefined,
+    orders: orders.length > 0 ? orders : undefined,
+    subscribers: subscribers.length > 0 ? subscribers : undefined,
+    inquiries: inquiries.length > 0 ? inquiries : undefined,
     restoredSettingKeys,
+    summary: {
+      format: 'csv',
+      schemaVersion,
+      exportedAt,
+      websiteName:
+        typeof typedSettings?.websiteName === 'string' ? typedSettings.websiteName : null,
+      availableSections,
+      counts: {
+        settingKeys: restoredSettingKeys.length,
+        categories: Array.isArray(typedSettings?.homepage?.categories)
+          ? typedSettings.homepage!.categories.length
+          : 0,
+        products: products.length,
+        pages: pages.length,
+        coupons: coupons.length,
+        reviews: reviews.length,
+        orders: orders.length,
+        subscribers: subscribers.length,
+        inquiries: inquiries.length,
+      },
+    },
   };
+}
+
+export function applySelectiveBackupRestore(params: {
+  db: ExtendedStoreDatabase;
+  parsed: ParsedBackupRestorePayload;
+  selectedSections: BackupRestoreSectionKey[];
+  mergeSettingsFn: (saved?: Partial<StoreSettings>) => StoreSettings;
+  hydrateProductsFn: (saved?: Product[]) => Product[];
+}): {
+  appliedSections: BackupRestoreSectionKey[];
+  restoredSettingKeysCount: number;
+} {
+  const {db, parsed, selectedSections, mergeSettingsFn, hydrateProductsFn} = params;
+  const want = new Set<BackupRestoreSectionKey>(selectedSections);
+  const applied: BackupRestoreSectionKey[] = [];
+  let settingsPatched: Partial<StoreSettings> = {};
+  let hasSettingsUpdate = false;
+  let restoredSettingKeysCount = 0;
+
+  const incomingSettings = parsed.settings;
+
+  if (incomingSettings) {
+    const pickedSettings: Record<string, unknown> = {...db.settings};
+
+    if (want.has('settings_core')) {
+      let appliedCore = false;
+      for (const k of CORE_SETTING_KEYS) {
+        if (incomingSettings[k] !== undefined) {
+          pickedSettings[k] = incomingSettings[k];
+          restoredSettingKeysCount++;
+          appliedCore = true;
+        }
+      }
+      if (appliedCore) {
+        hasSettingsUpdate = true;
+        applied.push('settings_core');
+      }
+    }
+
+    if (want.has('theme_design')) {
+      let appliedTheme = false;
+      for (const k of THEME_DESIGN_TOP_KEYS) {
+        if (incomingSettings[k] !== undefined) {
+          pickedSettings[k] = incomingSettings[k];
+          restoredSettingKeysCount++;
+          appliedTheme = true;
+        }
+      }
+      if (incomingSettings.homepage) {
+        const curHome = (pickedSettings.homepage as StoreSettings['homepage']) || db.settings.homepage;
+        const incHome = incomingSettings.homepage;
+        pickedSettings.homepage = {
+          ...curHome,
+          ...(incHome.brandLogoPreset !== undefined ? {brandLogoPreset: incHome.brandLogoPreset} : {}),
+          ...(incHome.brandLogoUrl !== undefined ? {brandLogoUrl: incHome.brandLogoUrl} : {}),
+          ...(incHome.brandLogoStyle ? {brandLogoStyle: incHome.brandLogoStyle} : {}),
+          ...(incHome.layoutSpacing ? {layoutSpacing: incHome.layoutSpacing} : {}),
+          ...(incHome.topHeader ? {topHeader: incHome.topHeader} : {}),
+          ...(incHome.footer ? {footer: incHome.footer} : {}),
+        };
+        appliedTheme = true;
+      }
+      if (appliedTheme) {
+        hasSettingsUpdate = true;
+        applied.push('theme_design');
+      }
+    }
+
+    if (want.has('homepage_cms') && incomingSettings.homepage) {
+      const curHome = (pickedSettings.homepage as StoreSettings['homepage']) || db.settings.homepage;
+      const incHome = incomingSettings.homepage;
+      pickedSettings.homepage = {
+        ...incHome,
+        // Preserve current header/footer/logo design unless user also selected theme_design
+        topHeader: want.has('theme_design') && incHome.topHeader ? incHome.topHeader : curHome.topHeader,
+        footer: want.has('theme_design') && incHome.footer ? incHome.footer : curHome.footer,
+        brandLogoPreset: want.has('theme_design')
+          ? incHome.brandLogoPreset
+          : curHome.brandLogoPreset,
+        brandLogoUrl: want.has('theme_design') ? incHome.brandLogoUrl : curHome.brandLogoUrl,
+        brandLogoStyle: want.has('theme_design') && incHome.brandLogoStyle
+          ? incHome.brandLogoStyle
+          : curHome.brandLogoStyle,
+        layoutSpacing: want.has('theme_design') && incHome.layoutSpacing
+          ? incHome.layoutSpacing
+          : curHome.layoutSpacing,
+      };
+      restoredSettingKeysCount++;
+      hasSettingsUpdate = true;
+      applied.push('homepage_cms');
+    }
+
+    if (want.has('navigation_menu') && Array.isArray(incomingSettings.menu)) {
+      pickedSettings.menu = incomingSettings.menu;
+      restoredSettingKeysCount++;
+      hasSettingsUpdate = true;
+      applied.push('navigation_menu');
+    }
+
+    if (hasSettingsUpdate) {
+      settingsPatched = pickedSettings as Partial<StoreSettings>;
+      db.settings = mergeSettingsFn(settingsPatched);
+    }
+  }
+
+  if (want.has('products') && Array.isArray(parsed.products) && parsed.products.length > 0) {
+    db.products = hydrateProductsFn(parsed.products);
+    applied.push('products');
+  }
+  if (want.has('pages') && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+    db.pages = parsed.pages;
+    applied.push('pages');
+  }
+  if (want.has('coupons') && Array.isArray(parsed.coupons) && parsed.coupons.length > 0) {
+    db.coupons = parsed.coupons;
+    applied.push('coupons');
+  }
+  if (want.has('reviews') && Array.isArray(parsed.reviews) && parsed.reviews.length > 0) {
+    db.reviews = parsed.reviews;
+    applied.push('reviews');
+  }
+  if (want.has('orders') && Array.isArray(parsed.orders) && parsed.orders.length > 0) {
+    db.orders = parsed.orders;
+    applied.push('orders');
+  }
+  if (want.has('subscribers_inquiries')) {
+    let subOrInq = false;
+    if (Array.isArray(parsed.subscribers) && parsed.subscribers.length > 0) {
+      db.subscribers = parsed.subscribers;
+      subOrInq = true;
+    }
+    if (Array.isArray(parsed.inquiries) && parsed.inquiries.length > 0) {
+      db.inquiries = parsed.inquiries;
+      subOrInq = true;
+    }
+    if (subOrInq) applied.push('subscribers_inquiries');
+  }
+
+  return {appliedSections: applied, restoredSettingKeysCount};
 }
 
 function writeFileAtomic(targetFile: string, content: string): void {
@@ -1047,27 +1517,27 @@ export function getDbStatusSummary(
     supportedServers: [
       {
         id: 'sqlite',
-        name: 'SQLite 3 HPOS (WAL Mode — Built-in Zero-Config)',
+        name: 'SQLite 3 HPOS (WAL Mode — Zero-Config Built-in)',
         envClient: 'DB_CLIENT=sqlite',
         defaultPort: 'N/A (File DB)',
-        recommendedHost: 'Local disk / DirectAdmin persistent folder',
-        notes: 'Active out of the box with zero cloud billing. Pair with STORE_DATA_DIR outside Git repo.',
+        recommendedHost: 'Local disk / Persistent folder outside Git',
+        notes: 'Works out of the box on cPanel, DirectAdmin, aaPanel, CWP7 & Docker volumes with zero extra cost.',
       },
       {
         id: 'mysql',
-        name: 'MySQL 8.0+ / MariaDB 10.4+ (DirectAdmin / cPanel / Hostinger)',
+        name: 'MySQL 8.0+ / MariaDB 10.4+ (cPanel, DirectAdmin, CWP7, aaPanel, Docker)',
         envClient: 'DB_CLIENT=mysql',
         defaultPort: '3306',
-        recommendedHost: '127.0.0.1 (DirectAdmin local) or Managed MySQL Host',
-        notes: 'Supported identically by both DirectAdmin Node.js Selector and exported /php-website.',
+        recommendedHost: '127.0.0.1 / localhost (or mysql_db in Docker)',
+        notes: 'Supported identically by both Node.js App (server.ts) and the exported PHP + MySQL website.',
       },
       {
         id: 'postgres',
-        name: 'PostgreSQL 14 / 15 / 16+ (DirectAdmin / VPS / Managed)',
+        name: 'PostgreSQL 14 / 15 / 16+ (cPanel, DirectAdmin, aaPanel, Docker, Managed Cloud)',
         envClient: 'DB_CLIENT=postgres',
         defaultPort: '5432',
-        recommendedHost: '127.0.0.1 or Private VPS Host',
-        notes: 'Full ACID relational support via pg driver with auto table creation and JSON/CSV sync.',
+        recommendedHost: '127.0.0.1 / postgres_db / Managed TLS Host (DB_SSL=true)',
+        notes: 'Full ACID relational support via pg driver with auto table creation, WAL safety, and JSON/CSV sync.',
       },
     ],
   };

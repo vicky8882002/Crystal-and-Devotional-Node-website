@@ -1,4 +1,4 @@
-import {ArrowUpDown, Search} from 'lucide-react';
+import {ArrowUpDown, Search, Star, Truck} from 'lucide-react';
 import {useMemo, useState} from 'react';
 import {
   CURRENCY_META,
@@ -252,11 +252,25 @@ export function CategoryPage({
       ) : (
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 ${
-            frontPageDesign?.gridColumnsDesktop === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
-          } gap-7`}
+            frontPageDesign?.gridColumnsDesktop === 2
+              ? 'lg:grid-cols-2'
+              : frontPageDesign?.gridColumnsDesktop === 5
+                ? 'lg:grid-cols-5'
+                : frontPageDesign?.gridColumnsDesktop === 4
+                  ? 'lg:grid-cols-4'
+                  : 'lg:grid-cols-3'
+          } gap-6 sm:gap-7`}
         >
           {filteredAndSorted.map((product) => {
             const discount = getDiscountPercent(product.regularPrice, product.salePrice);
+            const cardStyle = frontPageDesign?.cardStyle || 'artisan_editorial';
+            const cardElevation =
+              frontPageDesign?.surfaceElevation === 'bold_border'
+                ? 'border-2 shadow-none'
+                : frontPageDesign?.surfaceElevation === 'soft_shadow'
+                  ? 'border shadow-sm'
+                  : 'border shadow-none';
+            const radiusStyle = {borderRadius: `${frontPageDesign?.cardRadiusPx ?? 12}px`};
             const aspectCls =
               frontPageDesign?.cardAspect === '4/5'
                 ? 'aspect-[4/5]'
@@ -265,33 +279,68 @@ export function CategoryPage({
                   : frontPageDesign?.cardAspect === '3/4'
                     ? 'aspect-[3/4]'
                     : 'aspect-[4/3]';
+            const showAdd =
+              product.showAddToCartOverride === 'show'
+                ? true
+                : product.showAddToCartOverride === 'hide'
+                  ? false
+                  : globalShowAddToCart !== false;
+            const showBuy =
+              product.showBuyNowOverride === 'show'
+                ? true
+                : product.showBuyNowOverride === 'hide'
+                  ? false
+                  : globalShowBuyNow !== false;
+            const unavailable =
+              product.stock <= (product.outOfStockThreshold ?? 0) &&
+              product.backorderMode !== 'allow';
+
             return (
               <article
                 key={product.id}
                 style={{
+                  ...radiusStyle,
                   backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
                   borderColor: 'var(--theme-border-color, #E4D9C8)',
                 }}
-                className="fp-product-card group border overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                className={`fp-product-card group ${cardElevation} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectProduct(product.slug)}
-                  className={`${aspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
-                >
-                  <ResilientImage
-                    src={product.imageUrl}
-                    alt={product.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                </button>
+                <div className={`relative ${aspectCls} w-full bg-[#F3ECE1] overflow-hidden`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(product.slug)}
+                    className="w-full h-full cursor-pointer block text-left"
+                  >
+                    <ResilientImage
+                      src={product.imageUrl}
+                      alt={product.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  </button>
+                  {cardStyle === 'fashion_lookbook' && showAdd && (
+                    <div className="hidden md:flex absolute inset-x-3 bottom-3 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
+                      <button
+                        type="button"
+                        disabled={unavailable}
+                        onClick={() => onQuickAdd(product)}
+                        className="store-btn-primary store-btn-add-to-cart w-full py-2 text-xs font-semibold shadow-md cursor-pointer disabled:opacity-50"
+                      >
+                        {unavailable ? 'Out of Stock' : 'Quick Add to Bag'}
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-                <div className="p-5 flex-1 flex flex-col">
+                <div className={`${cardStyle === 'marketplace_dense' || cardStyle === 'value_social_card' ? 'p-3.5' : 'p-5'} flex-1 flex flex-col`}>
                   <div className="store-product-category flex items-center gap-2 text-xs mb-1.5">
                     <span>{product.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{product.origin}</span>
-                    {product.badge && (
+                    {cardStyle !== 'value_social_card' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{product.origin}</span>
+                      </>
+                    )}
+                    {product.badge && cardStyle !== 'marketplace_dense' && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="store-product-badge font-medium">{product.badge}</span>
@@ -302,35 +351,58 @@ export function CategoryPage({
                   <button
                     type="button"
                     onClick={() => onSelectProduct(product.slug)}
-                    className="store-product-title text-left font-display text-xl font-semibold transition-colors leading-snug mb-2 cursor-pointer"
+                    className={`store-product-title text-left font-display ${
+                      cardStyle === 'streetwear_drop'
+                        ? 'text-lg uppercase font-bold tracking-tight'
+                        : cardStyle === 'marketplace_dense' || cardStyle === 'value_social_card'
+                          ? 'text-base font-semibold line-clamp-2'
+                          : 'text-xl font-semibold'
+                    } transition-colors leading-snug mb-2 cursor-pointer`}
                   >
                     {product.name}
                   </button>
 
-                  {product.countdownEnabled ? (
-                    <>
-                      <p className="store-product-excerpt text-sm line-clamp-2 mb-4">
+                  {cardStyle === 'marketplace_dense' && (
+                    <div className="flex items-center gap-1.5 text-xs tabular-nums mb-2">
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#D97706]">
+                        <Star className="w-3.5 h-3.5 fill-current" />
+                        {product.featured ? '4.9' : '4.7'}
+                      </span>
+                      <span className="store-product-excerpt opacity-75">· Verified Certified</span>
+                    </div>
+                  )}
+
+                  {cardStyle === 'value_social_card' && (
+                    <div className="store-product-excerpt text-[11px] flex items-center gap-1.5 mb-2">
+                      <Truck className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Free Delivery &amp; COD Eligible</span>
+                    </div>
+                  )}
+
+                  {cardStyle !== 'fashion_lookbook' &&
+                    cardStyle !== 'marketplace_dense' &&
+                    cardStyle !== 'value_social_card' &&
+                    (product.countdownEnabled ? (
+                      <>
+                        <p className="store-product-excerpt text-sm line-clamp-2 mb-4">
+                          {product.shortDescription}
+                        </p>
+                        <CountdownTimer
+                          enabled={product.countdownEnabled}
+                          endsAt={product.countdownEndsAt}
+                          label={product.countdownLabel || 'Sacred Offer'}
+                          variant="card"
+                        />
+                      </>
+                    ) : (
+                      <p className="store-product-excerpt text-sm line-clamp-3 leading-relaxed mb-4 flex-1">
                         {product.shortDescription}
                       </p>
-                      <CountdownTimer
-                        enabled={product.countdownEnabled}
-                        endsAt={product.countdownEndsAt}
-                        label={product.countdownLabel || 'Sacred Offer'}
-                        variant="card"
-                      />
-                    </>
-                  ) : (
-                    <p className="store-product-excerpt text-sm line-clamp-5 leading-relaxed mb-4 flex-1">
-                      {product.shortDescription}
-                      {product.description && product.shortDescription.trim().length < 150
-                        ? ` ${product.description.trim()}`
-                        : ''}
-                    </p>
-                  )}
+                    ))}
 
                   <div
                     style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
-                    className="mt-auto pt-4 border-t flex items-center justify-between gap-3"
+                    className="mt-auto pt-3.5 border-t flex items-center justify-between gap-2 flex-wrap"
                   >
                     <div className="flex items-baseline gap-2 tabular-nums">
                       <span className="store-product-price text-base font-bold">
@@ -348,62 +420,44 @@ export function CategoryPage({
                       )}
                     </div>
 
-                    {(() => {
-                      const showAdd =
-                        product.showAddToCartOverride === 'show'
-                          ? true
-                          : product.showAddToCartOverride === 'hide'
-                            ? false
-                            : globalShowAddToCart !== false;
-                      const showBuy =
-                        product.showBuyNowOverride === 'show'
-                          ? true
-                          : product.showBuyNowOverride === 'hide'
-                            ? false
-                            : globalShowBuyNow !== false;
-                      const unavailable =
-                        product.stock <= (product.outOfStockThreshold ?? 0) &&
-                        product.backorderMode !== 'allow';
-
-                      return (
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                          <button
-                            type="button"
-                            onClick={() => onSelectProduct(product.slug)}
-                            className="store-secondary-btn px-2.5 py-1.5 text-xs font-semibold border rounded transition-colors cursor-pointer"
-                          >
-                            View
-                          </button>
-                          {showAdd && (
-                            <button
-                              type="button"
-                              onClick={() => onQuickAdd(product)}
-                              disabled={unavailable}
-                              className="store-btn-primary store-btn-add-to-cart px-3 py-1.5 text-xs disabled:opacity-50 transition-all cursor-pointer"
-                            >
-                              {product.stock > (product.outOfStockThreshold ?? 0)
-                                ? 'Add to Cart'
-                                : product.backorderMode === 'allow'
-                                  ? 'Backorder'
-                                  : 'Out of Stock'}
-                            </button>
-                          )}
-                          {showBuy && onBuyNow && !unavailable && (
-                            <button
-                              type="button"
-                              onClick={() => onBuyNow(product)}
-                              className={`store-btn-buy-now px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
-                                showAdd
-                                  ? 'store-secondary-btn border'
-                                  : 'store-btn-primary'
-                              }`}
-                            >
-                              Buy Now
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      {cardStyle !== 'fashion_lookbook' && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product.slug)}
+                          className="store-secondary-btn px-2.5 py-1.5 text-xs font-semibold border rounded transition-colors cursor-pointer"
+                        >
+                          View
+                        </button>
+                      )}
+                      {showAdd && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickAdd(product)}
+                          disabled={unavailable}
+                          className="store-btn-primary store-btn-add-to-cart px-3 py-1.5 text-xs disabled:opacity-50 transition-all cursor-pointer"
+                        >
+                          {product.stock > (product.outOfStockThreshold ?? 0)
+                            ? 'Add to Cart'
+                            : product.backorderMode === 'allow'
+                              ? 'Backorder'
+                              : 'Out of Stock'}
+                        </button>
+                      )}
+                      {showBuy && onBuyNow && !unavailable && (
+                        <button
+                          type="button"
+                          onClick={() => onBuyNow(product)}
+                          className={`store-btn-buy-now px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                            showAdd
+                              ? 'store-secondary-btn border'
+                              : 'store-btn-primary'
+                          }`}
+                        >
+                          Buy Now
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>

@@ -1,17 +1,34 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Database,
   Download,
   FileJson,
   FileSpreadsheet,
   HardDrive,
+  Layers,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldCheck,
   Upload,
+  X,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
+
+export type BackupRestoreSectionKey =
+  | 'settings_core'
+  | 'theme_design'
+  | 'homepage_cms'
+  | 'navigation_menu'
+  | 'products'
+  | 'pages'
+  | 'coupons'
+  | 'reviews'
+  | 'orders'
+  | 'subscribers_inquiries';
 
 interface BackupFileEntry {
   filename: string;
@@ -30,6 +47,32 @@ interface SupportedDbServer {
   defaultPort: string;
   recommendedHost: string;
   notes: string;
+}
+
+interface BackupInspectSummary {
+  format: 'json' | 'csv';
+  schemaVersion: string | null;
+  exportedAt: string | null;
+  websiteName: string | null;
+  availableSections: BackupRestoreSectionKey[];
+  counts: {
+    settingKeys: number;
+    categories: number;
+    products: number;
+    pages: number;
+    coupons: number;
+    reviews: number;
+    orders: number;
+    subscribers: number;
+    inquiries: number;
+  };
+}
+
+interface PendingRestoreSession {
+  filename: string;
+  format: 'json' | 'csv';
+  content: string;
+  summary: BackupInspectSummary;
 }
 
 export interface DatabaseStatusPayload {
@@ -76,6 +119,295 @@ interface DatabaseSyncAndBackupPanelProps {
   onDataRestored?: () => void;
 }
 
+type HostingGuideId =
+  | 'cpanel'
+  | 'directadmin'
+  | 'cwp7'
+  | 'aapanel'
+  | 'docker'
+  | 'plesk_vps'
+  | 'cloud_paas';
+
+interface HostingGuideEntry {
+  id: HostingGuideId;
+  tabLabel: string;
+  title: string;
+  supportedDbs: string;
+  steps: string[];
+  snippetLabel: string;
+  snippet: string;
+}
+
+const HOSTING_PROCEDURES: HostingGuideEntry[] = [
+  {
+    id: 'cpanel',
+    tabLabel: 'cPanel (Node.js Selector)',
+    title: 'cPanel / WHM (Application Manager & Node.js Selector)',
+    supportedDbs: 'MySQL 8 / MariaDB 10.4+, PostgreSQL 14+, SQLite WAL',
+    steps: [
+      'Open cPanel -> Databases -> MySQL Database Wizard (or PostgreSQL Database Wizard), create a database and user with All Privileges.',
+      'Open cPanel -> Software -> Setup Node.js App (or Application Manager) and click Create Application.',
+      'Select Node.js 20.x+, Application Mode: Production, Application Root (your repo folder), and Startup File: server.ts (or run build & start via package.json start script).',
+      'Under Environment Variables in cPanel Node.js App, add DB_CLIENT, DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, and STORE_DATA_DIR pointing outside your Git folder (e.g. /home/cpaneluser/advitya-data).',
+      'Click Run NPM Install in cPanel, run npm run build in Terminal, restart the Node App, and click "Auto-Backup & Safe Upgrade / Sync DB" above.',
+    ],
+    snippetLabel: 'cPanel Node.js .env Variables',
+    snippet: `PORT=3000
+NODE_ENV=production
+STORE_DATA_DIR=/home/your_cpanel_user/advitya-persistent-data
+DB_CLIENT=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=youruser_advitya
+DB_USER=youruser_dbadmin
+DB_PASS=your_strong_db_password
+DB_SSL=false`,
+  },
+  {
+    id: 'directadmin',
+    tabLabel: 'DirectAdmin',
+    title: 'DirectAdmin (Setup Node.js App + Local SQL)',
+    supportedDbs: 'MySQL 8 / MariaDB 10.4+, PostgreSQL, SQLite WAL',
+    steps: [
+      'In DirectAdmin, open Account Manager -> Databases (or MySQL Management) to create your database, username, and password.',
+      'Create a persistent data folder outside your Git repo (e.g. /home/youruser/advitya-persistent-data) so Git pulls never touch uploads or WAL.',
+      'Open Extra Features -> Setup Node.js App -> Create Application (Node 20+, startup file server.ts, port 3000).',
+      'Add DB_CLIENT=mysql (or postgres), DB_HOST=127.0.0.1, DB_PORT=3306 (or 5432), DB_NAME, DB_USER, DB_PASS, and STORE_DATA_DIR in Environment Variables.',
+      'Run npm install && npm run build, restart the Node.js App, and click "Auto-Backup & Safe Upgrade / Sync DB" after every GitHub pull.',
+    ],
+    snippetLabel: 'DirectAdmin Environment (.env)',
+    snippet: `PORT=3000
+NODE_ENV=production
+STORE_DATA_DIR=/home/youruser/advitya-persistent-data
+DB_CLIENT=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=user_advitya
+DB_USER=user_advitya
+DB_PASS=your_password`,
+  },
+  {
+    id: 'cwp7',
+    tabLabel: 'CWP7 (CentOS Web Panel)',
+    title: 'CWP7 / Control Web Panel (Node Manager + Nginx Proxy)',
+    supportedDbs: 'MariaDB 10.4+ / MySQL 8, PostgreSQL, SQLite WAL',
+    steps: [
+      'Log into CWP.admin -> Server Settings or WebServer Settings and install Node.js 20+ via Node Manager / NVM.',
+      'Open CWP User Panel -> SQL Services -> MySQL Manager (or PostgreSQL) to create the database and user.',
+      'Upload or git-clone the project into /home/user/advitya-store and place .env with DB_CLIENT=mysql (or postgres) + STORE_DATA_DIR=/home/user/advitya-data.',
+      'Run npm install && npm run build, then launch the app in the background with PM2 (pm2 start npm --name advitya -- start && pm2 save).',
+      'In CWP.admin -> WebServer Settings -> WebServers Conf Editor (Nginx vhost), proxy your domain (:80 / :443 SSL) to http://127.0.0.1:3000.',
+    ],
+    snippetLabel: 'CWP7 Nginx Reverse Proxy + PM2 Command',
+    snippet: `# Start Node server on port 3000
+npm install && npm run build
+pm2 start npm --name "advitya-store" -- start && pm2 save
+
+# Add inside CWP Nginx domain vhost location / block:
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+}`,
+  },
+  {
+    id: 'aapanel',
+    tabLabel: 'aaPanel (Node Project)',
+    title: 'aaPanel (App Store Node Project & One-Click Reverse Proxy)',
+    supportedDbs: 'MySQL 8.0 / MariaDB, PostgreSQL 15+, SQLite WAL',
+    steps: [
+      'In aaPanel App Store, install Node version manager (install Node 20.x+) plus MySQL 8.0 and/or PostgreSQL.',
+      'Open Databases in the aaPanel left sidebar, create your database, and note the database name, user, and password.',
+      'Go to Website -> Node Project -> Add Project: pick your project folder, set Run Script / Start Command to npm start (Port 3000), and choose Node 20+.',
+      'Add .env in the project root with STORE_DATA_DIR=/www/wwwroot/advitya-data (outside Git repo) and DB_CLIENT=mysql or postgres.',
+      'In the Node Project settings, click Mapping / Domain Binding so aaPanel automatically configures Nginx reverse proxy and Let\'s Encrypt SSL.',
+    ],
+    snippetLabel: 'aaPanel .env & Startup',
+    snippet: `PORT=3000
+NODE_ENV=production
+STORE_DATA_DIR=/www/wwwroot/advitya-persistent-data
+DB_CLIENT=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=advitya_store
+DB_USER=advitya_user
+DB_PASS=your_strong_password`,
+  },
+  {
+    id: 'docker',
+    tabLabel: 'Docker & Compose',
+    title: 'Docker & Docker Compose (Node App + MySQL / PostgreSQL + Persistent Volumes)',
+    supportedDbs: 'MySQL 8.0 Container, PostgreSQL 15 Alpine Container, SQLite Volume',
+    steps: [
+      'Create Dockerfile and docker-compose.yml in your project root using persistent named volumes so image rebuilds or git pulls never erase data.',
+      'Notice that inside Docker Compose networks, DB_HOST is the database service name (mysql_db or postgres_db), not 127.0.0.1.',
+      'Mount a dedicated volume to /app/persistent-data and set STORE_DATA_DIR=/app/persistent-data for uploads, SQLite WAL, and rolling JSON/CSV backups.',
+      'Run docker compose up -d --build to bring up the app and database containers together on port 3000.',
+      'Place Nginx / Caddy / Traefik in front for HTTPS termination forwarding traffic to container port 3000.',
+    ],
+    snippetLabel: 'docker-compose.yml (App + MySQL + Postgres)',
+    snippet: `services:
+  app:
+    build: .
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      STORE_DATA_DIR: /app/persistent-data
+      DB_CLIENT: mysql # or postgres
+      DB_HOST: mysql_db # or postgres_db
+      DB_PORT: 3306 # or 5432
+      DB_NAME: advitya_store
+      DB_USER: advitya_user
+      DB_PASS: change_me_strong_pw
+    volumes:
+      - store_data:/app/persistent-data
+    depends_on:
+      - mysql_db
+
+  mysql_db:
+    image: mysql:8.0
+    restart: always
+    environment:
+      MYSQL_DATABASE: advitya_store
+      MYSQL_USER: advitya_user
+      MYSQL_PASSWORD: change_me_strong_pw
+      MYSQL_ROOT_PASSWORD: root_change_me
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  postgres_db:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: advitya_store
+      POSTGRES_USER: advitya_user
+      POSTGRES_PASSWORD: change_me_strong_pw
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+volumes:
+  store_data:
+  mysql_data:
+  pg_data:`,
+  },
+  {
+    id: 'plesk_vps',
+    tabLabel: 'Plesk / CyberPanel / VPS',
+    title: 'Plesk Obsidian, CyberPanel & Ubuntu/Debian VPS (PM2 + Nginx)',
+    supportedDbs: 'MySQL 8 / MariaDB, PostgreSQL 14-16+, SQLite WAL',
+    steps: [
+      'On Plesk: enable the Node.js Toolkit extension, point Application Startup File to server.ts (or compiled start), set environment variables, and enable npm install.',
+      'On CyberPanel or Linux VPS: install Node.js 20+, PM2 (npm i -g pm2), Nginx, and MySQL/MariaDB or PostgreSQL.',
+      'Create a persistent directory (/var/lib/advitya-data) owned by the app user and set STORE_DATA_DIR=/var/lib/advitya-data in .env.',
+      'Build with npm install && npm run build, start with pm2 start npm --name advitya -- start && pm2 save.',
+      'Configure Nginx reverse proxy + Certbot SSL to route HTTPS traffic to http://127.0.0.1:3000.',
+    ],
+    snippetLabel: 'VPS / CyberPanel Systemd & Nginx',
+    snippet: `mkdir -p /var/lib/advitya-data
+npm install && npm run build
+pm2 start npm --name "advitya" -- start
+pm2 startup && pm2 save`,
+  },
+  {
+    id: 'cloud_paas',
+    tabLabel: 'Railway / Render / Coolify',
+    title: 'Modern Git PaaS (Coolify, Railway, Render, Fly.io, CloudPanel)',
+    supportedDbs: 'Managed PostgreSQL (TLS), Managed MySQL (TLS), Persistent Volume SQLite',
+    steps: [
+      'Connect your GitHub repository in Coolify / Railway / Render.',
+      'Attach a Persistent Disk / Volume mounted at /data and set STORE_DATA_DIR=/data so new Git deployments never lose uploads or local backups.',
+      'Provision a managed PostgreSQL or MySQL add-on (or connect external host) and copy DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS into service Environment Variables.',
+      'For cloud-hosted MySQL/PostgreSQL requiring TLS certificates, set DB_SSL=true.',
+      'Set Build Command to npm install && npm run build and Start Command to npm start (Port 3000).',
+    ],
+    snippetLabel: 'Cloud PaaS / Managed DB .env',
+    snippet: `PORT=3000
+NODE_ENV=production
+STORE_DATA_DIR=/data
+DB_CLIENT=postgres
+DB_HOST=your-managed-db-host.example.com
+DB_PORT=5432
+DB_NAME=advitya_prod
+DB_USER=advitya_admin
+DB_PASS=your_managed_password
+DB_SSL=true`,
+  },
+];
+
+const RESTORE_SECTION_META: Array<{
+  key: BackupRestoreSectionKey;
+  title: string;
+  description: string;
+  getCountLabel: (c: BackupInspectSummary['counts']) => string;
+}> = [
+  {
+    key: 'settings_core',
+    title: 'Core Store Settings, Currency, Shipping, Tax & Email',
+    description: 'Website Name, Tagline, Currencies, GST/Tax, Invoices, Shipping Zones, Couriers, Gateways & Email Config',
+    getCountLabel: (c) => `${c.settingKeys} setting keys`,
+  },
+  {
+    key: 'theme_design',
+    title: 'Theme, Colors, Buttons, Header & Footer Design',
+    description: '500 Front Page Theme preset, Layout geometry, Custom Colors, 200 Button Styles, Header & Footer Builder',
+    getCountLabel: () => 'Design & Palette',
+  },
+  {
+    key: 'homepage_cms',
+    title: 'Homepage Banners, Categories & Testimonials CMS',
+    description: 'Hero slides, Split banners, Categories grid & icon ornaments, Story section, Testimonials & Google Reviews',
+    getCountLabel: (c) => `${c.categories} categories`,
+  },
+  {
+    key: 'navigation_menu',
+    title: 'Navigation Menu & Mega-Menu Items',
+    description: 'Header menu links, dropdown submenus & mobile drawer navigation',
+    getCountLabel: () => 'Header Navigation',
+  },
+  {
+    key: 'products',
+    title: 'Products Catalog',
+    description: 'All products, prices, currencies, attributes, variants, size charts, stock & paired offers',
+    getCountLabel: (c) => `${c.products} products`,
+  },
+  {
+    key: 'pages',
+    title: 'CMS Pages (About, Contact, Policies & Custom Pages)',
+    description: 'Page titles, slugs, SEO metadata & HTML body content',
+    getCountLabel: (c) => `${c.pages} pages`,
+  },
+  {
+    key: 'coupons',
+    title: 'Coupons & Promo Discounts',
+    description: 'Promo codes, percentage/flat discounts & minimum order rules',
+    getCountLabel: (c) => `${c.coupons} coupons`,
+  },
+  {
+    key: 'reviews',
+    title: 'Verified Product Reviews',
+    description: 'Customer ratings, review comments & verified buyer metadata',
+    getCountLabel: (c) => `${c.reviews} reviews`,
+  },
+  {
+    key: 'orders',
+    title: 'Orders & Invoices History',
+    description: 'Order numbers, line items, shipping charges, courier selection & statuses',
+    getCountLabel: (c) => `${c.orders} orders`,
+  },
+  {
+    key: 'subscribers_inquiries',
+    title: 'Restock Subscribers & Contact Inquiries',
+    description: 'Product alert subscribers & customer contact form messages',
+    getCountLabel: (c) => `${c.subscribers + c.inquiries} records`,
+  },
+];
+
 export function DatabaseSyncAndBackupPanel({
   token,
   onFeedback,
@@ -92,8 +424,14 @@ export function DatabaseSyncAndBackupPanel({
     latencyMs: number;
     message: string;
   } | null>(null);
-  const [restoreMode, setRestoreMode] = useState<'settings_only' | 'full'>('settings_only');
+
+  const [inspecting, setInspecting] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<PendingRestoreSession | null>(null);
+  const [selectedSections, setSelectedSections] = useState<BackupRestoreSectionKey[]>([]);
   const [restoring, setRestoring] = useState(false);
+
+  const [activeHostingTab, setActiveHostingTab] = useState<HostingGuideId>('cpanel');
+  const [copiedSnippetId, setCopiedSnippetId] = useState<string | null>(null);
 
   const loadDbStatus = useCallback(async () => {
     if (!token) return;
@@ -131,12 +469,12 @@ export function DatabaseSyncAndBackupPanel({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = specificFile || `latest_settings_backup.${format}`;
+      a.download = specificFile || `whole_store_backup.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      onFeedback(`Downloaded ${specificFile || `latest_settings_backup.${format}`}.`);
+      onFeedback(`Downloaded complete ${format.toUpperCase()} backup (${specificFile || `whole_store_backup.${format}`}).`);
     } catch {
       onError('Backup download failed.');
     }
@@ -194,15 +532,83 @@ export function DatabaseSyncAndBackupPanel({
     }
   }
 
+  async function inspectBackupContent(
+    filename: string,
+    format: 'json' | 'csv',
+    content: string,
+  ) {
+    setInspecting(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/backup/inspect', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({format, content}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.summary) {
+        onError(data.error || 'Could not analyze backup file.');
+        return;
+      }
+      const summary = data.summary as BackupInspectSummary;
+      setPendingRestore({filename, format, content, summary});
+      // Default to selecting all sections found in the uploaded file; user can uncheck any parts
+      setSelectedSections(summary.availableSections);
+    } catch {
+      onError('Failed to analyze backup file.');
+    } finally {
+      setInspecting(false);
+    }
+  }
+
   async function handleRestoreFileSelected(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setRestoring(true);
-    onError('');
     try {
       const content = await file.text();
       const format: 'json' | 'csv' = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json';
+      await inspectBackupContent(file.name, format, content);
+    } catch {
+      onError('Failed to read backup file.');
+    }
+  }
+
+  async function handleInspectSavedBackup(entry: BackupFileEntry) {
+    setInspecting(true);
+    onError('');
+    try {
+      const qs = `format=${entry.format}&file=${encodeURIComponent(entry.filename)}`;
+      const res = await fetch(`/api/admin/backup/download?${qs}`, {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (!res.ok) {
+        onError('Could not load saved backup snapshot.');
+        return;
+      }
+      const content = await res.text();
+      await inspectBackupContent(entry.filename, entry.format, content);
+    } catch {
+      onError('Failed to load saved backup file.');
+    } finally {
+      setInspecting(false);
+    }
+  }
+
+  function toggleSectionSelection(key: BackupRestoreSectionKey) {
+    setSelectedSections((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  }
+
+  async function handleConfirmSelectiveRestore() {
+    if (!pendingRestore || selectedSections.length === 0) return;
+    setRestoring(true);
+    onError('');
+    try {
       const res = await fetch('/api/admin/backup/restore', {
         method: 'POST',
         headers: {
@@ -210,28 +616,35 @@ export function DatabaseSyncAndBackupPanel({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          format,
-          content,
-          mode: format === 'csv' ? 'settings_only' : restoreMode,
+          format: pendingRestore.format,
+          content: pendingRestore.content,
+          sections: selectedSections,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        onError(data.error || 'Could not restore backup.');
+        onError(data.error || 'Could not restore selected backup parts.');
         return;
       }
       if (data.status) setStatus(data.status as DatabaseStatusPayload);
       else await loadDbStatus();
+
+      const restoredNames = (data.appliedSections as string[] | undefined)?.join(', ') || 'selected sections';
       onFeedback(
-        `Pre-restore safety backup (${data.safetyBackup?.jsonFile}) created! Restored ${data.restoredKeysCount} settings (${data.websiteName}).`,
+        `Pre-restore safety backup (${data.safetyBackup?.jsonFile}) created! Restored [${restoredNames}] (${data.websiteName}).`,
       );
+      setPendingRestore(null);
+      setSelectedSections([]);
       onDataRestored?.();
     } catch {
-      onError('Failed to read or upload backup file.');
+      onError('Selective restore request failed.');
     } finally {
       setRestoring(false);
     }
   }
+
+  const activeHostingGuide =
+    HOSTING_PROCEDURES.find((h) => h.id === activeHostingTab) || HOSTING_PROCEDURES[0];
 
   return (
     <div className="space-y-6">
@@ -246,9 +659,8 @@ export function DatabaseSyncAndBackupPanel({
               </h2>
             </div>
             <p className="text-xs text-[#6B5E52]">
-              Designed for <strong>DirectAdmin Node.js</strong>, VPS, and cPanel/PHP hosting — zero
-              Google Cloud SQL billing required. Always creates a readable safety backup before
-              upgrading tables or syncing GitHub feature changes.
+              Compatible with <strong>cPanel, DirectAdmin, CWP7, aaPanel, Docker, Plesk, CyberPanel &amp; VPS</strong> — zero
+              cloud billing required. Automatically creates a readable backup before schema upgrades or GitHub sync.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -379,9 +791,8 @@ export function DatabaseSyncAndBackupPanel({
                     Right now <code className="font-mono-tabular">data/store.json</code> sits inside
                     the repository directory (<code className="font-mono-tabular">{status.dataDir}</code>).
                     If GitHub import overwrites project files, it replaces <code className="font-mono-tabular">./data/</code> unless you either:
-                    (1) set <code className="font-mono-tabular">STORE_DATA_DIR=/home/user/advitya-data</code> outside the Git folder on DirectAdmin, OR
+                    (1) set <code className="font-mono-tabular">STORE_DATA_DIR=/home/user/advitya-data</code> outside the Git folder on your server/Docker volume, OR
                     (2) set <code className="font-mono-tabular">DB_CLIENT=mysql</code> (or <code className="font-mono-tabular">postgres</code>) in <code className="font-mono-tabular">.env</code>.
-                    SQLite WAL + readable auto-backups also auto-recover if <code className="font-mono-tabular">store.json</code> is wiped while <code className="font-mono-tabular">store.db</code> remains.
                   </p>
                 </div>
               )}
@@ -390,20 +801,20 @@ export function DatabaseSyncAndBackupPanel({
         )}
       </div>
 
-      {/* 2. Readable Last Changes Backup (JSON + CSV) & Restore */}
+      {/* 2. Whole-Website JSON & CSV Backup Download + Interactive Selective Restore */}
       <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#7A241D]" />
               <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                Readable Last Changes Backup &amp; Restore (JSON &amp; CSV)
+                Complete Whole-Store Backup &amp; Selective Restore (JSON &amp; CSV)
               </h2>
             </div>
             <p className="text-xs text-[#6B5E52]">
-              Every save automatically updates readable <code className="font-mono-tabular">latest_settings_backup.json</code> &amp;{' '}
-              <code className="font-mono-tabular">latest_settings_backup.csv</code> (Website Name, Tagline, Logo, Theme Colors,
-              Footer, Menu, Products, Currency, Shipping &amp; Email settings — excluding secret passwords).
+              Download your <strong>entire store as a single JSON or CSV file</strong> (Settings, 500 Themes &amp; Colors,
+              Homepage CMS, Menus, Full Products, Pages, Coupons, Reviews, Orders &amp; Inquiries — excluding passwords).
+              Uploading asks <strong>which exact parts</strong> you want to restore or restores everything together.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -413,7 +824,7 @@ export function DatabaseSyncAndBackupPanel({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-white border border-[#CDBEAA] hover:bg-[#FAF7F2] rounded-md cursor-pointer"
             >
               <FileJson className="w-4 h-4 text-[#7A241D]" />
-              <span>Download Latest JSON</span>
+              <span>Download Whole Store (.JSON)</span>
             </button>
             <button
               type="button"
@@ -421,43 +832,207 @@ export function DatabaseSyncAndBackupPanel({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-white border border-[#CDBEAA] hover:bg-[#FAF7F2] rounded-md cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4 text-[#2E6F40]" />
-              <span>Download Readable CSV</span>
+              <span>Download Whole Store (.CSV)</span>
             </button>
           </div>
         </div>
 
-        {/* Upload / Restore Bar */}
+        {/* Upload Bar -> Triggers Interactive Section Inspection */}
         <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-semibold text-[#1F1A16]">
-              Restore from Downloaded JSON or CSV Backup
+              Import JSON or CSV Backup &amp; Choose What to Restore
             </p>
             <p className="text-[11px] text-[#6B5E52]">
-              Creates an automatic <code className="font-mono-tabular">pre-restore</code> backup first before applying changes.
+              Step 1: Upload your <code className="font-mono-tabular">.json</code> or{' '}
+              <code className="font-mono-tabular">.csv</code> file. Step 2: Pick only Settings, Theme, Products, Pages, or Whole Store together.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={restoreMode}
-              onChange={(e) => setRestoreMode(e.target.value as 'settings_only' | 'full')}
-              className="px-3 py-2 text-xs bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16]"
-            >
-              <option value="settings_only">Restore Settings, Website Name, Theme &amp; CMS</option>
-              <option value="full">Full JSON Restore (Settings + Products + Pages + Orders)</option>
-            </select>
-            <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>{restoring ? 'Restoring...' : 'Upload .JSON / .CSV to Restore'}</span>
-              <input
-                type="file"
-                accept=".json,.csv,application/json,text/csv"
-                onChange={handleRestoreFileSelected}
-                disabled={restoring}
-                className="hidden"
-              />
-            </label>
-          </div>
+          <label className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md cursor-pointer shrink-0">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{inspecting ? 'Inspecting Backup...' : 'Upload .JSON / .CSV to Inspect & Restore'}</span>
+            <input
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              onChange={handleRestoreFileSelected}
+              disabled={inspecting || restoring}
+              className="hidden"
+            />
+          </label>
         </div>
+
+        {/* Post-Import Selective Restore Picker */}
+        {pendingRestore && (
+          <div className="border-2 border-[#7A241D] rounded-xl bg-[#FDFBF7] p-5 space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E4D9C8] pb-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#7A241D]" />
+                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                    Backup Loaded: Choose Which Parts to Restore
+                  </h3>
+                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-[#EFE6D8] text-[#7A241D] font-mono-tabular">
+                    {pendingRestore.format}
+                  </span>
+                </div>
+                <p className="text-xs text-[#6B5E52]">
+                  File: <strong className="text-[#1F1A16]">{pendingRestore.filename}</strong>
+                  {pendingRestore.summary.websiteName
+                    ? ` · Store: "${pendingRestore.summary.websiteName}"`
+                    : ''}
+                  {pendingRestore.summary.exportedAt
+                    ? ` · Exported: ${new Date(pendingRestore.summary.exportedAt).toLocaleString()}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingRestore(null);
+                  setSelectedSections([]);
+                }}
+                aria-label="Cancel restore inspection"
+                className="p-1.5 rounded border border-[#E4D9C8] bg-white hover:bg-[#FAF7F2] text-[#6B5E52] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setSelectedSections(pendingRestore.summary.availableSections)}
+                className="px-3 py-1.5 rounded border border-[#7A241D] bg-[#7A241D] text-white font-semibold cursor-pointer"
+              >
+                Restore Whole Website Together ({pendingRestore.summary.availableSections.length} Parts)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSections(
+                    pendingRestore.summary.availableSections.filter((s) =>
+                      ['settings_core', 'theme_design', 'homepage_cms', 'navigation_menu'].includes(s),
+                    ),
+                  )
+                }
+                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+              >
+                Settings + Theme + CMS Only
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSections(
+                    pendingRestore.summary.availableSections.filter((s) => s === 'theme_design'),
+                  )
+                }
+                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+              >
+                Only Theme &amp; Colors
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSections(
+                    pendingRestore.summary.availableSections.filter((s) => s === 'products'),
+                  )
+                }
+                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+              >
+                Only Products
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSections(
+                    pendingRestore.summary.availableSections.filter((s) => s === 'pages'),
+                  )
+                }
+                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+              >
+                Only Pages
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedSections([])}
+                className="px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer ml-auto"
+              >
+                Clear All
+              </button>
+            </div>
+
+            {/* Individual Granular Checkboxes */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {RESTORE_SECTION_META.map((sec) => {
+                const available = pendingRestore.summary.availableSections.includes(sec.key);
+                const checked = selectedSections.includes(sec.key);
+                return (
+                  <label
+                    key={sec.key}
+                    className={`flex items-start gap-3 p-3 rounded-lg border transition-colors ${
+                      !available
+                        ? 'opacity-45 bg-[#F7F4EF] border-[#E4D9C8] cursor-not-allowed'
+                        : checked
+                          ? 'bg-white border-[#7A241D] cursor-pointer shadow-2xs'
+                          : 'bg-white border-[#E4D9C8] hover:border-[#B58938] cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!available || restoring}
+                      checked={checked}
+                      onChange={() => toggleSectionSelection(sec.key)}
+                      className="mt-0.5 accent-[#7A241D]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#1F1A16]">{sec.title}</span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D] shrink-0 font-mono-tabular">
+                          {available
+                            ? sec.getCountLabel(pendingRestore.summary.counts)
+                            : 'Not in file'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6B5E52] mt-0.5">{sec.description}</p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]">
+              <p className="text-[11px] text-[#5D4B3B]">
+                An automatic <code className="font-mono-tabular">pre-restore</code> safety backup will be created before applying these {selectedSections.length} selected section(s).
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingRestore(null);
+                    setSelectedSections([]);
+                  }}
+                  className="px-3.5 py-2 text-xs font-semibold rounded border border-[#CDBEAA] bg-white hover:bg-[#FAF7F2] text-[#1F1A16] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={restoring || selectedSections.length === 0}
+                  onClick={() => void handleConfirmSelectiveRestore()}
+                  className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded bg-[#2E6F40] hover:bg-[#235631] disabled:opacity-45 text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {restoring
+                      ? 'Restoring Selected Parts...'
+                      : `Confirm & Restore ${selectedSections.length} Selected Part(s)`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Recent Backup History */}
         {status && status.backups.length > 0 && (
@@ -485,14 +1060,25 @@ export function DatabaseSyncAndBackupPanel({
                       {b.sizeKb} KB · {new Date(b.createdAt).toLocaleString()}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadBackup(b.format, b.filename)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold border border-[#CDBEAA] rounded bg-white hover:bg-[#F3ECE1] shrink-0 cursor-pointer"
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>Download</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={inspecting || restoring}
+                      onClick={() => void handleInspectSavedBackup(b)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold border border-[#7A241D]/40 text-[#7A241D] rounded bg-white hover:bg-[#FDF2F2] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Select &amp; Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadBackup(b.format, b.filename)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold border border-[#CDBEAA] rounded bg-white hover:bg-[#F3ECE1] cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Download</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -500,51 +1086,86 @@ export function DatabaseSyncAndBackupPanel({
         )}
       </div>
 
-      {/* 3. DirectAdmin Node.js + Supported Database Servers + Storage (MB) Guide */}
+      {/* 3. Multi-Panel Hosting Procedures (cPanel, DirectAdmin, CWP7, aaPanel, Docker, Plesk/VPS, PaaS) & Storage Guide */}
       <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs text-[#4A3F35]">
         <div className="flex items-center gap-2 border-b border-[#EFE6D8] pb-3">
           <HardDrive className="w-5 h-5 text-[#7A241D]" />
           <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-            DirectAdmin Node.js Setup, Supported Database Servers &amp; Storage (MB) Requirements
+            All Hosting Setup Procedures (cPanel, DirectAdmin, CWP7, aaPanel, Docker), Database Compatibility &amp; Storage (MB)
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="space-y-2.5 p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
-            <h3 className="text-sm font-bold text-[#1F1A16]">
-              Procedure: Connect DirectAdmin Node.js App with MySQL / PostgreSQL (No Cloud Billing)
-            </h3>
+        {/* Hosting Panel Selector Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {HOSTING_PROCEDURES.map((panel) => {
+            const active = activeHostingTab === panel.id;
+            return (
+              <button
+                key={panel.id}
+                type="button"
+                onClick={() => setActiveHostingTab(panel.id)}
+                className={`px-3 py-1.5 rounded-md font-semibold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                    : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8] hover:border-[#7A241D]'
+                }`}
+              >
+                {panel.tabLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Active Panel Procedure + Copyable Config */}
+          <div className="lg:col-span-7 space-y-3 p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F1A16]">{activeHostingGuide.title}</h3>
+              <p className="text-[11px] font-semibold text-[#2E6F40] mt-0.5">
+                Database Compatibility: {activeHostingGuide.supportedDbs}
+              </p>
+            </div>
             <ol className="list-decimal list-inside space-y-1.5 leading-relaxed">
-              <li>
-                In DirectAdmin, open <strong>Account Manager → Databases</strong> and create a database
-                (e.g. <code className="font-mono-tabular">user_advitya</code>) + user/password.
-              </li>
-              <li>
-                Create an external persistent folder outside your Git repo (for uploads/WAL/backups):
-                <code className="font-mono-tabular block bg-white px-2 py-1 mt-1 rounded border border-[#E4D9C8]">
-                  STORE_DATA_DIR=/home/youruser/advitya-persistent-data
-                </code>
-              </li>
-              <li>
-                In DirectAdmin <strong>Setup Node.js App</strong> (or <code className="font-mono-tabular">.env</code>),
-                set <code className="font-mono-tabular">DB_CLIENT=mysql</code> (or <code className="font-mono-tabular">postgres</code>),{' '}
-                <code className="font-mono-tabular">DB_HOST=127.0.0.1</code>,{' '}
-                <code className="font-mono-tabular">DB_PORT=3306</code> (or <code className="font-mono-tabular">5432</code>),{' '}
-                <code className="font-mono-tabular">DB_NAME</code>, <code className="font-mono-tabular">DB_USER</code>, and{' '}
-                <code className="font-mono-tabular">DB_PASS</code>.
-              </li>
-              <li>
-                Run <code className="font-mono-tabular">npm install &amp;&amp; npm run build</code> and start with{' '}
-                <code className="font-mono-tabular">server.ts</code> (Port <code className="font-mono-tabular">3000</code>).
-              </li>
-              <li>
-                After any future <strong>GitHub code pull</strong>, click{' '}
-                <strong>Auto-Backup &amp; Safe Upgrade / Sync DB</strong> above — the app snapshots your live site to JSON/CSV first, updates tables safely, and keeps all settings intact.
-              </li>
+              {activeHostingGuide.steps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
             </ol>
+
+            <div className="pt-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[#1F1A16]">
+                  {activeHostingGuide.snippetLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(activeHostingGuide.snippet);
+                    setCopiedSnippetId(activeHostingGuide.id);
+                    setTimeout(() => setCopiedSnippetId(null), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[11px] font-semibold cursor-pointer"
+                >
+                  {copiedSnippetId === activeHostingGuide.id ? (
+                    <>
+                      <Check className="w-3 h-3 text-[#2E6F40]" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy Config</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded bg-[#1F1A16] text-[#F3ECE1] font-mono-tabular text-[11px] overflow-x-auto leading-relaxed">
+                <code>{activeHostingGuide.snippet}</code>
+              </pre>
+            </div>
           </div>
 
-          <div className="space-y-3">
+          {/* Storage MB & Cloud SQL Cost Note */}
+          <div className="lg:col-span-5 space-y-3">
             <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
               <h3 className="text-sm font-bold text-[#1F1A16]">
                 Database Storage &amp; Hosting Space Required (MB)
@@ -553,7 +1174,7 @@ export function DatabaseSyncAndBackupPanel({
                 <thead>
                   <tr className="border-b border-[#D5C6B2] text-[#6B5E52]">
                     <th className="py-1.5 pr-2">Store Stage</th>
-                    <th className="py-1.5 pr-2">Database Size</th>
+                    <th className="py-1.5 pr-2">DB Size</th>
                     <th className="py-1.5">Recommended Quota</th>
                   </tr>
                 </thead>
@@ -574,7 +1195,7 @@ export function DatabaseSyncAndBackupPanel({
                     <td className="py-1.5 font-mono-tabular">500 MB – 1 GB DB</td>
                   </tr>
                   <tr>
-                    <td className="py-1.5 pr-2 font-medium">Uploads + Rolling Auto-Backups (Disk)</td>
+                    <td className="py-1.5 pr-2 font-medium">Uploads + Rolling Backups (Disk)</td>
                     <td className="py-1.5 pr-2 font-mono-tabular">100 – 500 MB</td>
                     <td className="py-1.5 font-mono-tabular">1 GB – 2 GB Disk</td>
                   </tr>
@@ -583,9 +1204,15 @@ export function DatabaseSyncAndBackupPanel({
             </div>
 
             <div className="p-3.5 rounded-lg bg-[#EDF7F0] border border-[#A7D7B5] text-[#1F4E2D] text-[11px] leading-relaxed">
-              <strong>Google Cloud SQL Billing Note:</strong> Google Cloud SQL is <strong>not</strong> enabled
-              here because Cloud SQL charges hourly/monthly when running. DirectAdmin Node.js uses your
-              included <strong>MySQL / MariaDB / PostgreSQL</strong> or built-in <strong>SQLite WAL</strong> at zero extra cloud cost.
+              <strong>Zero Cloud SQL Billing:</strong> Google Cloud SQL is <strong>not</strong> required.
+              Deploy on any cPanel, DirectAdmin, CWP7, aaPanel, Docker, Plesk, or VPS server using your included{' '}
+              <strong>MySQL 8 / MariaDB 10.4+, PostgreSQL 14–16+, or built-in SQLite WAL</strong> with zero hourly cloud DB fees.
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-[#FFF9ED] border border-[#E7C686] text-[#5E4313] text-[11px] leading-relaxed">
+              <strong>GitHub Pull Safety Rule:</strong> Always store <code className="font-mono-tabular">STORE_DATA_DIR</code> outside
+              your Git clone path (or use Docker named volumes / MySQL / PostgreSQL), and click{' '}
+              <strong>Auto-Backup &amp; Safe Upgrade / Sync DB</strong> after pulling updates.
             </div>
           </div>
         </div>

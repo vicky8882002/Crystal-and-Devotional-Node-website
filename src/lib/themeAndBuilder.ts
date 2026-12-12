@@ -196,13 +196,63 @@ export type ThemeStringField = {
     : never;
 }[keyof ThemeTypographyAndColorConfig];
 
+export function normalizeHex6(hex?: string, fallback = '#1F1A16'): string {
+  const raw = String(hex || '').trim().replace('#', '');
+  if (/^[0-9a-fA-F]{6}$/.test(raw)) return `#${raw.toUpperCase()}`;
+  if (/^[0-9a-fA-F]{3}$/.test(raw)) {
+    return `#${raw
+      .split('')
+      .map((c) => c + c)
+      .join('')
+      .toUpperCase()}`;
+  }
+  return fallback;
+}
+
+export function getWcagLuminance(hex?: string): number {
+  const clean = normalizeHex6(hex, '#FFFFFF').slice(1);
+  const toLinear = (v: number) => {
+    const srgb = v / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  const r = toLinear(parseInt(clean.slice(0, 2), 16));
+  const g = toLinear(parseInt(clean.slice(2, 4), 16));
+  const b = toLinear(parseInt(clean.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function getWcagContrastRatio(hexA?: string, hexB?: string): number {
+  const l1 = getWcagLuminance(hexA);
+  const l2 = getWcagLuminance(hexB);
+  const brighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (brighter + 0.05) / (darker + 0.05);
+}
+
 export function isHexColorDark(hex?: string): boolean {
-  const clean = String(hex || '').replace('#', '');
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const clean = normalizeHex6(hex, '#FFFFFF').slice(1);
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return (r * 299 + g * 587 + b * 114) / 1000 < 145;
+}
+
+/** Ensures button / badge text never blends into its background (WCAG >= minRatio). */
+export function ensureContrastText(
+  bgHex: string | undefined,
+  preferredFgHex?: string,
+  minRatio = 4.2,
+  darkFallback = '#141210',
+  lightFallback = '#FFFFFF',
+): string {
+  const safeBg = normalizeHex6(bgHex, '#FAF7F2');
+  const candidate = normalizeHex6(preferredFgHex, '');
+  if (candidate && getWcagContrastRatio(safeBg, candidate) >= minRatio) {
+    return candidate;
+  }
+  const darkRatio = getWcagContrastRatio(safeBg, darkFallback);
+  const lightRatio = getWcagContrastRatio(safeBg, lightFallback);
+  return lightRatio >= darkRatio ? lightFallback : darkFallback;
 }
 
 export function isThemeFieldOverridden(

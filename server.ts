@@ -34,9 +34,12 @@ import {
   type EmailDispatchLog,
   type FestivalRuntimeInfo,
   type FestivalThemeKey,
+  type FrontPageCardStyleMode,
+  type FrontPageCategoryNavMode,
   type FrontPageDesignConfig,
   type FrontPageHeroLayoutMode,
   type FrontPageLayoutArchitecture,
+  type FrontPageShowcaseBandMode,
   type GatewaySetting,
   type GoogleReviewsConfig,
   type HomepageContent,
@@ -98,7 +101,9 @@ import {
   syncDatabaseToSqlite,
 } from './server/sqliteStore.ts';
 import {
+  ALL_BACKUP_RESTORE_SECTIONS,
   APP_SCHEMA_VERSION,
+  applySelectiveBackupRestore,
   bootstrapLocalFromExternalDbIfMissing,
   createTimestampedBackupSnapshot,
   generateReadableCsvBackup,
@@ -112,6 +117,7 @@ import {
   syncSnapshotToExternalDb,
   testExternalDbConnection,
   writeLatestReadableBackups,
+  type BackupRestoreSectionKey,
 } from './server/dbSyncAndBackup.ts';
 import {
   registerExtendedRoutes,
@@ -243,7 +249,7 @@ const DEFAULT_GOOGLE_REVIEWS: GoogleReviewsConfig = {
       rating: 5,
       relativeTime: '1 month ago',
       reviewText:
-        'Exceptional solid brass Chola Ganesha idol from Kumbakonam. Heavy heirloom feel, quick Shiprocket delivery to Bengaluru, and courteous support.',
+        'Exceptional solid brass Chola Ganesha idol from Kumbakonam. Heavy heirloom feel, fast insured delivery to Bengaluru, and courteous support.',
       verifiedPurchase: 'Chola Brass Ganesha',
     },
     {
@@ -261,7 +267,7 @@ const DEFAULT_GOOGLE_REVIEWS: GoogleReviewsConfig = {
       rating: 5,
       relativeTime: '3 weeks ago',
       reviewText:
-        'Checked the 5 Mukhi Nepal Rudraksha under magnifying glass—sharp natural clefts and unbleached sheen. Shiprocket parcel reached Pune in 48 hours.',
+        'Checked the 5 Mukhi Nepal Rudraksha under magnifying glass—sharp natural clefts and unbleached sheen. Insured express parcel reached Pune in 48 hours.',
       verifiedPurchase: '5 Mukhi Nepali Rudraksha',
     },
     {
@@ -1260,16 +1266,18 @@ function sanitizeProductPageColorsConfig(
 
 function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPageDesignConfig {
   const archList: FrontPageLayoutArchitecture[] = [
-    'jordan_athletic_split',
+    'amazon_marketplace_hub',
+    'flipkart_deals_grid',
+    'myntra_fashion_studio',
     'famita_editorial_lookbook',
-    'minimal_nordic_atelier',
-    'brutalist_street_drop',
-    'luxury_boutique_maison',
-    'mega_mart_catalog',
-    'clinical_med_precision',
-    'industrial_workshop_grid',
-    'organic_artisan_harvest',
-    'dark_flagship_showcase',
+    'jordan_athletic_split',
+    'meesho_value_bazaar',
+    'zara_avant_garde',
+    'apple_bento_flagship',
+    'ebay_curated_marketplace',
+    'etsy_artisan_masonry',
+    'woodmart_tabbed_showroom',
+    'tanishq_atelier_vault',
   ];
   const heroModes: FrontPageHeroLayoutMode[] = [
     'split_showcase',
@@ -1277,6 +1285,30 @@ function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPag
     'minimal_framed',
     'editorial_asymmetric',
     'lookbook_mosaic',
+    'marketplace_sidebar_hero',
+    'bento_hero_split',
+  ];
+  const cardStyles: FrontPageCardStyleMode[] = [
+    'marketplace_dense',
+    'fashion_lookbook',
+    'bento_minimal',
+    'streetwear_drop',
+    'artisan_editorial',
+    'value_social_card',
+  ];
+  const catNavModes: FrontPageCategoryNavMode[] = [
+    'none',
+    'circular_rail',
+    'department_sidebar',
+    'collection_tabs',
+    'price_tiers',
+  ];
+  const bandModes: FrontPageShowcaseBandMode[] = [
+    'none',
+    'bento_5_tile',
+    'deals_carousel_strip',
+    'editorial_3_pillar',
+    'shop_the_look_pair',
   ];
   const cardAspects: FrontPageDesignConfig['cardAspect'][] = ['4/3', '4/5', '1/1', '3/4'];
   const elevations: FrontPageDesignConfig['surfaceElevation'][] = [
@@ -1290,6 +1322,7 @@ function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPag
     'dense_grid',
     'bold_editorial',
   ];
+  const cols = raw?.gridColumnsDesktop;
   return {
     presetId:
       typeof raw?.presetId === 'number' && Number.isFinite(raw.presetId)
@@ -1301,6 +1334,15 @@ function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPag
     heroLayoutMode: heroModes.includes(raw?.heroLayoutMode as FrontPageHeroLayoutMode)
       ? (raw!.heroLayoutMode as FrontPageHeroLayoutMode)
       : DEFAULT_FRONT_PAGE_DESIGN.heroLayoutMode,
+    cardStyle: cardStyles.includes(raw?.cardStyle as FrontPageCardStyleMode)
+      ? (raw!.cardStyle as FrontPageCardStyleMode)
+      : DEFAULT_FRONT_PAGE_DESIGN.cardStyle,
+    categoryNavMode: catNavModes.includes(raw?.categoryNavMode as FrontPageCategoryNavMode)
+      ? (raw!.categoryNavMode as FrontPageCategoryNavMode)
+      : DEFAULT_FRONT_PAGE_DESIGN.categoryNavMode,
+    showcaseBandMode: bandModes.includes(raw?.showcaseBandMode as FrontPageShowcaseBandMode)
+      ? (raw!.showcaseBandMode as FrontPageShowcaseBandMode)
+      : DEFAULT_FRONT_PAGE_DESIGN.showcaseBandMode,
     cardAspect: cardAspects.includes(raw?.cardAspect as FrontPageDesignConfig['cardAspect'])
       ? (raw!.cardAspect as FrontPageDesignConfig['cardAspect'])
       : DEFAULT_FRONT_PAGE_DESIGN.cardAspect,
@@ -1308,7 +1350,7 @@ function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPag
       typeof raw?.cardRadiusPx === 'number' && Number.isFinite(raw.cardRadiusPx)
         ? Math.max(0, Math.min(28, Math.round(raw.cardRadiusPx)))
         : DEFAULT_FRONT_PAGE_DESIGN.cardRadiusPx,
-    gridColumnsDesktop: raw?.gridColumnsDesktop === 4 ? 4 : 3,
+    gridColumnsDesktop: cols === 2 ? 2 : cols === 5 ? 5 : cols === 4 ? 4 : 3,
     surfaceElevation: elevations.includes(raw?.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
       ? (raw!.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
       : DEFAULT_FRONT_PAGE_DESIGN.surfaceElevation,
@@ -7292,11 +7334,39 @@ async function startServer() {
     res.send(fileData.content);
   });
 
+  app.post('/api/admin/backup/inspect', requireAdmin, (req, res) => {
+    const {format, content} = req.body as {
+      format?: 'json' | 'csv';
+      content?: string;
+    };
+    if (!content || typeof content !== 'string') {
+      res.status(400).json({error: 'Backup file content is required.'});
+      return;
+    }
+    const resolvedFormat: 'json' | 'csv' =
+      format === 'csv' || (!format && content.trimStart().startsWith('record_type,'))
+        ? 'csv'
+        : 'json';
+
+    try {
+      const parsed = parseReadableBackupPayload(resolvedFormat, content);
+      res.json({
+        ok: true,
+        summary: parsed.summary,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not inspect backup file.',
+      });
+    }
+  });
+
   app.post('/api/admin/backup/restore', requireAdmin, async (req, res) => {
-    const {format, content, mode} = req.body as {
+    const {format, content, mode, sections} = req.body as {
       format?: 'json' | 'csv';
       content?: string;
       mode?: 'settings_only' | 'full';
+      sections?: BackupRestoreSectionKey[];
     };
     if (!content || typeof content !== 'string') {
       res.status(400).json({error: 'Backup file content is required.'});
@@ -7311,33 +7381,32 @@ async function startServer() {
       const parsed = parseReadableBackupPayload(resolvedFormat, content);
       const db = loadDatabase();
 
+      // Determine validated target sections
+      const allowSet = new Set<BackupRestoreSectionKey>(ALL_BACKUP_RESTORE_SECTIONS);
+      let targetSections: BackupRestoreSectionKey[] = [];
+      if (Array.isArray(sections) && sections.length > 0) {
+        targetSections = sections.filter((s): s is BackupRestoreSectionKey => allowSet.has(s));
+      } else if (mode === 'full') {
+        targetSections = [...ALL_BACKUP_RESTORE_SECTIONS];
+      } else {
+        targetSections = ['settings_core', 'theme_design', 'homepage_cms', 'navigation_menu'];
+      }
+
+      if (targetSections.length === 0) {
+        res.status(400).json({error: 'Select at least one valid backup section to restore.'});
+        return;
+      }
+
       // Always create an automatic safety snapshot BEFORE restoring
       const safetyBackup = createTimestampedBackupSnapshot(DATA_DIR, db, 'pre-restore');
 
-      if (parsed.settings) {
-        db.settings = mergeSettings({
-          ...db.settings,
-          ...parsed.settings,
-        });
-      }
-
-      if (mode === 'full' && resolvedFormat === 'json') {
-        if (Array.isArray(parsed.products) && parsed.products.length > 0) {
-          db.products = hydrateProducts(parsed.products);
-        }
-        if (Array.isArray(parsed.coupons) && parsed.coupons.length > 0) {
-          db.coupons = parsed.coupons;
-        }
-        if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
-          db.pages = parsed.pages;
-        }
-        if (Array.isArray(parsed.reviews)) {
-          db.reviews = parsed.reviews;
-        }
-        if (Array.isArray(parsed.orders)) {
-          db.orders = parsed.orders;
-        }
-      }
+      const restoreStats = applySelectiveBackupRestore({
+        db,
+        parsed,
+        selectedSections: targetSections,
+        mergeSettingsFn: mergeSettings,
+        hydrateProductsFn: hydrateProducts,
+      });
 
       saveDatabase(db);
       const externalSync = await syncSnapshotToExternalDb(dataDirSafe(), db, 'backup-restore');
@@ -7346,8 +7415,8 @@ async function startServer() {
       res.json({
         ok: true,
         format: resolvedFormat,
-        mode: mode === 'full' && resolvedFormat === 'json' ? 'full' : 'settings_only',
-        restoredKeysCount: parsed.restoredSettingKeys.length,
+        appliedSections: restoreStats.appliedSections,
+        restoredKeysCount: restoreStats.restoredSettingKeysCount,
         safetyBackup,
         externalSync,
         websiteName: db.settings.websiteName,

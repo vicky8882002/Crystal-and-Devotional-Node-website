@@ -13077,27 +13077,29 @@ export function AdminPanel({
 
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3 text-sm text-[#4A3F35]">
               <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                How to Deploy on Hostinger / cPanel / XAMPP &amp; Link Third-Party Integrations
+                How to Deploy PHP Website on cPanel / DirectAdmin / CWP7 / aaPanel / Docker / XAMPP
               </h2>
               <ol className="list-decimal list-inside space-y-1.5 text-xs leading-relaxed">
                 <li>
                   Click <strong>Download Complete ZIP</strong> above to save{' '}
                   <code className="font-mono-tabular">advitya-sanatani-php-website-with-db.zip</code>{' '}
-                  (includes <code className="font-mono-tabular">CONFIGURATION_GUIDE.html</code> &amp;{' '}
-                  <code className="font-mono-tabular">Configuration-Manual.pdf</code> with step-by-step illustrated diagrams).
+                  (includes <code className="font-mono-tabular">CONFIGURATION_GUIDE.html</code>,{' '}
+                  <code className="font-mono-tabular">backups/latest_settings_backup.json</code> &amp;{' '}
+                  <code className="font-mono-tabular">.csv</code>, and{' '}
+                  <code className="font-mono-tabular">Configuration-Manual.pdf</code>).
                 </li>
                 <li>
-                  In cPanel/Hostinger, open <strong>phpMyAdmin</strong>, create a database (e.g.{' '}
+                  In cPanel, DirectAdmin, CWP7, aaPanel, or phpMyAdmin/Adminer, create a database (e.g.{' '}
                   <code className="font-mono-tabular">advitya_sanatani</code>), and import{' '}
                   <code className="font-mono-tabular">database-dump.sql</code> (includes schema +
                   <code className="font-mono-tabular">shipping_methods</code>, courier flags, invoice prefix/suffix, products, and orders).
                 </li>
                 <li>
                   Extract the ZIP contents into <code className="font-mono-tabular">public_html/</code>{' '}
-                  (or <code className="font-mono-tabular">htdocs/</code> in XAMPP), copy{' '}
+                  (or <code className="font-mono-tabular">/www/wwwroot/</code> in aaPanel or{' '}
+                  <code className="font-mono-tabular">htdocs/</code> in XAMPP), copy{' '}
                   <code className="font-mono-tabular">.env.example</code> to{' '}
-                  <code className="font-mono-tabular">.env</code>, and configure MySQL, Shiprocket,
-                  India/Global courier API keys, Razorpay, and SMTP secrets server-side.
+                  <code className="font-mono-tabular">.env</code>, and configure MySQL/PostgreSQL, courier API keys, payment gateways, and SMTP/REST email secrets server-side.
                 </li>
                 <li>
                   Visit <code className="font-mono-tabular">index.php</code> for the store,{' '}

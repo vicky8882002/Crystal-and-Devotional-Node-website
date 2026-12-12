@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Tag,
   Truck,
 } from 'lucide-react';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
@@ -250,8 +251,15 @@ export function StorefrontHome({
           ? 'aspect-square'
           : 'aspect-[4/3]';
 
+  const desktopCols = frontPageDesign?.gridColumnsDesktop || 3;
   const desktopGridCls =
-    frontPageDesign?.gridColumnsDesktop === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3';
+    desktopCols === 2
+      ? 'lg:grid-cols-2'
+      : desktopCols === 5
+        ? 'lg:grid-cols-5'
+        : desktopCols === 4
+          ? 'lg:grid-cols-4'
+          : 'lg:grid-cols-3';
 
   const cardElevationCls =
     frontPageDesign?.surfaceElevation === 'bold_border'
@@ -259,6 +267,13 @@ export function StorefrontHome({
       : frontPageDesign?.surfaceElevation === 'soft_shadow'
         ? 'border shadow-sm'
         : 'border shadow-none';
+
+  const cardStyleMode = frontPageDesign?.cardStyle || 'artisan_editorial';
+  const categoryNavMode = frontPageDesign?.categoryNavMode || 'none';
+  const showcaseBandMode = frontPageDesign?.showcaseBandMode || 'none';
+  const isHeritageVault =
+    !frontPageDesign?.architecture || frontPageDesign.architecture === 'tanishq_atelier_vault';
+  const dynamicRadiusStyle = {borderRadius: `${frontPageDesign?.cardRadiusPx ?? 12}px`};
 
   const {
     summerBanner,
@@ -300,6 +315,10 @@ export function StorefrontHome({
 
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
+  const [activeCollectionTab, setActiveCollectionTab] = useState<string>('all');
+  const [priceTierFilter, setPriceTierFilter] = useState<
+    'all' | 'under_999' | 'under_1999' | 'premium'
+  >('all');
 
   const safeHeroIdx = heroSlideIdx >= heroSlides.length ? 0 : heroSlideIdx;
   const autoplayMs = Math.max(0, Number(summerBanner.sliderAutoplaySeconds ?? 5)) * 1000;
@@ -338,11 +357,438 @@ export function StorefrontHome({
     onSelectCategory(matched ? matched.slug : slugify(clean));
   }
 
+  function renderCardCtaGroup(product: Product, fullWidthSplit = false) {
+    const showAdd =
+      product.showAddToCartOverride === 'show'
+        ? true
+        : product.showAddToCartOverride === 'hide'
+          ? false
+          : globalShowAddToCart !== false;
+    const showBuy =
+      product.showBuyNowOverride === 'show'
+        ? true
+        : product.showBuyNowOverride === 'hide'
+          ? false
+          : globalShowBuyNow !== false;
+    const unavailable =
+      product.stock <= (product.outOfStockThreshold ?? 0) &&
+      product.backorderMode !== 'allow';
+
+    if (!showAdd && !showBuy) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSelectProduct(product.slug)}
+          className={`store-secondary-btn px-3 py-2 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            fullWidthSplit ? 'w-full' : ''
+          }`}
+        >
+          View Details
+        </button>
+      );
+    }
+
+    return (
+      <div
+        className={
+          fullWidthSplit
+            ? 'grid grid-cols-2 gap-1.5 w-full'
+            : 'flex items-center gap-1.5 shrink-0'
+        }
+      >
+        {showAdd && (
+          <button
+            type="button"
+            onClick={() => onQuickAdd(product)}
+            disabled={unavailable}
+            className="store-btn-primary store-btn-add-to-cart px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {product.stock > (product.outOfStockThreshold ?? 0)
+              ? 'Add to Bag'
+              : product.backorderMode === 'allow'
+                ? 'Backorder'
+                : 'Out of Stock'}
+          </button>
+        )}
+        {showBuy && onBuyNow && (!showAdd || product.productType !== 'external') && !unavailable && (
+          <button
+            type="button"
+            onClick={() => onBuyNow(product)}
+            className={`store-btn-buy-now px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showAdd ? 'store-secondary-btn border' : 'store-btn-primary'
+            } ${!showAdd && fullWidthSplit ? 'col-span-2' : ''}`}
+          >
+            Buy Now
+          </button>
+        )}
+      </div>
+    );
+  }
+
   function renderProductCard(product: Product) {
     const discount = getDiscountPercent(product.regularPrice, product.salePrice);
+
+    // 1) Fashion Lookbook Card (Myntra / Famita / Zara / Nykaa)
+    if (cardStyleMode === 'fashion_lookbook') {
+      const showAdd =
+        product.showAddToCartOverride === 'show'
+          ? true
+          : product.showAddToCartOverride === 'hide'
+            ? false
+            : globalShowAddToCart !== false;
+      const unavailable =
+        product.stock <= (product.outOfStockThreshold ?? 0) &&
+        product.backorderMode !== 'allow';
+      return (
+        <article
+          key={product.id}
+          style={{
+            ...dynamicRadiusStyle,
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+        >
+          <div className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden`}>
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product.slug)}
+              className="w-full h-full cursor-pointer block text-left"
+            >
+              <ResilientImage
+                src={product.imageUrl}
+                alt={product.name}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+              />
+            </button>
+            {showAdd && (
+              <div className="hidden md:flex absolute inset-x-3 bottom-3 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 gap-1.5">
+                <button
+                  type="button"
+                  disabled={unavailable}
+                  onClick={() => onQuickAdd(product)}
+                  className="store-btn-primary store-btn-add-to-cart flex-1 py-2 text-xs font-semibold shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {unavailable ? 'Out of Stock' : 'Quick Add to Bag'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2">
+            <div>
+              <div className="store-product-category flex items-center justify-between gap-2 text-[11px] uppercase tracking-[0.08em] mb-1">
+                <span className="truncate font-semibold">{product.category}</span>
+                {product.badge && (
+                  <span className="store-product-badge shrink-0 font-semibold">{product.badge}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectProduct(product.slug)}
+                className="store-product-title text-left font-display text-base sm:text-lg font-semibold leading-snug line-clamp-1 cursor-pointer"
+              >
+                {product.name}
+              </button>
+              {multiSellerEnabled && product.vendorName && (
+                <p className="store-hyperlink text-[11px] font-medium mt-0.5 truncate">
+                  {product.vendorName}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-baseline gap-1.5 tabular-nums flex-wrap">
+                <span className="store-product-price text-sm sm:text-base font-bold">
+                  {formatCurrency(product.salePrice, currency, rates)}
+                </span>
+                {product.regularPrice > product.salePrice && (
+                  <span className="store-product-regular-price text-xs line-through">
+                    {formatCurrency(product.regularPrice, currency, rates)}
+                  </span>
+                )}
+                {discount > 0 && (
+                  <span className="store-product-discount text-xs font-semibold">
+                    ({discount}% off)
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectProduct(product.slug)}
+                className="md:hidden store-hyperlink text-xs font-semibold cursor-pointer shrink-0"
+              >
+                Shop →
+              </button>
+            </div>
+          </div>
+        </article>
+      );
+    }
+
+    // 2) Marketplace Dense Card (Amazon / Flipkart / Electro / Porto / JioMart)
+    if (cardStyleMode === 'marketplace_dense') {
+      const reviewScore = product.featured ? '4.9' : '4.7';
+      return (
+        <article
+          key={product.id}
+          style={{
+            ...dynamicRadiusStyle,
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:shadow-md`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product.slug)}
+            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+          >
+            <ResilientImage
+              src={product.imageUrl}
+              alt={product.name}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          </button>
+
+          <div className="p-3.5 flex-1 flex flex-col gap-1.5">
+            <div className="store-product-category flex items-center gap-1.5 text-[11px] truncate">
+              <span className="font-semibold truncate">{product.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{product.origin}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product.slug)}
+              className="store-product-title text-left text-sm sm:text-base font-semibold leading-snug line-clamp-2 cursor-pointer"
+            >
+              {product.name}
+            </button>
+
+            <div className="flex items-center gap-1.5 text-xs tabular-nums">
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#D97706]">
+                <Star className="w-3.5 h-3.5 fill-current" />
+                {reviewScore}
+              </span>
+              <span className="store-product-excerpt opacity-75">· Verified Certified</span>
+            </div>
+
+            <div className="flex items-baseline gap-2 tabular-nums flex-wrap pt-0.5">
+              <span className="store-product-price text-base sm:text-lg font-bold">
+                {formatCurrency(product.salePrice, currency, rates)}
+              </span>
+              {product.regularPrice > product.salePrice && (
+                <span className="store-product-regular-price text-xs line-through">
+                  {formatCurrency(product.regularPrice, currency, rates)}
+                </span>
+              )}
+              {discount > 0 && (
+                <span className="store-product-discount text-xs font-bold">{discount}% off</span>
+              )}
+            </div>
+
+            <p className="store-product-excerpt text-[11px] opacity-80 truncate">
+              {shippingDisplay.homeTrustShippingTitle}
+            </p>
+
+            <div className="mt-auto pt-2.5">{renderCardCtaGroup(product, true)}</div>
+          </div>
+        </article>
+      );
+    }
+
+    // 3) Value Social Card (Meesho / Decathlon / Budget Mart)
+    if (cardStyleMode === 'value_social_card') {
+      return (
+        <article
+          key={product.id}
+          style={{
+            ...dynamicRadiusStyle,
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:shadow-md`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product.slug)}
+            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+          >
+            <ResilientImage
+              src={product.imageUrl}
+              alt={product.name}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          </button>
+
+          <div className="p-3.5 flex-1 flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product.slug)}
+              className="store-product-title text-left text-sm font-semibold leading-snug line-clamp-2 cursor-pointer"
+            >
+              {product.name}
+            </button>
+
+            <div className="flex items-baseline gap-2 tabular-nums flex-wrap">
+              <span className="store-product-price text-lg font-extrabold">
+                {formatCurrency(product.salePrice, currency, rates)}
+              </span>
+              {product.regularPrice > product.salePrice && (
+                <span className="store-product-regular-price text-xs line-through">
+                  {formatCurrency(product.regularPrice, currency, rates)}
+                </span>
+              )}
+              {discount > 0 && (
+                <span className="store-product-discount text-xs font-bold">{discount}% Off</span>
+              )}
+            </div>
+
+            <div className="store-product-excerpt text-[11px] flex items-center gap-1.5">
+              <Truck className="w-3 h-3 shrink-0" />
+              <span className="truncate">Free Delivery &amp; COD Eligible</span>
+            </div>
+
+            <div className="mt-auto pt-2.5">{renderCardCtaGroup(product, true)}</div>
+          </div>
+        </article>
+      );
+    }
+
+    // 4) Streetwear Drop Card (Jordan / Nike / XStore Dark Flagship)
+    if (cardStyleMode === 'streetwear_drop') {
+      return (
+        <article
+          key={product.id}
+          style={{
+            ...dynamicRadiusStyle,
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #1F1A16)',
+          }}
+          className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product.slug)}
+            className={`relative ${cardAspectCls} w-full bg-[#111111] overflow-hidden cursor-pointer block text-left`}
+          >
+            <ResilientImage
+              src={product.imageUrl}
+              alt={product.name}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+            />
+          </button>
+
+          <div className="p-4 flex-1 flex flex-col gap-2">
+            <div className="store-product-category flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
+              <span className="truncate">{product.category}</span>
+              {product.badge && <span className="store-product-badge shrink-0">{product.badge}</span>}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product.slug)}
+              className="store-product-title text-left font-display text-lg sm:text-xl font-bold uppercase tracking-tight leading-tight line-clamp-2 cursor-pointer"
+            >
+              {product.name}
+            </button>
+
+            <div className="flex items-baseline gap-2 tabular-nums pt-1">
+              <span className="store-product-price text-base font-extrabold">
+                {formatCurrency(product.salePrice, currency, rates)}
+              </span>
+              {product.regularPrice > product.salePrice && (
+                <span className="store-product-regular-price text-xs line-through">
+                  {formatCurrency(product.regularPrice, currency, rates)}
+                </span>
+              )}
+              {discount > 0 && (
+                <span className="store-product-discount text-xs font-bold">-{discount}%</span>
+              )}
+            </div>
+
+            <div className="mt-auto pt-3 border-t" style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}>
+              {renderCardCtaGroup(product, true)}
+            </div>
+          </div>
+        </article>
+      );
+    }
+
+    // 5) Bento Minimal Card (Apple / WoodMart / IKEA / Savoy)
+    if (cardStyleMode === 'bento_minimal') {
+      return (
+        <article
+          key={product.id}
+          style={{
+            ...dynamicRadiusStyle,
+            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+            borderColor: 'var(--theme-border-color, #E4D9C8)',
+          }}
+          className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:shadow-md`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product.slug)}
+            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+          >
+            <ResilientImage
+              src={product.imageUrl}
+              alt={product.name}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          </button>
+
+          <div className="p-5 flex-1 flex flex-col">
+            <div className="store-product-category flex items-center gap-2 text-xs mb-1">
+              <span>{product.category}</span>
+              {product.badge && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="store-product-badge font-medium">{product.badge}</span>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectProduct(product.slug)}
+              className="store-product-title text-left font-display text-lg font-semibold leading-snug mb-1.5 cursor-pointer"
+            >
+              {product.name}
+            </button>
+
+            <p className="store-product-excerpt text-xs sm:text-sm line-clamp-2 leading-relaxed mb-4 flex-1">
+              {product.shortDescription}
+            </p>
+
+            <div
+              style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+              className="mt-auto pt-3.5 border-t flex items-center justify-between gap-3"
+            >
+              <div className="flex items-baseline gap-1.5 tabular-nums">
+                <span className="store-product-price text-base font-bold">
+                  {formatCurrency(product.salePrice, currency, rates)}
+                </span>
+                {product.regularPrice > product.salePrice && (
+                  <span className="store-product-regular-price text-xs line-through">
+                    {formatCurrency(product.regularPrice, currency, rates)}
+                  </span>
+                )}
+              </div>
+              {renderCardCtaGroup(product, false)}
+            </div>
+          </div>
+        </article>
+      );
+    }
+
+    // 6) Default: Artisan Editorial / Heritage Vault (Tanishq #191 / Etsy)
     return (
       <article
         key={product.id}
+        style={dynamicRadiusStyle}
         className={`fp-product-card group bg-white ${cardElevationCls} border-[#E4D9C8] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-[#CDBEAA]`}
       >
         <button
@@ -421,67 +867,7 @@ export function StorefrontHome({
               )}
             </div>
 
-            {(() => {
-              const showAdd =
-                product.showAddToCartOverride === 'show'
-                  ? true
-                  : product.showAddToCartOverride === 'hide'
-                    ? false
-                    : globalShowAddToCart !== false;
-              const showBuy =
-                product.showBuyNowOverride === 'show'
-                  ? true
-                  : product.showBuyNowOverride === 'hide'
-                    ? false
-                    : globalShowBuyNow !== false;
-              const unavailable =
-                product.stock <= (product.outOfStockThreshold ?? 0) &&
-                product.backorderMode !== 'allow';
-
-              if (!showAdd && !showBuy) {
-                return (
-                  <button
-                    type="button"
-                    onClick={() => onSelectProduct(product.slug)}
-                    className="store-secondary-btn px-3 py-2 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    View Details
-                  </button>
-                );
-              }
-
-              return (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {showAdd && (
-                    <button
-                      type="button"
-                      onClick={() => onQuickAdd(product)}
-                      disabled={unavailable}
-                      className="store-btn-primary store-btn-add-to-cart px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      {product.stock > (product.outOfStockThreshold ?? 0)
-                        ? 'Add to Bag'
-                        : product.backorderMode === 'allow'
-                          ? 'Backorder'
-                          : 'Out of Stock'}
-                    </button>
-                  )}
-                  {showBuy && onBuyNow && (!showAdd || product.productType !== 'external') && !unavailable && (
-                    <button
-                      type="button"
-                      onClick={() => onBuyNow(product)}
-                      className={`store-btn-buy-now px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        showAdd
-                          ? 'store-secondary-btn border'
-                          : 'store-btn-primary'
-                      }`}
-                    >
-                      Buy Now
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
+            {renderCardCtaGroup(product, false)}
           </div>
         </div>
       </article>
@@ -735,9 +1121,10 @@ export function StorefrontHome({
   }
 
   function renderCategoryBlock(cat: CategoryHighlight, key: string) {
+    const perRowCount = desktopCols === 5 ? 5 : desktopCols === 4 ? 4 : desktopCols === 2 ? 4 : 3;
     const catProducts = products
       .filter((p) => p.category.toLowerCase() === cat.name.toLowerCase())
-      .slice(0, 3);
+      .slice(0, perRowCount);
     const bannerRows = getEffectiveCategoryBannerRows(cat);
 
     return (
@@ -820,6 +1207,8 @@ export function StorefrontHome({
 
         const heroLayoutMode = frontPageDesign?.heroLayoutMode || 'split_showcase';
         const isFullCinematic = heroLayoutMode === 'full_cinematic';
+        const isMarketplaceSidebarHero = heroLayoutMode === 'marketplace_sidebar_hero';
+        const isBentoHeroSplit = heroLayoutMode === 'bento_hero_split';
         const heroLeftSpan =
           heroLayoutMode === 'lookbook_mosaic'
             ? 'lg:col-span-5'
@@ -832,6 +1221,43 @@ export function StorefrontHome({
             : heroLayoutMode === 'editorial_asymmetric'
               ? 'lg:col-span-5'
               : 'lg:col-span-6';
+
+        const circularRailBlock =
+          categoryNavMode === 'circular_rail' && categories.length > 0 ? (
+            <div className="mb-4 overflow-x-auto pb-2">
+              <div
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                  borderRadius: `${frontPageDesign?.cardRadiusPx ?? 12}px`,
+                }}
+                className="border px-4 py-3 flex items-center justify-start lg:justify-between gap-5 min-w-max lg:min-w-0"
+              >
+                {categories.map((c) => (
+                  <button
+                    key={`rail-${c.id}`}
+                    type="button"
+                    onClick={() => onSelectCategory(c.slug)}
+                    className="group flex flex-col items-center gap-1.5 min-w-[76px] cursor-pointer"
+                  >
+                    <div
+                      style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 overflow-hidden bg-[#F3ECE1] transition-transform duration-200 group-hover:scale-105"
+                    >
+                      <ResilientImage
+                        src={c.imageUrl}
+                        alt={c.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <span className="text-[11px] font-semibold text-center leading-tight line-clamp-1">
+                      {c.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null;
 
         return (
           <section
@@ -847,7 +1273,234 @@ export function StorefrontHome({
                 : 'w-full px-2 sm:px-2.5 md:px-[var(--hero-banner-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto pt-4 min-[1501px]:pt-7'
             }
           >
-            {isFullCinematic ? (
+            {circularRailBlock}
+
+            {isMarketplaceSidebarHero ? (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                {/* Amazon / Porto Sticky Department Tree Sidebar */}
+                <aside
+                  style={{
+                    backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                    borderColor: 'var(--theme-border-color, #E4D9C8)',
+                    borderRadius: `${frontPageDesign?.cardRadiusPx ?? 8}px`,
+                  }}
+                  className="lg:col-span-3 border p-4 flex flex-col justify-between"
+                >
+                  <div>
+                    <p
+                      style={{color: 'var(--theme-primary-accent, #7A241D)'}}
+                      className="text-xs font-bold uppercase tracking-[0.12em] pb-2.5 mb-2.5 border-b"
+                    >
+                      Shop By Department
+                    </p>
+                    <ul className="space-y-1">
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCategory('all')}
+                          className="w-full flex items-center justify-between px-2.5 py-2 rounded text-xs font-semibold hover:bg-black/5 cursor-pointer text-left"
+                        >
+                          <span>All Catalog Departments</span>
+                          <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        </button>
+                      </li>
+                      {categories.map((cat) => (
+                        <li key={`dept-${cat.id}`}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectCategory(cat.slug)}
+                            className="w-full flex items-center justify-between px-2.5 py-2 rounded text-xs font-medium hover:bg-black/5 cursor-pointer text-left"
+                          >
+                            <span className="truncate">{cat.name}</span>
+                            <ChevronRight className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div
+                    style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+                    className="mt-4 pt-3 border-t text-[11px] flex items-center justify-between"
+                  >
+                    <span className="font-semibold">Today&apos;s Deals</span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectCategory('all')}
+                      className="store-hyperlink font-bold cursor-pointer"
+                    >
+                      View All →
+                    </button>
+                  </div>
+                </aside>
+
+                {/* Right Main Marketplace Hero + 4-Box Department Shortcuts */}
+                <div className="lg:col-span-9 flex flex-col gap-4">
+                  <div
+                    onMouseEnter={() => setHeroPaused(true)}
+                    onMouseLeave={() => setHeroPaused(false)}
+                    style={{
+                      backgroundColor: 'var(--theme-banner-scrim-color, #111111)',
+                      borderColor: 'var(--theme-hero-border, #E4D9C8)',
+                      borderRadius: `${frontPageDesign?.cardRadiusPx ?? 8}px`,
+                    }}
+                    className="relative overflow-hidden border min-h-[290px] sm:min-h-[340px] flex items-center flex-1"
+                  >
+                    <BannerMedia
+                      key={activeSlide.id}
+                      mediaType={activeSlide.mediaType}
+                      imageUrl={activeSlide.imageUrl}
+                      videoUrl={activeSlide.videoUrl}
+                      alt={activeSlide.title}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, rgba(12,15,20,0.88) 0%, rgba(12,15,20,0.52) 60%, rgba(12,15,20,0.16) 100%)',
+                      }}
+                    />
+                    <div className="relative z-10 max-w-xl p-6 sm:p-10 space-y-4 text-white">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2D89B] block">
+                        {activeSlide.eyebrow}
+                      </span>
+                      <h1 className="font-display text-2xl sm:text-4xl font-semibold leading-tight text-white">
+                        {activeSlide.title}
+                      </h1>
+                      <p className="text-xs sm:text-sm text-white/85 leading-relaxed line-clamp-2">
+                        {activeSlide.subtitle}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
+                          className="store-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold cursor-pointer"
+                        >
+                          <span>{activeSlide.ctaLabel || 'Shop Deals'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {categories.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {categories.slice(0, 4).map((cat) => (
+                        <button
+                          key={`mkt-box-${cat.id}`}
+                          type="button"
+                          onClick={() => onSelectCategory(cat.slug)}
+                          style={{
+                            backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                            borderColor: 'var(--theme-border-color, #E4D9C8)',
+                            borderRadius: `${frontPageDesign?.cardRadiusPx ?? 8}px`,
+                          }}
+                          className="group border p-2.5 text-left hover:shadow-sm transition-shadow flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <div className="w-11 h-11 rounded overflow-hidden shrink-0 bg-[#F3ECE1]">
+                            <ResilientImage
+                              src={cat.imageUrl}
+                              alt={cat.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{cat.name}</p>
+                            <p className="store-hyperlink text-[10px] font-semibold">Explore →</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : isBentoHeroSplit ? (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                {/* Apple / WoodMart Bento Left Hero Spotlight */}
+                <div
+                  onMouseEnter={() => setHeroPaused(true)}
+                  onMouseLeave={() => setHeroPaused(false)}
+                  style={{
+                    backgroundColor: 'var(--theme-hero-bg, #F3ECE1)',
+                    borderColor: 'var(--theme-hero-border, #DFC99B)',
+                    borderRadius: `${frontPageDesign?.cardRadiusPx ?? 16}px`,
+                  }}
+                  className="lg:col-span-6 relative overflow-hidden border min-h-[360px] flex flex-col justify-end p-6 sm:p-9"
+                >
+                  <BannerMedia
+                    key={activeSlide.id}
+                    mediaType={activeSlide.mediaType}
+                    imageUrl={activeSlide.imageUrl}
+                    videoUrl={activeSlide.videoUrl}
+                    alt={activeSlide.title}
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(10,12,16,0.12) 0%, rgba(10,12,16,0.82) 100%)',
+                    }}
+                  />
+                  <div className="relative z-10 text-white space-y-3 max-w-lg">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F2D89B] block">
+                      {activeSlide.eyebrow}
+                    </span>
+                    <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight text-white">
+                      {activeSlide.title}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-white/85 line-clamp-2">
+                      {activeSlide.subtitle}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigateBannerTarget(activeSlide.targetCategory)}
+                      className="store-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold cursor-pointer"
+                    >
+                      <span>{activeSlide.ctaLabel || 'Explore Flagship'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right 2x2 Bento Featured Product Grid */}
+                <div className="lg:col-span-6 grid grid-cols-2 gap-3.5">
+                  {products.slice(0, 4).map((p) => (
+                    <button
+                      key={`bento-hero-${p.id}`}
+                      type="button"
+                      onClick={() => onSelectProduct(p.slug)}
+                      style={{
+                        backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                        borderColor: 'var(--theme-border-color, #E4D9C8)',
+                        borderRadius: `${frontPageDesign?.cardRadiusPx ?? 16}px`,
+                      }}
+                      className="group border overflow-hidden flex flex-col text-left hover:shadow-md transition-all cursor-pointer"
+                    >
+                      <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
+                        <ResilientImage
+                          src={p.imageUrl}
+                          alt={p.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                        />
+                      </div>
+                      <div className="p-3 flex-1 flex flex-col justify-between gap-1">
+                        <p className="store-product-title text-xs sm:text-sm font-semibold line-clamp-1">
+                          {p.name}
+                        </p>
+                        <div className="flex items-center justify-between gap-2 tabular-nums">
+                          <span className="store-product-price text-xs sm:text-sm font-bold">
+                            {formatCurrency(p.salePrice, currency, rates)}
+                          </span>
+                          <span className="store-hyperlink text-[11px] font-semibold">Shop →</span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : isFullCinematic ? (
               <div
                 onMouseEnter={() => setHeroPaused(true)}
                 onMouseLeave={() => setHeroPaused(false)}
@@ -1161,7 +1814,309 @@ export function StorefrontHome({
           </section>
         );
 
-      case 'all_catalog':
+      case 'all_catalog': {
+        const filteredShowcaseProducts = products.filter((p) => {
+          if (categoryNavMode === 'collection_tabs' && activeCollectionTab !== 'all') {
+            if (activeCollectionTab === 'featured' && !p.featured) return false;
+            if (
+              activeCollectionTab !== 'featured' &&
+              p.category.toLowerCase() !== activeCollectionTab.toLowerCase()
+            ) {
+              return false;
+            }
+          }
+          if (categoryNavMode === 'price_tiers' && priceTierFilter !== 'all') {
+            if (priceTierFilter === 'under_999' && p.salePrice > 999) return false;
+            if (priceTierFilter === 'under_1999' && p.salePrice > 1999) return false;
+            if (priceTierFilter === 'premium' && p.salePrice < 2000) return false;
+          }
+          return true;
+        });
+
+        const catalogLimit =
+          desktopCols === 5 ? 10 : desktopCols === 4 ? 8 : desktopCols === 2 ? 4 : 6;
+        const displayCatalogProducts = filteredShowcaseProducts.slice(0, catalogLimit);
+
+        const showcaseBandElement = (() => {
+          if (showcaseBandMode === 'bento_5_tile' && products.length >= 2) {
+            const heroTile = products[0];
+            const subTiles = products.slice(1, 5);
+            return (
+              <div className="mb-10 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-display text-2xl sm:text-3xl font-semibold">
+                    Featured Flagship Bento Grid
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCategory('all')}
+                    className="store-hyperlink text-xs font-semibold cursor-pointer"
+                  >
+                    Explore All →
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 lg:grid-rows-2 gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(heroTile.slug)}
+                    style={{
+                      backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                      borderColor: 'var(--theme-border-color, #E4D9C8)',
+                      ...dynamicRadiusStyle,
+                    }}
+                    className="group sm:col-span-2 lg:col-span-2 lg:row-span-2 border overflow-hidden relative min-h-[280px] lg:min-h-[380px] text-left cursor-pointer"
+                  >
+                    <ResilientImage
+                      src={heroTile.imageUrl}
+                      alt={heroTile.name}
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, transparent 35%, rgba(12,14,18,0.86) 100%)',
+                      }}
+                    />
+                    <div className="relative z-10 h-full flex flex-col justify-end p-6 text-white space-y-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2D89B]">
+                        {heroTile.category}
+                      </span>
+                      <p className="font-display text-2xl font-semibold text-white">
+                        {heroTile.name}
+                      </p>
+                      <p className="text-sm font-bold tabular-nums text-white/95">
+                        {formatCurrency(heroTile.salePrice, currency, rates)}
+                      </p>
+                    </div>
+                  </button>
+
+                  {subTiles.map((p) => (
+                    <button
+                      key={`bento-sub-${p.id}`}
+                      type="button"
+                      onClick={() => onSelectProduct(p.slug)}
+                      style={{
+                        backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                        borderColor: 'var(--theme-border-color, #E4D9C8)',
+                        ...dynamicRadiusStyle,
+                      }}
+                      className="group border overflow-hidden flex flex-col text-left hover:shadow-md transition-shadow cursor-pointer"
+                    >
+                      <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
+                        <ResilientImage
+                          src={p.imageUrl}
+                          alt={p.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                        />
+                      </div>
+                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-1">
+                        <p className="store-product-title text-sm font-semibold line-clamp-1">
+                          {p.name}
+                        </p>
+                        <p className="store-product-price text-sm font-bold tabular-nums">
+                          {formatCurrency(p.salePrice, currency, rates)}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+
+          if (showcaseBandMode === 'deals_carousel_strip' && products.length > 0) {
+            const dealItems = products.slice(0, 6);
+            return (
+              <div
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                  ...dynamicRadiusStyle,
+                }}
+                className="mb-10 border p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Tag
+                      style={{color: 'var(--theme-primary-accent, #7A241D)'}}
+                      className="w-4 h-4 shrink-0"
+                    />
+                    <h3 className="font-display text-xl sm:text-2xl font-semibold">
+                      Today&apos;s Top Deals &amp; Offers
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCategory('all')}
+                    className="store-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+                  >
+                    View All Deals
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {dealItems.map((p) => {
+                    const disc = getDiscountPercent(p.regularPrice, p.salePrice);
+                    return (
+                      <button
+                        key={`deal-${p.id}`}
+                        type="button"
+                        onClick={() => onSelectProduct(p.slug)}
+                        style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+                        className="group border rounded-lg p-2.5 text-left hover:shadow-sm transition-shadow cursor-pointer flex flex-col gap-2"
+                      >
+                        <div className="aspect-square w-full rounded overflow-hidden bg-[#F3ECE1]">
+                          <ResilientImage
+                            src={p.imageUrl}
+                            alt={p.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        </div>
+                        <div>
+                          <p className="store-product-title text-xs font-semibold line-clamp-1">
+                            {p.name}
+                          </p>
+                          <div className="flex items-baseline gap-1.5 tabular-nums mt-0.5">
+                            <span className="store-product-price text-xs font-bold">
+                              {formatCurrency(p.salePrice, currency, rates)}
+                            </span>
+                            {disc > 0 && (
+                              <span className="store-product-discount text-[10px] font-bold">
+                                {disc}% off
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (showcaseBandMode === 'shop_the_look_pair' && products.length >= 2) {
+            const lookImage = summerBanner.imageUrl || products[0].imageUrl;
+            const lookProducts = products.slice(0, 4);
+            return (
+              <div
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                  ...dynamicRadiusStyle,
+                }}
+                className="mb-10 border overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
+              >
+                <div className="lg:col-span-5 relative min-h-[260px] lg:min-h-[360px]">
+                  <ResilientImage
+                    src={lookImage}
+                    alt="Shop The Curated Look"
+                    className="w-full h-full object-cover"
+                  />
+                  <div
+                    className="absolute inset-0 flex items-end p-6"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 40%, rgba(12,12,16,0.82) 100%)',
+                    }}
+                  >
+                    <div className="text-white space-y-1">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2D89B]">
+                        Curated Edit
+                      </p>
+                      <h3 className="font-display text-2xl font-semibold text-white">
+                        Shop the Complete Look
+                      </h3>
+                    </div>
+                  </div>
+                </div>
+                <div className="lg:col-span-7 p-4 sm:p-6 flex flex-col justify-center gap-3">
+                  {lookProducts.map((p) => (
+                    <div
+                      key={`look-${p.id}`}
+                      style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+                      className="flex items-center justify-between gap-3 pb-3 border-b last:border-b-0 last:pb-0"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(p.slug)}
+                        className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="w-14 h-16 rounded overflow-hidden bg-[#F3ECE1] shrink-0">
+                          <ResilientImage
+                            src={p.imageUrl}
+                            alt={p.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="store-product-category text-[10px] uppercase tracking-wider">
+                            {p.category}
+                          </p>
+                          <p className="store-product-title text-sm font-semibold truncate">
+                            {p.name}
+                          </p>
+                          <p className="store-product-price text-xs font-bold tabular-nums">
+                            {formatCurrency(p.salePrice, currency, rates)}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onQuickAdd(p)}
+                        className="store-btn-primary store-btn-add-to-cart px-3 py-1.5 text-xs font-semibold shrink-0 cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+
+          if (showcaseBandMode === 'editorial_3_pillar' && categories.length >= 3) {
+            return (
+              <div className="mb-10 grid grid-cols-1 md:grid-cols-3 gap-4">
+                {categories.slice(0, 3).map((cat) => (
+                  <button
+                    key={`pillar-${cat.id}`}
+                    type="button"
+                    onClick={() => onSelectCategory(cat.slug)}
+                    style={{
+                      borderColor: 'var(--theme-border-color, #E4D9C8)',
+                      ...dynamicRadiusStyle,
+                    }}
+                    className="group relative min-h-[240px] border overflow-hidden flex items-end text-left cursor-pointer"
+                  >
+                    <ResilientImage
+                      src={cat.imageUrl}
+                      alt={cat.name}
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, transparent 35%, rgba(12,14,18,0.82) 100%)',
+                      }}
+                    />
+                    <div className="relative z-10 p-5 text-white space-y-1">
+                      <h3 className="font-display text-2xl font-semibold text-white">{cat.name}</h3>
+                      <p className="text-xs text-white/80 line-clamp-1">{cat.subtitle}</p>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#F2D89B] pt-1">
+                        Shop Collection <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            );
+          }
+
+          return null;
+        })();
+
         return (
           <section key={sec.id} id="catalog" className={`${pageWrapClass} pt-4`}>
             <SacredShowcaseHeader
@@ -1190,6 +2145,71 @@ export function StorefrontHome({
               }
             />
 
+            {showcaseBandElement}
+
+            {/* Interactive Category Nav Strip when enabled by Theme */}
+            {categoryNavMode === 'collection_tabs' && (
+              <div className="mb-6 flex flex-wrap items-center gap-2 border-b pb-3" style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}>
+                {[
+                  {key: 'all', label: 'All Highlights'},
+                  {key: 'featured', label: 'Featured Bestsellers'},
+                  ...categories.slice(0, 5).map((c) => ({key: c.name, label: c.name})),
+                ].map((tab) => {
+                  const isActive = activeCollectionTab === tab.key;
+                  return (
+                    <button
+                      key={`coltab-${tab.key}`}
+                      type="button"
+                      onClick={() => setActiveCollectionTab(tab.key)}
+                      style={
+                        isActive
+                          ? {backgroundColor: 'var(--theme-primary-accent, #7A241D)', color: '#FFFFFF'}
+                          : {borderColor: 'var(--theme-border-color, #E4D9C8)'}
+                      }
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        isActive ? '' : 'border hover:bg-black/5'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {categoryNavMode === 'price_tiers' && (
+              <div className="mb-6 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold mr-1">Shop by Budget:</span>
+                {(
+                  [
+                    {key: 'all', label: 'All Budgets'},
+                    {key: 'under_999', label: 'Under ₹999'},
+                    {key: 'under_1999', label: 'Under ₹1,999'},
+                    {key: 'premium', label: '₹2,000+ Signature'},
+                  ] as const
+                ).map((tier) => {
+                  const isActive = priceTierFilter === tier.key;
+                  return (
+                    <button
+                      key={`tier-${tier.key}`}
+                      type="button"
+                      onClick={() => setPriceTierFilter(tier.key)}
+                      style={
+                        isActive
+                          ? {backgroundColor: 'var(--theme-primary-accent, #7A241D)', color: '#FFFFFF'}
+                          : {borderColor: 'var(--theme-border-color, #E4D9C8)'}
+                      }
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        isActive ? '' : 'border hover:bg-black/5'
+                      }`}
+                    >
+                      {tier.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-10">
               {categories.map((cat) => (
                 <button
@@ -1199,10 +2219,18 @@ export function StorefrontHome({
                   style={{
                     backgroundColor: 'var(--theme-cat-card-bg, var(--theme-surface-bg, #FAF7F2))',
                     borderColor: 'var(--theme-border-color, #E4D9C8)',
+                    ...(isHeritageVault ? {} : dynamicRadiusStyle),
                   }}
-                  className="group text-center border hover:border-[#B58938] rounded-t-3xl rounded-b-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5"
+                  className={`group text-center border hover:border-[#B58938] ${
+                    isHeritageVault ? 'rounded-t-3xl rounded-b-xl' : ''
+                  } overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col p-2.5`}
                 >
-                  <div className="aspect-[4/3] w-full rounded-t-2xl rounded-b-md overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative">
+                  <div
+                    style={isHeritageVault ? undefined : dynamicRadiusStyle}
+                    className={`aspect-[4/3] w-full ${
+                      isHeritageVault ? 'rounded-t-2xl rounded-b-md' : ''
+                    } overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative`}
+                  >
                     <ResilientImage
                       src={cat.imageUrl}
                       alt={cat.name}
@@ -1210,20 +2238,22 @@ export function StorefrontHome({
                     />
                   </div>
                   <div className="pt-3.5 pb-2 px-2 flex flex-col items-center w-full flex-1">
-                    <span className="inline-flex items-center gap-1.5 mb-1.5" aria-hidden="true">
-                      <span
-                        className="w-5 h-px opacity-60"
-                        style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
-                      />
-                      <span
-                        className="w-1.5 h-1.5 rotate-45"
-                        style={{backgroundColor: 'var(--theme-cat-icon-color, #7A241D)'}}
-                      />
-                      <span
-                        className="w-5 h-px opacity-60"
-                        style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
-                      />
-                    </span>
+                    {isHeritageVault && (
+                      <span className="inline-flex items-center gap-1.5 mb-1.5" aria-hidden="true">
+                        <span
+                          className="w-5 h-px opacity-60"
+                          style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+                        />
+                        <span
+                          className="w-1.5 h-1.5 rotate-45"
+                          style={{backgroundColor: 'var(--theme-cat-icon-color, #7A241D)'}}
+                        />
+                        <span
+                          className="w-5 h-px opacity-60"
+                          style={{backgroundColor: 'var(--theme-cat-icon-line, #B58938)'}}
+                        />
+                      </span>
+                    )}
                     <h3
                       style={{color: 'var(--theme-cat-card-title-color, #1F1A16)'}}
                       className="font-display text-lg sm:text-xl font-semibold transition-colors leading-tight"
@@ -1251,13 +2281,32 @@ export function StorefrontHome({
               ))}
             </div>
 
-            <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-6 sm:gap-7`}>
-              {products.slice(0, 6).map((product) => renderProductCard(product))}
-            </div>
+            {displayCatalogProducts.length > 0 ? (
+              <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-5 sm:gap-6`}>
+                {displayCatalogProducts.map((product) => renderProductCard(product))}
+              </div>
+            ) : (
+              <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 text-center">
+                <p className="text-sm text-[#6B5E52] mb-3">
+                  No offerings match this quick filter right now.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCollectionTab('all');
+                    setPriceTierFilter('all');
+                  }}
+                  className="store-btn-primary px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  Show All Offerings
+                </button>
+              </div>
+            )}
 
             {renderSplitBannerPair(allSplitLeftBanner, allSplitRightBanner)}
           </section>
         );
+      }
 
       case 'category_shelf': {
         const cat = categories.find((c) => c.id === sec.categoryId);
