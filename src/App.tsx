@@ -1232,7 +1232,7 @@ export default function App() {
       data-cat-icon-override={hasCatIconOverride ? 'true' : undefined}
       data-custom-inputs={hasCustomInputOverride ? 'true' : undefined}
       style={themeCssVars}
-      className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative overflow-x-hidden"
+      className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative overflow-x-clip"
     >
       {/* Server-Month Driven Dynamic Festival Backdrop */}
       <FestivalBackdrop theme={festival.activeTheme} />

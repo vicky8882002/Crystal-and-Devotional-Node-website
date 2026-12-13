@@ -3791,11 +3791,18 @@ function generateSqlDump(db: StoreDatabase): string {
 
   lines.push('');
   lines.push('-- Live Shipping Methods, Local Pickup & Courier Partners (Sanitized)');
-  for (const sm of db.settings.shippingMethods || DEFAULT_SHIPPING_METHODS) {
+  const exportShippingMethods = db.settings.shippingMethods || DEFAULT_SHIPPING_METHODS;
+  exportShippingMethods.forEach((sm, idx) => {
+    const safeName = String(sm.name || 'Shipping Method').slice(0, 150);
+    const safeMethodType =
+      sm.type === 'local_pickup' || sm.type === 'live_carrier' ? sm.type : 'flat_rate';
+    const safeRegion = sm.region === 'india' || sm.region === 'global' ? sm.region : 'all';
+    const safeEstimatedDays = String(sm.estimatedDays || '').slice(0, 64);
+    const safePickupAddress = String(sm.addressOrNote || '').slice(0, 255);
     lines.push(
-      `INSERT INTO shipping_methods (method_key, name, type, carrier_id, region, price, free_over_amount, estimated_days, address_or_note, enabled) VALUES (${sqlEscape(sm.id)}, ${sqlEscape(sm.name)}, ${sqlEscape(sm.type)}, ${sqlEscape(sm.carrierId || '')}, ${sqlEscape(sm.region)}, ${Number(sm.price || 0).toFixed(2)}, ${Number(sm.freeOverAmount || 0).toFixed(2)}, ${sqlEscape(sm.estimatedDays || '')}, ${sqlEscape(sm.addressOrNote || '')}, ${sm.enabled ? 1 : 0}) ON DUPLICATE KEY UPDATE name=VALUES(name), price=VALUES(price), enabled=VALUES(enabled);`,
+      `INSERT INTO shipping_methods (id, name, method_type, region, price, free_over_amount, estimated_days, pickup_address, enabled) VALUES (${idx + 1}, ${sqlEscape(safeName)}, ${sqlEscape(safeMethodType)}, ${sqlEscape(safeRegion)}, ${Number(sm.price || 0).toFixed(2)}, ${Number(sm.freeOverAmount || 0).toFixed(2)}, ${sqlEscape(safeEstimatedDays)}, ${sqlEscape(safePickupAddress)}, ${sm.enabled ? 1 : 0}) ON DUPLICATE KEY UPDATE name=VALUES(name), method_type=VALUES(method_type), region=VALUES(region), price=VALUES(price), free_over_amount=VALUES(free_over_amount), estimated_days=VALUES(estimated_days), pickup_address=VALUES(pickup_address), enabled=VALUES(enabled);`,
     );
-  }
+  });
   const safeCouriers = (db.settings.courierPartners || DEFAULT_COURIER_PARTNERS).map((cp) => ({
     ...cp,
     accountKeyOrId: cp.accountKeyOrId ? '***CONFIGURED***' : '',

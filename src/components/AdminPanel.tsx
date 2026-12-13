@@ -25,6 +25,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Menu,
   MessageSquare,
   Package,
   Palette,
@@ -44,11 +45,13 @@ import {
   Tag,
   Trash2,
   Truck,
+  Unlock,
   UploadCloud,
   UserCheck,
   UserX,
   Users,
   Webhook,
+  X,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
@@ -570,6 +573,23 @@ export function AdminPanel({
 
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [adminBarLocked, setAdminBarLocked] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_admin_bar_locked');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_bar_locked', adminBarLocked ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+  }, [adminBarLocked]);
 
   const loadAdminAuthStatus = useCallback(() => {
     fetch('/api/admin/status')
@@ -2402,106 +2422,232 @@ export function AdminPanel({
   const activePhpDoc = phpFiles.find((f) => f.filename === selectedPhpFile) || phpFiles[0];
   const formDiscount = getDiscountPercent(Number(form.regularPrice), Number(form.salePrice));
 
-  return (
-    <div className="min-h-[calc(100vh-110px)] w-full flex flex-col lg:flex-row bg-[#FAF7F2]">
-      {/* Full-Height Store Admin Sidebar */}
-      <aside className="lg:w-68 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex flex-col justify-between">
-        <div>
-          <div className="px-5 py-5 border-b border-white/10 space-y-2.5">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-[#B58938] font-semibold">
-              {settings?.websiteName || 'Store Manager'}
-            </p>
-            <p className="font-display text-xl font-semibold text-white mt-0.5">
-              Admin Console
-            </p>
+  const adminNavItems = (
+    [
+      {id: 'overview', label: 'Overview', icon: LayoutDashboard},
+      {id: 'products', label: `All Products (${products.length})`, icon: Package},
+      {id: 'editor', label: form.id ? 'Edit Product' : 'Add New Product', icon: Plus},
+      {
+        id: 'categories',
+        label: `Categories (${settings?.homepage.categories.length || 0})`,
+        icon: FolderTree,
+      },
+      {id: 'menu', label: 'Menu Builder', icon: ListTree},
+      {id: 'front_page_theme', label: 'Front Page Theme (500)', icon: LayoutGrid},
+      {id: 'category_page_studio', label: 'Category Page (200)', icon: SlidersHorizontal},
+      {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
+      {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
+      {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
+      {id: 'reviews', label: `Reviews (${reviews.length})`, icon: Star},
+      {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
+      {id: 'shipping_tax', label: 'Shipping & Tax Rules', icon: Calculator},
+      {id: 'payments', label: 'Site Name & Payments', icon: CreditCard},
+      {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
+      {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
+      {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
+      {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
+      {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
+      {id: 'security', label: 'Roles, Users & 2FA', icon: Shield},
+      {id: 'webhooks_cli', label: 'HPOS, Webhooks & CLI', icon: Webhook},
+      {id: 'php', label: 'PHP + DB Download', icon: Code2},
+    ] as const
+  ).filter((item) => canAccessTab(adminRole, item.id));
+
+  const activeNavItem =
+    adminNavItems.find((item) => item.id === activeTab) || adminNavItems[0];
+
+  const handleSelectNavTab = (tabId: AdminTab) => {
+    if (tabId === 'editor' && activeTab !== 'editor') {
+      startNewProduct();
+    } else {
+      setActiveTab(tabId);
+    }
+    setMobileSidebarOpen(false);
+  };
+
+  const handleLockAdminConsole = () => {
+    void fetch('/api/admin/logout', {method: 'POST', credentials: 'include'}).catch(() => {});
+    setMobileSidebarOpen(false);
+    setToken('');
+  };
+
+  const renderSidebarBody = (isMobileDrawer: boolean) => (
+    <>
+      <div>
+        <div className="px-5 py-5 border-b border-white/10 space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-[#B58938] font-semibold truncate">
+                {settings?.websiteName || 'Store Manager'}
+              </p>
+              <p className="font-display text-xl font-semibold text-white mt-0.5">
+                Admin Console
+              </p>
+            </div>
+            {isMobileDrawer && (
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                aria-label="Close admin sidebar"
+                className="p-1.5 rounded-md bg-white/10 text-[#FAF7F2] hover:bg-white/20 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2">
             <span className="inline-block text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F3ECE1]">
               Role: {adminRole.replace('_', ' ')}
             </span>
-            <GoogleTranslateControl
-              language={language || adminLang}
-              onChangeLanguage={(lang) => {
-                setAdminLang(lang);
-                onChangeLanguage?.(lang);
-              }}
-              variant="admin"
-              className="pt-1"
-            />
+            <button
+              type="button"
+              onClick={() => setAdminBarLocked((prev) => !prev)}
+              title={adminBarLocked ? 'Admin Bar is locked in place (sticky)' : 'Lock Admin Bar in place'}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border transition-colors cursor-pointer ${
+                adminBarLocked
+                  ? 'bg-[#B58938]/20 border-[#B58938]/60 text-[#F4D078]'
+                  : 'bg-white/5 border-white/15 text-[#D6CBB8] hover:text-white'
+              }`}
+            >
+              {adminBarLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+              <span>{adminBarLocked ? 'Bar Locked' : 'Lock Bar'}</span>
+            </button>
           </div>
-
-          <nav className="p-3 space-y-1" aria-label="Admin Navigation">
-            {(
-              [
-                {id: 'overview', label: 'Overview', icon: LayoutDashboard},
-                {id: 'products', label: `All Products (${products.length})`, icon: Package},
-                {id: 'editor', label: form.id ? 'Edit Product' : 'Add New Product', icon: Plus},
-                {
-                  id: 'categories',
-                  label: `Categories (${settings?.homepage.categories.length || 0})`,
-                  icon: FolderTree,
-                },
-                {id: 'menu', label: 'Menu Builder', icon: ListTree},
-                {id: 'front_page_theme', label: 'Front Page Theme (500)', icon: LayoutGrid},
-                {id: 'category_page_studio', label: 'Category Page (200)', icon: SlidersHorizontal},
-                {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
-                {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
-                {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
-                {id: 'reviews', label: `Reviews (${reviews.length})`, icon: Star},
-                {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
-                {id: 'shipping_tax', label: 'Shipping & Tax Rules', icon: Calculator},
-                {id: 'payments', label: 'Site Name & Payments', icon: CreditCard},
-                {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
-                {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
-                {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
-                {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
-                {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
-                {id: 'security', label: 'Roles, Users & 2FA', icon: Shield},
-                {id: 'webhooks_cli', label: 'HPOS, Webhooks & CLI', icon: Webhook},
-                {id: 'php', label: 'PHP + DB Download', icon: Code2},
-              ] as const
-            )
-              .filter((item) => canAccessTab(adminRole, item.id))
-              .map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (item.id === 'editor' && activeTab !== 'editor') {
-                        startNewProduct();
-                      } else {
-                        setActiveTab(item.id);
-                      }
-                    }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      activeTab === item.id
-                        ? 'bg-[#7A241D] text-white'
-                        : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-          </nav>
+          <GoogleTranslateControl
+            language={language || adminLang}
+            onChangeLanguage={(lang) => {
+              setAdminLang(lang);
+              onChangeLanguage?.(lang);
+            }}
+            variant="admin"
+            className="pt-1"
+          />
         </div>
 
-        <div className="p-4 border-t border-white/10">
+        <nav className="p-3 space-y-1" aria-label="Admin Navigation">
+          {adminNavItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectNavTab(item.id)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  activeTab === item.id
+                    ? 'bg-[#7A241D] text-white'
+                    : 'text-[#D6CBB8] hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="p-4 border-t border-white/10 space-y-2">
+        <button
+          type="button"
+          onClick={() => setAdminBarLocked((prev) => !prev)}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#F4D078] hover:text-white border border-[#B58938]/40 rounded-md cursor-pointer"
+        >
+          {adminBarLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+          <span>{adminBarLocked ? 'Admin Bar Locked (Tap to Unlock)' : 'Lock Admin Bar'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleLockAdminConsole}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#D6CBB8] hover:text-white border border-white/15 rounded-md cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Lock Admin Panel</span>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-[calc(100vh-110px)] w-full flex flex-col lg:flex-row bg-[#FAF7F2]">
+      {/* Mobile Compact Admin Top Bar (Sticky when Admin Bar is Locked) */}
+      <div
+        className={`lg:hidden bg-[#1F1A16] text-[#FAF7F2] px-3 py-2.5 border-b border-white/10 shadow-md flex items-center justify-between gap-2 ${
+          adminBarLocked ? 'sticky top-0 z-30' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => {
-              void fetch('/api/admin/logout', {method: 'POST', credentials: 'include'}).catch(
-                () => {},
-              );
-              setToken('');
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#D6CBB8] hover:text-white border border-white/15 rounded-md cursor-pointer"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open admin sidebar menu"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#7A241D] text-white text-xs font-semibold shrink-0 cursor-pointer hover:bg-[#5E1A15]"
+          >
+            <Menu className="w-4 h-4" />
+            <span>Menu</span>
+          </button>
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.12em] text-[#B58938] font-semibold truncate">
+              Admin Console
+            </p>
+            <p className="text-xs font-semibold text-white truncate">
+              {activeNavItem?.label || 'Overview'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAdminBarLocked((prev) => !prev)}
+            aria-pressed={adminBarLocked}
+            title={adminBarLocked ? 'Unlock Admin Bar' : 'Lock Admin Bar'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+              adminBarLocked
+                ? 'bg-[#B58938]/25 border-[#B58938] text-[#F4D078]'
+                : 'bg-white/10 border-white/20 text-[#E6DDD0]'
+            }`}
+          >
+            {adminBarLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+            <span>{adminBarLocked ? 'Bar Locked' : 'Lock Bar'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleLockAdminConsole}
+            title="Lock Admin Panel (Sign Out)"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium border border-white/20 text-[#E6DDD0] hover:text-white cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Lock Admin Panel</span>
           </button>
         </div>
+      </div>
+
+      {/* Mobile Slide-Out Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile Admin Sidebar"
+        >
+          <button
+            type="button"
+            aria-label="Close sidebar overlay"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="fixed inset-0 bg-black/60 backdrop-blur-[1px] cursor-pointer"
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[#1F1A16] text-[#FAF7F2] flex flex-col justify-between overflow-y-auto shadow-2xl">
+            {renderSidebarBody(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Full-Height Store Admin Sidebar */}
+      <aside
+        className={`hidden lg:flex lg:w-68 bg-[#1F1A16] text-[#FAF7F2] shrink-0 flex-col justify-between ${
+          adminBarLocked ? 'lg:sticky lg:top-0 lg:max-h-screen lg:overflow-y-auto' : ''
+        }`}
+      >
+        {renderSidebarBody(false)}
       </aside>
 
       {/* Main Full-Screen Workspace */}
