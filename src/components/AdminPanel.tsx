@@ -37,6 +37,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingCart,
+  SlidersHorizontal,
   Smartphone,
   Star,
   Store,
@@ -200,6 +201,7 @@ import {
   ElementorSectionsBuilder,
   SacredIconPicker,
 } from './admin/ElementorAndShortcodeEditors.tsx';
+import {CategoryPage200Tab} from './admin/CategoryPage200Tab.tsx';
 import {FrontPageTheme500Tab} from './admin/FrontPageTheme500Tab.tsx';
 
 interface AdminPanelProps {
@@ -216,6 +218,7 @@ type AdminTab =
   | 'categories'
   | 'menu'
   | 'front_page_theme'
+  | 'category_page_studio'
   | 'homepage'
   | 'footer_studio'
   | 'orders'
@@ -240,6 +243,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'categories',
     'menu',
     'front_page_theme',
+    'category_page_studio',
     'homepage',
     'footer_studio',
     'orders',
@@ -263,6 +267,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'categories',
     'menu',
     'front_page_theme',
+    'category_page_studio',
     'homepage',
     'footer_studio',
     'reviews',
@@ -2436,6 +2441,7 @@ export function AdminPanel({
                 },
                 {id: 'menu', label: 'Menu Builder', icon: ListTree},
                 {id: 'front_page_theme', label: 'Front Page Theme (500)', icon: LayoutGrid},
+                {id: 'category_page_studio', label: 'Category Page (200)', icon: SlidersHorizontal},
                 {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
                 {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
                 {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
@@ -5085,6 +5091,17 @@ export function AdminPanel({
         {/* TAB 3A: Front Page Theme Studio (500 Designs + 9 Demo Previews) */}
         {activeTab === 'front_page_theme' && settings && (
           <FrontPageTheme500Tab
+            settings={settings}
+            setSettings={setSettings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+          />
+        )}
+
+        {/* TAB 3A2: Category Page Studio (200 Styles & Mobile Customizer) */}
+        {activeTab === 'category_page_studio' && settings && (
+          <CategoryPage200Tab
             settings={settings}
             setSettings={setSettings}
             saving={savingSettings}

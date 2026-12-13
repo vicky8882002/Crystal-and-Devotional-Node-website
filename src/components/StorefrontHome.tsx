@@ -252,6 +252,8 @@ export function StorefrontHome({
           : 'aspect-[4/3]';
 
   const desktopCols = frontPageDesign?.gridColumnsDesktop || 3;
+  const mobileCols = frontPageDesign?.mobileGridColumns === 2 ? 2 : 1;
+  const mobileGridCls = mobileCols === 2 ? 'grid-cols-2' : 'grid-cols-1';
   const desktopGridCls =
     desktopCols === 2
       ? 'lg:grid-cols-2'
@@ -379,7 +381,7 @@ export function StorefrontHome({
         <button
           type="button"
           onClick={() => onSelectProduct(product.slug)}
-          className={`store-secondary-btn px-3 py-2 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`store-secondary-btn px-3 py-2 text-xs font-semibold border rounded-md transition-colors text-center leading-tight cursor-pointer ${
             fullWidthSplit ? 'w-full' : ''
           }`}
         >
@@ -392,8 +394,8 @@ export function StorefrontHome({
       <div
         className={
           fullWidthSplit
-            ? 'grid grid-cols-2 gap-1.5 w-full'
-            : 'flex items-center gap-1.5 shrink-0'
+            ? 'flex flex-wrap gap-1.5 w-full'
+            : 'flex flex-wrap items-center justify-end gap-1.5'
         }
       >
         {showAdd && (
@@ -401,7 +403,9 @@ export function StorefrontHome({
             type="button"
             onClick={() => onQuickAdd(product)}
             disabled={unavailable}
-            className="store-btn-primary store-btn-add-to-cart px-3 py-2 text-xs disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className={`store-btn-primary store-btn-add-to-cart px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs disabled:opacity-50 transition-all text-center leading-tight cursor-pointer ${
+              fullWidthSplit ? 'flex-1 min-w-[92px]' : ''
+            }`}
           >
             {product.stock > (product.outOfStockThreshold ?? 0)
               ? 'Add to Bag'
@@ -414,9 +418,9 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onBuyNow(product)}
-            className={`store-btn-buy-now px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`store-btn-buy-now px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors text-center leading-tight cursor-pointer ${
               showAdd ? 'store-secondary-btn border' : 'store-btn-primary'
-            } ${!showAdd && fullWidthSplit ? 'col-span-2' : ''}`}
+            } ${fullWidthSplit ? 'flex-1 min-w-[84px]' : ''}`}
           >
             Buy Now
           </button>
@@ -436,6 +440,12 @@ export function StorefrontHome({
           : product.showAddToCartOverride === 'hide'
             ? false
             : globalShowAddToCart !== false;
+      const showBuy =
+        product.showBuyNowOverride === 'show'
+          ? true
+          : product.showBuyNowOverride === 'hide'
+            ? false
+            : globalShowBuyNow !== false;
       const unavailable =
         product.stock <= (product.outOfStockThreshold ?? 0) &&
         product.backorderMode !== 'allow';
@@ -475,7 +485,7 @@ export function StorefrontHome({
             )}
           </div>
 
-          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2">
+          <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
             <div>
               <div className="store-product-category flex items-center justify-between gap-2 text-[11px] uppercase tracking-[0.08em] mb-1">
                 <span className="truncate font-semibold">{product.category}</span>
@@ -497,7 +507,7 @@ export function StorefrontHome({
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-baseline gap-1.5 tabular-nums flex-wrap">
                 <span className="store-product-price text-sm sm:text-base font-bold">
                   {formatCurrency(product.salePrice, currency, rates)}
@@ -513,13 +523,36 @@ export function StorefrontHome({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => onSelectProduct(product.slug)}
-                className="md:hidden store-hyperlink text-xs font-semibold cursor-pointer shrink-0"
-              >
-                Shop →
-              </button>
+              <div className="md:hidden flex flex-wrap items-center gap-1.5 w-full pt-1">
+                {showAdd && (
+                  <button
+                    type="button"
+                    disabled={unavailable}
+                    onClick={() => onQuickAdd(product)}
+                    className="store-btn-primary store-btn-add-to-cart flex-1 min-w-[78px] px-2 py-1.5 text-[11px] font-semibold text-center leading-tight cursor-pointer disabled:opacity-50"
+                  >
+                    {unavailable ? 'Sold Out' : 'Add'}
+                  </button>
+                )}
+                {showBuy && onBuyNow && !unavailable && (
+                  <button
+                    type="button"
+                    onClick={() => onBuyNow(product)}
+                    className="store-btn-buy-now store-secondary-btn border flex-1 min-w-[72px] px-2 py-1.5 text-[11px] font-semibold rounded text-center leading-tight cursor-pointer"
+                  >
+                    Buy
+                  </button>
+                )}
+                {!showAdd && !showBuy && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(product.slug)}
+                    className="store-hyperlink text-xs font-semibold cursor-pointer"
+                  >
+                    Shop →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </article>
@@ -765,9 +798,9 @@ export function StorefrontHome({
 
             <div
               style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
-              className="mt-auto pt-3.5 border-t flex items-center justify-between gap-3"
+              className="mt-auto pt-3.5 border-t flex flex-wrap items-center justify-between gap-2.5"
             >
-              <div className="flex items-baseline gap-1.5 tabular-nums">
+              <div className="flex items-baseline gap-1.5 tabular-nums flex-wrap">
                 <span className="store-product-price text-base font-bold">
                   {formatCurrency(product.salePrice, currency, rates)}
                 </span>
@@ -788,8 +821,12 @@ export function StorefrontHome({
     return (
       <article
         key={product.id}
-        style={dynamicRadiusStyle}
-        className={`fp-product-card group bg-white ${cardElevationCls} border-[#E4D9C8] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-[#CDBEAA]`}
+        style={{
+          ...dynamicRadiusStyle,
+          backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+          borderColor: 'var(--theme-border-color, #E4D9C8)',
+        }}
+        className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
       >
         <button
           type="button"
@@ -851,9 +888,9 @@ export function StorefrontHome({
 
           <div
             style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
-            className="mt-auto pt-4 border-t flex items-center justify-between gap-3"
+            className="mt-auto pt-4 border-t flex flex-wrap items-center justify-between gap-2.5"
           >
-            <div className="flex items-baseline gap-2 tabular-nums">
+            <div className="flex items-baseline gap-2 tabular-nums flex-wrap">
               <span className="store-product-price text-base font-bold">
                 {formatCurrency(product.salePrice, currency, rates)}
               </span>
@@ -1128,7 +1165,11 @@ export function StorefrontHome({
     const bannerRows = getEffectiveCategoryBannerRows(cat);
 
     return (
-      <section key={key} className="w-full pt-10 pb-8 border-t border-[#E4D9C8]">
+      <section
+        key={key}
+        style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+        className="w-full pt-10 pb-8 border-t"
+      >
         <div className={pageWrapClass}>
           <SacredShowcaseHeader
             eyebrow="Category Showcase"
@@ -1162,12 +1203,18 @@ export function StorefrontHome({
           />
 
           {catProducts.length > 0 ? (
-            <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-6 sm:gap-7`}>
+            <div className={`grid ${mobileGridCls} sm:grid-cols-2 ${desktopGridCls} gap-3.5 sm:gap-6`}>
               {catProducts.map((product) => renderProductCard(product))}
             </div>
           ) : (
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 text-center">
-              <p className="text-sm text-[#6B5E52]">
+            <div
+              style={{
+                backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                borderColor: 'var(--theme-border-color, #E4D9C8)',
+              }}
+              className="border rounded-xl p-8 text-center"
+            >
+              <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm">
                 No products added under <strong>{cat.name}</strong> yet. Add items in the Admin Panel
                 to showcase them here.
               </p>
@@ -1277,18 +1324,53 @@ export function StorefrontHome({
 
             {isMarketplaceSidebarHero ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                {/* Amazon / Porto Sticky Department Tree Sidebar */}
+                {/* Compact Horizontal Department Pills on Mobile (<lg) so Hero stays immediately visible */}
+                <div className="lg:hidden overflow-x-auto pb-1">
+                  <div className="flex items-center gap-2 min-w-max">
+                    <button
+                      type="button"
+                      onClick={() => onSelectCategory('all')}
+                      style={{
+                        backgroundColor: 'var(--theme-accent, #7A241D)',
+                        color: 'var(--theme-accent-fg, #FFFFFF)',
+                      }}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer"
+                    >
+                      All Departments
+                    </button>
+                    {categories.map((cat) => (
+                      <button
+                        key={`mob-dept-${cat.id}`}
+                        type="button"
+                        onClick={() => onSelectCategory(cat.slug)}
+                        style={{
+                          backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                          borderColor: 'var(--theme-border-color, #E4D9C8)',
+                          color: 'var(--theme-body-color, #1F1A16)',
+                        }}
+                        className="px-3 py-1.5 rounded-md border text-xs font-medium cursor-pointer"
+                      >
+                        {cat.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Amazon / Porto Sticky Department Tree Sidebar on Desktop */}
                 <aside
                   style={{
                     backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
                     borderColor: 'var(--theme-border-color, #E4D9C8)',
                     borderRadius: `${frontPageDesign?.cardRadiusPx ?? 8}px`,
                   }}
-                  className="lg:col-span-3 border p-4 flex flex-col justify-between"
+                  className="hidden lg:flex lg:col-span-3 border p-4 flex-col justify-between"
                 >
                   <div>
                     <p
-                      style={{color: 'var(--theme-primary-accent, #7A241D)'}}
+                      style={{
+                        color: 'var(--theme-accent, #7A241D)',
+                        borderColor: 'var(--theme-border-color, #E4D9C8)',
+                      }}
                       className="text-xs font-bold uppercase tracking-[0.12em] pb-2.5 mb-2.5 border-b"
                     >
                       Shop By Department
@@ -1598,11 +1680,17 @@ export function StorefrontHome({
                     )}
                   </div>
 
-                  <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#1F1A16] leading-[1.08] [text-wrap:balance]">
+                  <h1
+                    style={{color: 'var(--theme-h1-color, #1F1A16)'}}
+                    className="font-display text-3xl sm:text-5xl font-semibold leading-[1.08] [text-wrap:balance]"
+                  >
                     {activeSlide.title}
                   </h1>
 
-                  <p className="text-sm sm:text-base text-[#4A3F35] leading-relaxed">
+                  <p
+                    style={{color: 'var(--theme-body-color, #4A3F35)'}}
+                    className="text-sm sm:text-base leading-relaxed"
+                  >
                     {activeSlide.subtitle}
                   </p>
 
@@ -1939,7 +2027,7 @@ export function StorefrontHome({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Tag
-                      style={{color: 'var(--theme-primary-accent, #7A241D)'}}
+                      style={{color: 'var(--theme-accent, #7A241D)'}}
                       className="w-4 h-4 shrink-0"
                     />
                     <h3 className="font-display text-xl sm:text-2xl font-semibold">
@@ -2163,7 +2251,10 @@ export function StorefrontHome({
                       onClick={() => setActiveCollectionTab(tab.key)}
                       style={
                         isActive
-                          ? {backgroundColor: 'var(--theme-primary-accent, #7A241D)', color: '#FFFFFF'}
+                          ? {
+                              backgroundColor: 'var(--theme-accent, #7A241D)',
+                              color: 'var(--theme-accent-fg, #FFFFFF)',
+                            }
                           : {borderColor: 'var(--theme-border-color, #E4D9C8)'}
                       }
                       className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
@@ -2196,7 +2287,10 @@ export function StorefrontHome({
                       onClick={() => setPriceTierFilter(tier.key)}
                       style={
                         isActive
-                          ? {backgroundColor: 'var(--theme-primary-accent, #7A241D)', color: '#FFFFFF'}
+                          ? {
+                              backgroundColor: 'var(--theme-accent, #7A241D)',
+                              color: 'var(--theme-accent-fg, #FFFFFF)',
+                            }
                           : {borderColor: 'var(--theme-border-color, #E4D9C8)'}
                       }
                       className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
@@ -2282,12 +2376,18 @@ export function StorefrontHome({
             </div>
 
             {displayCatalogProducts.length > 0 ? (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 ${desktopGridCls} gap-5 sm:gap-6`}>
+              <div className={`grid ${mobileGridCls} sm:grid-cols-2 ${desktopGridCls} gap-3.5 sm:gap-6`}>
                 {displayCatalogProducts.map((product) => renderProductCard(product))}
               </div>
             ) : (
-              <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 text-center">
-                <p className="text-sm text-[#6B5E52] mb-3">
+              <div
+                style={{
+                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                }}
+                className="border rounded-xl p-8 text-center"
+              >
+                <p style={{color: 'var(--theme-muted-color, #6B5E52)'}} className="text-sm mb-3">
                   No offerings match this quick filter right now.
                 </p>
                 <button
@@ -2349,7 +2449,10 @@ export function StorefrontHome({
                 >
                   {storyBanner.eyebrow}
                 </p>
-                <h2 className="font-display text-2xl sm:text-4xl font-semibold text-[#1F1A16] leading-tight">
+                <h2
+                  style={{color: 'var(--theme-h1-color, #1F1A16)'}}
+                  className="font-display text-2xl sm:text-4xl font-semibold leading-tight"
+                >
                   {storyBanner.title}
                 </h2>
                 <p
@@ -2358,9 +2461,22 @@ export function StorefrontHome({
                 >
                   {storyBanner.body}
                 </p>
-                <p className="text-sm text-[#6B5E52] leading-relaxed">{storyBanner.secondaryBody}</p>
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#F3ECE1]">
-                  <span className="text-xs font-medium text-[#7A241D]">{storyBanner.founderNote}</span>
+                <p
+                  style={{color: 'var(--theme-muted-color, #6B5E52)'}}
+                  className="text-sm leading-relaxed"
+                >
+                  {storyBanner.secondaryBody}
+                </p>
+                <div
+                  style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
+                  className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t"
+                >
+                  <span
+                    style={{color: 'var(--theme-accent, #7A241D)'}}
+                    className="text-xs font-medium"
+                  >
+                    {storyBanner.founderNote}
+                  </span>
                   <button
                     type="button"
                     onClick={onOpenAbout}

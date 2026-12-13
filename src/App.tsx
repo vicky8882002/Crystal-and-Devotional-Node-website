@@ -20,6 +20,7 @@ import {TrackOrderPage} from './components/TrackOrderPage.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
 import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {
+  DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
@@ -29,6 +30,7 @@ import {
   type ButtonCustomColorsConfig,
   type CartItem,
   type CartWidgetPlacement,
+  type CategoryPageConfig,
   type CurrencyCode,
   type CustomerProfile,
   type EcommerceMenuPresetId,
@@ -51,6 +53,7 @@ import {
   DEFAULT_BUTTON_COLORS_CONFIG,
   DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
+  ensureContrastText,
   isHexColorDark,
   isThemeFieldOverridden,
   resolveEffectiveColor,
@@ -363,6 +366,10 @@ export default function App() {
   const [frontPageDesign, setFrontPageDesign] = useState<FrontPageDesignConfig>(
     DEFAULT_FRONT_PAGE_DESIGN,
   );
+  const [categoryPageStyleId, setCategoryPageStyleId] = useState<number>(71);
+  const [categoryPageConfig, setCategoryPageConfig] = useState<CategoryPageConfig>(
+    DEFAULT_CATEGORY_PAGE_CONFIG,
+  );
   const [storefrontShipping, setStorefrontShipping] = useState<StorefrontShippingDisplayConfig>(
     DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   );
@@ -452,6 +459,8 @@ export default function App() {
           desktopSideMenuPosition?: 'left' | 'right';
           storeThemePresetId?: number;
           frontPageDesign?: FrontPageDesignConfig;
+          categoryPageStyleId?: number;
+          categoryPageConfig?: CategoryPageConfig;
           storefrontShipping?: StorefrontShippingDisplayConfig;
           ajaxSearchStyleId?: number;
           ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
@@ -557,6 +566,15 @@ export default function App() {
         }
         if (cfg.frontPageDesign) {
           setFrontPageDesign({...DEFAULT_FRONT_PAGE_DESIGN, ...cfg.frontPageDesign});
+        }
+        if (typeof cfg.categoryPageStyleId === 'number') {
+          setCategoryPageStyleId(cfg.categoryPageStyleId);
+        }
+        if (cfg.categoryPageConfig) {
+          setCategoryPageConfig({
+            ...DEFAULT_CATEGORY_PAGE_CONFIG,
+            ...cfg.categoryPageConfig,
+          });
         }
         if (cfg.storefrontShipping) {
           setStorefrontShipping({
@@ -840,7 +858,7 @@ export default function App() {
           ? activeBtnPreset.palette.accent
           : theme.primaryAccentColor,
     );
-  const resolvedPrimaryBtnText =
+  const rawPrimaryBtnText =
     customPrimarySpec?.textColor ||
     resolveEffectiveColor(
       theme,
@@ -853,7 +871,23 @@ export default function App() {
             ? '#FFFFFF'
             : '#18181B',
     );
+  const resolvedPrimaryBtnText = ensureContrastText(resolvedPrimaryBtnBg, rawPrimaryBtnText);
   const resolvedPrimaryBtnBorder = customPrimarySpec?.borderColor || '';
+
+  const resolvedSecondaryBtnBg = resolveEffectiveColor(
+    theme,
+    'secondaryBtnBgColor',
+    isSurfaceDark ? theme.pageBgColor : '#FAF7F2',
+  );
+  const resolvedSecondaryBtnText = ensureContrastText(
+    resolvedSecondaryBtnBg,
+    resolveEffectiveColor(theme, 'secondaryBtnTextColor', theme.bodyColor),
+  );
+  const resolvedBannerCtaBg = resolveEffectiveColor(theme, 'bannerCtaBgColor', '#FAF7F2');
+  const resolvedBannerCtaText = ensureContrastText(
+    resolvedBannerCtaBg,
+    resolveEffectiveColor(theme, 'bannerCtaTextColor', '#1F1A16'),
+  );
 
   const hasCatIconOverride =
     isThemeFieldOverridden(theme, 'categoryIconColor') ||
@@ -870,7 +904,7 @@ export default function App() {
           '--theme-page-bg': theme.pageBgColor,
           '--theme-surface-bg': theme.surfaceBgColor,
           '--theme-accent': theme.primaryAccentColor,
-          '--theme-accent-fg': isHexColorDark(theme.primaryAccentColor) ? '#FFFFFF' : '#18181B',
+          '--theme-accent-fg': ensureContrastText(theme.primaryAccentColor, '#FFFFFF'),
           '--theme-border-color': resolveEffectiveColor(theme, 'cardBorderColor', defaultBorder),
           '--theme-muted-color': resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
           '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
@@ -1013,16 +1047,8 @@ export default function App() {
             'bannerSubtitleColor',
             '#E4D9C8',
           ),
-          '--theme-banner-cta-bg': resolveEffectiveColor(
-            theme,
-            'bannerCtaBgColor',
-            '#FAF7F2',
-          ),
-          '--theme-banner-cta-text': resolveEffectiveColor(
-            theme,
-            'bannerCtaTextColor',
-            '#1F1A16',
-          ),
+          '--theme-banner-cta-bg': resolvedBannerCtaBg,
+          '--theme-banner-cta-text': resolvedBannerCtaText,
           '--theme-banner-split-cta-color': resolveEffectiveColor(
             theme,
             'bannerSplitCtaColor',
@@ -1048,16 +1074,8 @@ export default function App() {
             'storyBannerBodyColor',
             theme.bodyColor,
           ),
-          '--theme-secondary-btn-bg': resolveEffectiveColor(
-            theme,
-            'secondaryBtnBgColor',
-            isSurfaceDark ? theme.pageBgColor : '#FAF7F2',
-          ),
-          '--theme-secondary-btn-text': resolveEffectiveColor(
-            theme,
-            'secondaryBtnTextColor',
-            theme.bodyColor,
-          ),
+          '--theme-secondary-btn-bg': resolvedSecondaryBtnBg,
+          '--theme-secondary-btn-text': resolvedSecondaryBtnText,
           '--theme-secondary-btn-border': resolveEffectiveColor(
             theme,
             'secondaryBtnBorderColor',
@@ -1140,7 +1158,12 @@ export default function App() {
             ? {'--btn-add-bg': buttonColors.addToCart.bgColor}
             : {}),
           ...(useCustomBtnColors && buttonColors.addToCart?.textColor
-            ? {'--btn-add-fg': buttonColors.addToCart.textColor}
+            ? {
+                '--btn-add-fg': ensureContrastText(
+                  buttonColors.addToCart?.bgColor || resolvedPrimaryBtnBg,
+                  buttonColors.addToCart.textColor,
+                ),
+              }
             : {}),
           ...(useCustomBtnColors && buttonColors.addToCart?.borderColor
             ? {'--btn-add-border': buttonColors.addToCart.borderColor}
@@ -1149,7 +1172,12 @@ export default function App() {
             ? {'--btn-buy-bg': buttonColors.buyNow.bgColor}
             : {}),
           ...(useCustomBtnColors && buttonColors.buyNow?.textColor
-            ? {'--btn-buy-fg': buttonColors.buyNow.textColor}
+            ? {
+                '--btn-buy-fg': ensureContrastText(
+                  buttonColors.buyNow?.bgColor || resolvedPrimaryBtnBg,
+                  buttonColors.buyNow.textColor,
+                ),
+              }
             : {}),
           ...(useCustomBtnColors && buttonColors.buyNow?.borderColor
             ? {'--btn-buy-border': buttonColors.buyNow.borderColor}
@@ -1158,7 +1186,12 @@ export default function App() {
             ? {'--btn-checkout-bg': buttonColors.checkout.bgColor}
             : {}),
           ...(useCustomBtnColors && buttonColors.checkout?.textColor
-            ? {'--btn-checkout-fg': buttonColors.checkout.textColor}
+            ? {
+                '--btn-checkout-fg': ensureContrastText(
+                  buttonColors.checkout?.bgColor || resolvedPrimaryBtnBg,
+                  buttonColors.checkout.textColor,
+                ),
+              }
             : {}),
           ...(useCustomBtnColors && buttonColors.checkout?.borderColor
             ? {'--btn-checkout-border': buttonColors.checkout.borderColor}
@@ -1171,6 +1204,25 @@ export default function App() {
               ? '0 8px 24px -10px rgba(0, 0, 0, 0.14)'
               : 'none',
         } as Record<string, string>);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rootStyle = document.documentElement.style;
+    const appliedKeys: string[] = [];
+    if (themeCssVars) {
+      for (const [k, v] of Object.entries(themeCssVars)) {
+        if (k.startsWith('--') && typeof v === 'string') {
+          rootStyle.setProperty(k, v);
+          appliedKeys.push(k);
+        }
+      }
+    }
+    return () => {
+      for (const k of appliedKeys) {
+        rootStyle.removeProperty(k);
+      }
+    };
+  }, [themeCssVars]);
 
   const showDesktopSideMenu = desktopSideMenuEnabled && activePage !== 'admin';
 
@@ -1306,6 +1358,9 @@ export default function App() {
             globalShowAddToCart={globalShowAddToCart}
             globalShowBuyNow={globalShowBuyNow}
             frontPageDesign={frontPageDesign}
+            categoryPageStyleId={categoryPageStyleId}
+            categoryPageConfig={categoryPageConfig}
+            theme={theme}
             onChangeCurrency={setCurrency}
             onSelectCategory={handleOpenCategory}
             onSelectProduct={handleSelectProduct}

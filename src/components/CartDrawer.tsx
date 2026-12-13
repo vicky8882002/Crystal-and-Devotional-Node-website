@@ -159,7 +159,7 @@ export function CartDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className={`fixed inset-0 h-dvh z-50 flex ${
+      className={`storefront-portal fixed inset-0 h-dvh z-50 flex ${
         isRight ? 'justify-end' : 'justify-start'
       } bg-[#1F1A16]/45 backdrop-blur-[2px]`}
     >
@@ -243,9 +243,18 @@ export function CartDrawer({
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                    <p className="text-xs text-[#6B5E52] truncate mb-2">{displayLabel}</p>
+                    <p style={{color: pal.muted}} className="text-xs truncate mb-2">
+                      {displayLabel}
+                    </p>
                     <div className="flex items-center justify-between">
-                      <div className="inline-flex items-center border border-[#E4D9C8] rounded bg-[#FAF7F2]">
+                      <div
+                        style={{
+                          backgroundColor: pal.bg,
+                          borderColor: pal.border,
+                          color: pal.text,
+                        }}
+                        className="inline-flex items-center border rounded"
+                      >
                         <button
                           type="button"
                           onClick={() =>
@@ -256,7 +265,8 @@ export function CartDrawer({
                               item.customVariantLabel,
                             )
                           }
-                          className="w-7 h-7 flex items-center justify-center text-[#1F1A16] cursor-pointer"
+                          style={{color: pal.text}}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
                           aria-label="Decrease quantity"
                         >
                           <Minus className="w-3 h-3" />
@@ -274,13 +284,14 @@ export function CartDrawer({
                               item.customVariantLabel,
                             )
                           }
-                          className="w-7 h-7 flex items-center justify-center text-[#1F1A16] cursor-pointer"
+                          style={{color: pal.text}}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
                           aria-label="Increase quantity"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
-                      <span className="text-sm font-bold text-[#1F1A16] tabular-nums">
+                      <span style={{color: pal.text}} className="text-sm font-bold tabular-nums">
                         {formatCurrency(unitPrice * item.quantity, currency, rates)}
                       </span>
                     </div>
@@ -291,9 +302,17 @@ export function CartDrawer({
               {pairedOfferLines.map((row) => (
                 <div
                   key={row.key}
-                  className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-3.5 flex items-center gap-3"
+                  style={{
+                    backgroundColor: pal.surface,
+                    borderColor: pal.accent,
+                    color: pal.text,
+                  }}
+                  className="border rounded-lg p-3.5 flex items-center gap-3"
                 >
-                  <div className="w-12 h-12 rounded overflow-hidden shrink-0 border border-[#E4D9C8]">
+                  <div
+                    style={{borderColor: pal.border}}
+                    className="w-12 h-12 rounded overflow-hidden shrink-0 border"
+                  >
                     <ResilientImage
                       src={row.offerProduct.imageUrl}
                       alt={row.offerProduct.name}
@@ -301,7 +320,10 @@ export function CartDrawer({
                     />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A241D]">
+                    <div
+                      style={{color: pal.accent}}
+                      className="flex items-center gap-1.5 text-xs font-semibold"
+                    >
                       <Gift className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {row.offer.isFree ? 'Free Paired Offer' : 'Paired Offer'} · Qty{' '}
@@ -309,9 +331,9 @@ export function CartDrawer({
                         {row.offer.prepaidOnly ? ' (Prepaid)' : ''}
                       </span>
                     </div>
-                    <p className="text-xs font-medium text-[#1F1A16] truncate">
+                    <p style={{color: pal.text}} className="text-xs font-medium truncate">
                       {row.offerProduct.name}{' '}
-                      <span className="text-[#6B5E52] line-through">
+                      <span style={{color: pal.muted}} className="line-through">
                         {row.display.formattedOriginalPrice}
                       </span>
                     </p>
@@ -325,14 +347,21 @@ export function CartDrawer({
               ))}
 
               {crossSellProducts.length > 0 && onQuickAddProduct && (
-                <div className="pt-2 border-t border-[#E4D9C8] space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9A6F26]">
+                <div style={{borderColor: pal.border}} className="pt-2 border-t space-y-2">
+                  <p
+                    style={{color: pal.accent}}
+                    className="text-[11px] font-semibold uppercase tracking-wider"
+                  >
                     Pair With Your Sacred Bag
                   </p>
                   {crossSellProducts.map((cs) => (
                     <div
                       key={cs.id}
-                      className="flex items-center gap-2.5 bg-white border border-[#E4D9C8] rounded-lg p-2.5"
+                      style={{
+                        backgroundColor: pal.surface,
+                        borderColor: pal.border,
+                      }}
+                      className="flex items-center gap-2.5 border rounded-lg p-2.5"
                     >
                       <ResilientImage
                         src={cs.imageUrl}
@@ -340,15 +369,25 @@ export function CartDrawer({
                         className="w-11 h-11 rounded object-cover shrink-0"
                       />
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-[#1F1A16] truncate">{cs.name}</p>
-                        <p className="text-[11px] font-bold text-[#7A241D] tabular-nums">
+                        <p style={{color: pal.text}} className="text-xs font-semibold truncate">
+                          {cs.name}
+                        </p>
+                        <p
+                          style={{color: pal.accent}}
+                          className="text-[11px] font-bold tabular-nums"
+                        >
                           {formatCurrency(cs.salePrice, currency, rates)}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => onQuickAddProduct(cs)}
-                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] border border-[#CDBEAA] rounded cursor-pointer"
+                        style={{
+                          backgroundColor: pal.bg,
+                          color: pal.text,
+                          borderColor: pal.border,
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold border rounded cursor-pointer hover:opacity-85 shrink-0"
                       >
                         + Add
                       </button>

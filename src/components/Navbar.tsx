@@ -36,6 +36,7 @@ import {
 import {
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
+  ensureContrastText,
   getMenuPresetSpec,
   isThemeFieldOverridden,
   STORE_PAGE_CONTAINER_CLASS,
@@ -817,7 +818,12 @@ export function Navbar({
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu drawer"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#E4D9C8] bg-[#F3ECE1] hover:bg-[#EAE0CF] text-[#1F1A16] transition-colors shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: activeTheme.surfaceBgColor,
+                borderColor: activeTheme.headerBorderColor,
+                color: ensureContrastText(activeTheme.surfaceBgColor, activeTheme.headerTextColor),
+              }}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-md border hover:opacity-85 transition-colors shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -1522,7 +1528,7 @@ export function Navbar({
             onClick={(e) => {
               if (e.target === e.currentTarget) setMobileMenuOpen(false);
             }}
-            className="fixed inset-0 h-dvh z-50 flex justify-start bg-[#1F1A16]/55 backdrop-blur-[2px]"
+            className="storefront-portal fixed inset-0 h-dvh z-50 flex justify-start bg-[#1F1A16]/55 backdrop-blur-[2px]"
             role="dialog"
             aria-modal="true"
             aria-label="Store navigation drawer"
@@ -1781,35 +1787,60 @@ export function Navbar({
                 <button
                   type="button"
                   onClick={() => handleNavAction('account')}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold text-[#7A241D] hover:bg-white rounded-md text-left cursor-pointer mt-2"
+                  style={{
+                    color: drawerSideStyle.accentColor,
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2.5 text-sm font-semibold hover:bg-black/5 rounded-md text-left cursor-pointer mt-2"
                 >
                   <User className="w-4 h-4" />
                   <span>{customerName ? `Account (${customerName})` : 'Sign In / My Account'}</span>
                 </button>
               </div>
 
-              <div className="p-4 border-t border-[#E4D9C8] bg-[#F3ECE1]/60 space-y-2 shrink-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5E52]">
+              <div
+                style={{
+                  backgroundColor: drawerSideStyle.surfaceBgColor,
+                  borderColor: drawerSideStyle.borderColor,
+                }}
+                className="p-4 border-t space-y-2 shrink-0"
+              >
+                <p
+                  style={{color: drawerSideStyle.mutedColor}}
+                  className="text-[11px] font-semibold uppercase tracking-wider"
+                >
                   Display Currency
                 </p>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {activeCurrencies.map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => onChangeCurrency(code)}
-                      className={`py-1.5 rounded text-xs font-semibold border cursor-pointer ${
-                        currency === code
-                          ? 'bg-[#7A241D] text-[#FAF7F2] border-[#7A241D]'
-                          : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
-                      }`}
-                    >
-                      {code}
-                    </button>
-                  ))}
+                  {activeCurrencies.map((code) => {
+                    const isSelected = currency === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onChangeCurrency(code)}
+                        style={{
+                          backgroundColor: isSelected
+                            ? drawerSideStyle.accentColor
+                            : drawerSideStyle.bgColor,
+                          color: isSelected
+                            ? ensureContrastText(drawerSideStyle.accentColor, '#FFFFFF')
+                            : drawerSideStyle.textColor,
+                          borderColor: isSelected
+                            ? drawerSideStyle.accentColor
+                            : drawerSideStyle.borderColor,
+                        }}
+                        className="py-1.5 rounded text-xs font-semibold border cursor-pointer"
+                      >
+                        {code}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="pt-1 flex items-center gap-1.5 text-[11px] text-[#6B5E52]">
-                  <Lock className="w-3 h-3 text-[#9A6F26]" />
+                <div
+                  style={{color: drawerSideStyle.mutedColor}}
+                  className="pt-1 flex items-center gap-1.5 text-[11px]"
+                >
+                  <Lock className="w-3 h-3" style={{color: drawerSideStyle.accentColor}} />
                   <span>Secured by {websiteName}</span>
                 </div>
               </div>
@@ -1828,7 +1859,7 @@ export function Navbar({
           cartMobilePlacement === 'bottom_floating_bar') &&
         activeRoute.page !== 'admin' &&
         createPortal(
-          <>
+          <div className="storefront-portal">
             {(cartMobilePlacement === 'floating_corner' ||
               cartDesktopPlacement === 'floating_corner') && (
               <button
@@ -1837,7 +1868,7 @@ export function Navbar({
                 aria-label="Open cart bag"
                 style={{
                   backgroundColor: cartStyle.palette.accent,
-                  color: cartStyle.palette.accentText,
+                  color: ensureContrastText(cartStyle.palette.accent, cartStyle.palette.accentText),
                 }}
                 className={`${
                   cartMobilePlacement === 'floating_corner' ? 'flex' : 'hidden'
@@ -1883,7 +1914,7 @@ export function Navbar({
                     }}
                     style={{
                       backgroundColor: ajaxStyle.palette.bg,
-                      color: ajaxStyle.palette.text,
+                      color: ensureContrastText(ajaxStyle.palette.bg, ajaxStyle.palette.text),
                       borderColor: ajaxStyle.palette.border,
                     }}
                     className={`flex-1 max-w-xs h-8 px-3 border flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer ${ajaxStyle.archetype.shapeClass}`}
@@ -1899,7 +1930,7 @@ export function Navbar({
                     onClick={onOpenCart}
                     style={{
                       backgroundColor: cartStyle.palette.accent,
-                      color: cartStyle.palette.accentText,
+                      color: ensureContrastText(cartStyle.palette.accent, cartStyle.palette.accentText),
                     }}
                     className={`flex-1 max-w-xs h-8 px-3 flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer ${cartStyle.archetype.buttonShape}`}
                   >
@@ -1911,7 +1942,7 @@ export function Navbar({
                 )}
               </div>
             )}
-          </>,
+          </div>,
           document.body,
         )}
     </>

@@ -8,6 +8,7 @@ import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {createServer as createViteServer} from 'vite';
 import {
+  DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_FRONT_PAGE_DESIGN,
@@ -22,6 +23,10 @@ import {
   type CategoryBannerLayout,
   type CategoryBannerRow,
   type CategoryHighlight,
+  type CategoryPageConfig,
+  type CategoryPageMobileCtaLayout,
+  type CategoryPageMobileDensity,
+  type CategoryPageMobileFilterLayout,
   type CategoryShippingOverride,
   type CmsPostPage,
   type ContactInquiry,
@@ -110,14 +115,22 @@ import {
   generateReadableJsonBackup,
   getDbStatusSummary,
   getExternalDbEnvSummary,
+  getPublicReplicationView,
+  loadDbReplicationConfig,
   parseReadableBackupPayload,
+  pushSnapshotToTargetEngine,
   readSafeBackupFile,
   resolveStoreDataDir,
   runSafeDatabaseUpgradeAndSync,
+  saveDbReplicationConfig,
+  syncBetweenEngines,
   syncSnapshotToExternalDb,
   testExternalDbConnection,
   writeLatestReadableBackups,
   type BackupRestoreSectionKey,
+  type ExternalDbTargetConfig,
+  type SupportedDbClient,
+  type SyncEngineId,
 } from './server/dbSyncAndBackup.ts';
 import {
   registerExtendedRoutes,
@@ -703,6 +716,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
   desktopSideMenuPosition: 'left',
   storeThemePresetId: 191,
   frontPageDesign: DEFAULT_FRONT_PAGE_DESIGN,
+  categoryPageStyleId: 71,
+  categoryPageConfig: DEFAULT_CATEGORY_PAGE_CONFIG,
   ajaxSearchStyleId: 1,
   ajaxSearchDesktopPlacement: 'header_inline',
   ajaxSearchMobilePlacement: 'below_header',
@@ -1351,12 +1366,114 @@ function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPag
         ? Math.max(0, Math.min(28, Math.round(raw.cardRadiusPx)))
         : DEFAULT_FRONT_PAGE_DESIGN.cardRadiusPx,
     gridColumnsDesktop: cols === 2 ? 2 : cols === 5 ? 5 : cols === 4 ? 4 : 3,
+    mobileGridColumns: raw?.mobileGridColumns === 1 ? 1 : 2,
     surfaceElevation: elevations.includes(raw?.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
       ? (raw!.surfaceElevation as FrontPageDesignConfig['surfaceElevation'])
       : DEFAULT_FRONT_PAGE_DESIGN.surfaceElevation,
     sectionRhythm: rhythms.includes(raw?.sectionRhythm as FrontPageDesignConfig['sectionRhythm'])
       ? (raw!.sectionRhythm as FrontPageDesignConfig['sectionRhythm'])
       : DEFAULT_FRONT_PAGE_DESIGN.sectionRhythm,
+  };
+}
+
+function sanitizeCategoryPageConfig(raw?: Partial<CategoryPageConfig>): CategoryPageConfig {
+  const densities: CategoryPageMobileDensity[] = ['comfortable', 'compact', 'ultra_compact'];
+  const ctas: CategoryPageMobileCtaLayout[] = [
+    'stacked_full',
+    'side_by_side',
+    'add_only',
+    'compact_pills',
+  ];
+  const filters: CategoryPageMobileFilterLayout[] = [
+    'horizontal_scroll',
+    'collapsible_drawer',
+    'stacked_pills',
+  ];
+  const mCols = raw?.mobileColumns;
+  const tCols = raw?.tabletColumns;
+  const dCols = raw?.desktopColumns;
+
+  const rawDensity = String(raw?.mobileCardDensity || '');
+  const mappedDensity =
+    rawDensity === 'airy'
+      ? 'comfortable'
+      : rawDensity === 'balanced'
+        ? 'compact'
+        : rawDensity;
+  const rawCta = String(raw?.mobileCtaLayout || '');
+  const mappedCta =
+    rawCta === 'stacked'
+      ? 'stacked_full'
+      : rawCta === 'icon_compact'
+        ? 'compact_pills'
+        : rawCta;
+  const rawFilter = String(raw?.mobileFilterLayout || '');
+  const mappedFilter =
+    rawFilter === 'drawer_sheet'
+      ? 'collapsible_drawer'
+      : rawFilter === 'accordion_pills'
+        ? 'stacked_pills'
+        : rawFilter;
+
+  return {
+    mobileColumns: mCols === 1 ? 1 : 2,
+    tabletColumns: tCols === 3 ? 3 : 2,
+    desktopColumns:
+      dCols === 'inherit' || dCols === 2 || dCols === 3 || dCols === 4 || dCols === 5
+        ? dCols
+        : DEFAULT_CATEGORY_PAGE_CONFIG.desktopColumns,
+    mobileCardDensity: densities.includes(mappedDensity as CategoryPageMobileDensity)
+      ? (mappedDensity as CategoryPageMobileDensity)
+      : DEFAULT_CATEGORY_PAGE_CONFIG.mobileCardDensity,
+    mobileCtaLayout: ctas.includes(mappedCta as CategoryPageMobileCtaLayout)
+      ? (mappedCta as CategoryPageMobileCtaLayout)
+      : DEFAULT_CATEGORY_PAGE_CONFIG.mobileCtaLayout,
+    mobileFilterLayout: filters.includes(mappedFilter as CategoryPageMobileFilterLayout)
+      ? (mappedFilter as CategoryPageMobileFilterLayout)
+      : DEFAULT_CATEGORY_PAGE_CONFIG.mobileFilterLayout,
+    mobileShowBanner:
+      typeof raw?.mobileShowBanner === 'boolean'
+        ? raw.mobileShowBanner
+        : DEFAULT_CATEGORY_PAGE_CONFIG.mobileShowBanner,
+    mobileShowExcerpt:
+      typeof raw?.mobileShowExcerpt === 'boolean'
+        ? raw.mobileShowExcerpt
+        : DEFAULT_CATEGORY_PAGE_CONFIG.mobileShowExcerpt,
+    mobileShowRatingAndOrigin:
+      typeof raw?.mobileShowRatingAndOrigin === 'boolean'
+        ? raw.mobileShowRatingAndOrigin
+        : DEFAULT_CATEGORY_PAGE_CONFIG.mobileShowRatingAndOrigin,
+    mobileStickySortBar:
+      typeof raw?.mobileStickySortBar === 'boolean'
+        ? raw.mobileStickySortBar
+        : DEFAULT_CATEGORY_PAGE_CONFIG.mobileStickySortBar,
+    showDesktopSidebarFilters:
+      typeof raw?.showDesktopSidebarFilters === 'boolean'
+        ? raw.showDesktopSidebarFilters
+        : DEFAULT_CATEGORY_PAGE_CONFIG.showDesktopSidebarFilters,
+    showCurrencySwitcher:
+      typeof raw?.showCurrencySwitcher === 'boolean'
+        ? raw.showCurrencySwitcher
+        : DEFAULT_CATEGORY_PAGE_CONFIG.showCurrencySwitcher,
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    bgColor: isSafeThemeColor(raw?.bgColor)
+      ? raw.bgColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.bgColor,
+    surfaceBgColor: isSafeThemeColor(raw?.surfaceBgColor)
+      ? raw.surfaceBgColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.surfaceBgColor,
+    textColor: isSafeThemeColor(raw?.textColor)
+      ? raw.textColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.textColor,
+    mutedTextColor: isSafeThemeColor(raw?.mutedTextColor)
+      ? raw.mutedTextColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.mutedTextColor,
+    accentColor: isSafeThemeColor(raw?.accentColor)
+      ? raw.accentColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.accentColor,
+    borderColor: isSafeThemeColor(raw?.borderColor)
+      ? raw.borderColor.trim()
+      : DEFAULT_CATEGORY_PAGE_CONFIG.borderColor,
   };
 }
 
@@ -1580,6 +1697,11 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       saved?.desktopSideMenuPosition === 'right' ? 'right' : 'left',
     storeThemePresetId: Math.max(1, Math.min(500, Number(saved?.storeThemePresetId || 191))),
     frontPageDesign: sanitizeFrontPageDesign(saved?.frontPageDesign),
+    categoryPageStyleId: Math.max(
+      1,
+      Math.min(200, Number(saved?.categoryPageStyleId || 71)),
+    ),
+    categoryPageConfig: sanitizeCategoryPageConfig(saved?.categoryPageConfig),
     ajaxSearchStyleId: Math.max(1, Math.min(100, Number(saved?.ajaxSearchStyleId || 1))),
     ajaxSearchDesktopPlacement:
       saved?.ajaxSearchDesktopPlacement === 'inside_menu' ||
@@ -1874,8 +1996,13 @@ let pendingExternalSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let latestDbForExternalSync: StoreDatabase | null = null;
 
 function scheduleExternalDbSync(db: StoreDatabase): void {
-  const env = getExternalDbEnvSummary();
-  if (!env.externalConfigured) return;
+  const rep = loadDbReplicationConfig(DATA_DIR);
+  const env = getExternalDbEnvSummary(DATA_DIR);
+  const shouldRun =
+    rep.autoSyncMainToSqlite ||
+    env.externalConfigured ||
+    (rep.autoMirrorBetweenEngines && (rep.mysql.enabled || rep.postgres.enabled));
+  if (!shouldRun) return;
   latestDbForExternalSync = db;
   if (pendingExternalSyncTimer) return;
   pendingExternalSyncTimer = setTimeout(() => {
@@ -3746,8 +3873,25 @@ async function startServer() {
       console.warn('Boot schema sync notice:', err instanceof Error ? err.message : err);
     }
   } else {
+    await pushSnapshotToTargetEngine(DATA_DIR, bootDb, 'sqlite', 'boot');
     writeLatestReadableBackups(DATA_DIR, bootDb);
   }
+  const autoSyncTimer = setInterval(() => {
+    try {
+      const rep = loadDbReplicationConfig(DATA_DIR);
+      const env = getExternalDbEnvSummary(DATA_DIR);
+      if (
+        rep.autoSyncMainToSqlite &&
+        (env.externalConfigured || rep.mysql.enabled || rep.postgres.enabled)
+      ) {
+        const latestDb = loadDatabase();
+        void syncSnapshotToExternalDb(DATA_DIR, latestDb, 'periodic-auto-sync');
+      }
+    } catch {
+      // keep background sync resilient
+    }
+  }, 5 * 60 * 1000);
+  autoSyncTimer.unref?.();
   app.use('/uploads', express.static(UPLOADS_DIR));
 
   // Public Storefront Config (Website Name, Currency, Gateways, Homepage CMS, Categories, Menu, Tax/Shipping/Reviews)
@@ -3767,6 +3911,8 @@ async function startServer() {
       desktopSideMenuPosition: db.settings.desktopSideMenuPosition || 'left',
       storeThemePresetId: db.settings.storeThemePresetId || 191,
       frontPageDesign: db.settings.frontPageDesign || DEFAULT_FRONT_PAGE_DESIGN,
+      categoryPageStyleId: db.settings.categoryPageStyleId || 71,
+      categoryPageConfig: db.settings.categoryPageConfig || DEFAULT_CATEGORY_PAGE_CONFIG,
       storefrontShipping: db.settings.storefrontShipping || DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
       ajaxSearchStyleId: db.settings.ajaxSearchStyleId || 1,
       ajaxSearchDesktopPlacement: db.settings.ajaxSearchDesktopPlacement || 'header_inline',
@@ -7130,6 +7276,14 @@ async function startServer() {
         body.frontPageDesign && typeof body.frontPageDesign === 'object'
           ? sanitizeFrontPageDesign(body.frontPageDesign as Partial<FrontPageDesignConfig>)
           : db.settings.frontPageDesign,
+      categoryPageStyleId:
+        typeof body.categoryPageStyleId === 'number'
+          ? Math.max(1, Math.min(200, body.categoryPageStyleId))
+          : db.settings.categoryPageStyleId,
+      categoryPageConfig:
+        body.categoryPageConfig && typeof body.categoryPageConfig === 'object'
+          ? sanitizeCategoryPageConfig(body.categoryPageConfig as Partial<CategoryPageConfig>)
+          : db.settings.categoryPageConfig,
       ajaxSearchStyleId:
         typeof body.ajaxSearchStyleId === 'number'
           ? Math.max(1, Math.min(100, body.ajaxSearchStyleId))
@@ -7300,9 +7454,90 @@ async function startServer() {
     res.json(getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db));
   });
 
-  app.post('/api/admin/database/test-connection', requireAdmin, async (_req, res) => {
-    const result = await testExternalDbConnection(DATA_DIR);
+  app.post('/api/admin/database/test-connection', requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as {
+      engine?: SupportedDbClient;
+      overrideTarget?: Partial<ExternalDbTargetConfig>;
+    };
+    const result = await testExternalDbConnection(DATA_DIR, {
+      engine:
+        body.engine === 'sqlite' || body.engine === 'mysql' || body.engine === 'postgres'
+          ? body.engine
+          : undefined,
+      overrideTarget: body.overrideTarget,
+    });
     res.json(result);
+  });
+
+  app.get('/api/admin/database/replication-config', requireAdmin, (_req, res) => {
+    res.json({replication: getPublicReplicationView(DATA_DIR)});
+  });
+
+  app.put('/api/admin/database/replication-config', requireAdmin, (req, res) => {
+    const body = (req.body || {}) as {
+      autoSyncMainToSqlite?: boolean;
+      autoMirrorBetweenEngines?: boolean;
+      autoFailoverToSqlite?: boolean;
+      mysql?: Partial<ExternalDbTargetConfig> & {clearPassword?: boolean};
+      postgres?: Partial<ExternalDbTargetConfig> & {clearPassword?: boolean};
+    };
+    saveDbReplicationConfig(DATA_DIR, body);
+    const db = loadDatabase();
+    res.json({
+      ok: true,
+      replication: getPublicReplicationView(DATA_DIR),
+      status: getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db),
+    });
+  });
+
+  app.post('/api/admin/database/cross-sync', requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as {
+      source?: SyncEngineId;
+      targets?: Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'>;
+    };
+    const allowedSources: SyncEngineId[] = ['active_node', 'sqlite', 'mysql', 'postgres', 'local_json'];
+    const allowedTargets: Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'> = [
+      'sqlite',
+      'mysql',
+      'postgres',
+      'local_json',
+    ];
+    const source: SyncEngineId = allowedSources.includes(body.source as SyncEngineId)
+      ? (body.source as SyncEngineId)
+      : 'active_node';
+    const targets = Array.isArray(body.targets)
+      ? body.targets.filter((t): t is 'sqlite' | 'mysql' | 'postgres' | 'local_json' =>
+          allowedTargets.includes(t),
+        )
+      : (['sqlite'] as Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'>);
+
+    if (targets.length === 0) {
+      res.status(400).json({error: 'Select at least one target database to sync or restore.'});
+      return;
+    }
+
+    try {
+      const currentDb = loadDatabase();
+      const result = await syncBetweenEngines({
+        dataDir: DATA_DIR,
+        currentDb,
+        source,
+        targets,
+        mergeSettingsFn: mergeSettings,
+        hydrateProductsFn: hydrateProducts,
+        applyToMemoryAndSaveFn: (nextDb) => {
+          saveDatabase(nextDb);
+        },
+        reason: `cross-sync-${source}`,
+      });
+      const updatedDb = loadDatabase();
+      const status = getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, updatedDb);
+      res.json({...result, status});
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Cross-database sync/restore failed.',
+      });
+    }
   });
 
   app.post('/api/admin/database/sync-upgrade', requireAdmin, async (_req, res) => {

@@ -9,6 +9,7 @@ import type {
   FrontPageShowcaseBandMode,
   ThemeTypographyAndColorConfig,
 } from './storeTypes.ts';
+import {ensureContrastText} from './themeAndBuilder.ts';
 
 export type FrontPageIndustry25Key =
   | 'jordan_streetwear'
@@ -87,6 +88,7 @@ export interface FrontPageTheme500Preset {
   footerStyleId: number;
   buttonStyleId: number;
   productPageStyleId: number;
+  categoryPageStyleId: number;
   productReviewStyleId: number;
   productDescriptionStyleId: number;
   googleReviewStyleId: number;
@@ -1665,9 +1667,30 @@ export const FRONT_PAGE_THEMES_500: FrontPageTheme500Preset[] =
         : (vIdx + bp.preferredArchRotationOffset + bIdx) % PLATFORM_LAYOUT_TEMPLATES_20.length;
       const tpl = PLATFORM_LAYOUT_TEMPLATES_20[templateIdx];
       const accent = pickIndustryTint(bp, tpl.accentSlot);
-      const pal = buildFormulaPalette(bp, tpl, accent);
+      const rawPal = buildFormulaPalette(bp, tpl, accent);
+      const pal = {
+        ...rawPal,
+        announcementTextColor: ensureContrastText(
+          rawPal.announcementBgColor,
+          rawPal.announcementTextColor,
+        ),
+        headerTextColor: ensureContrastText(rawPal.headerBgColor, rawPal.headerTextColor),
+        footerTextColor: ensureContrastText(rawPal.footerBgColor, rawPal.footerTextColor),
+        footerLinkColor: ensureContrastText(rawPal.footerBgColor, rawPal.footerLinkColor, 4.0),
+        h1Color: ensureContrastText(rawPal.pageBgColor, rawPal.h1Color),
+        h2Color: ensureContrastText(rawPal.pageBgColor, rawPal.h2Color),
+        bodyColor: ensureContrastText(rawPal.pageBgColor, rawPal.bodyColor),
+      };
       const displayVariantNum = String(vIdx + 1).padStart(2, '0');
       const cleanVariantTitle = tpl.variantName.replace(/^\d+\s+/, '');
+      const darkCatPaletteIndices = [3, 6, 8];
+      const lightCatPaletteIndices = [0, 1, 2, 4, 5, 7, 9];
+      const catPaletteIdx = tpl.isDark
+        ? darkCatPaletteIndices[(bIdx + vIdx) % darkCatPaletteIndices.length]
+        : lightCatPaletteIndices[(bIdx + vIdx) % lightCatPaletteIndices.length];
+      const categoryPageStyleId = isHeritageDefault
+        ? 71
+        : (templateIdx % 20) * 10 + catPaletteIdx + 1;
 
       return {
         id,
@@ -1689,6 +1712,7 @@ export const FRONT_PAGE_THEMES_500: FrontPageTheme500Preset[] =
         footerStyleId: ((tpl.footerStyleOffset + bIdx - 1) % 100) + 1,
         buttonStyleId: isHeritageDefault ? 1 : ((tpl.buttonStyleOffset + bIdx * 3) % 200) + 1,
         productPageStyleId: isHeritageDefault ? 1 : ((tpl.pdpStyleOffset + bIdx * 2) % 100) + 1,
+        categoryPageStyleId,
         productReviewStyleId: ((id + 6) % 100) + 1,
         productDescriptionStyleId: ((id + 12) % 100) + 1,
         googleReviewStyleId: ((id - 1) % 100) + 1,
@@ -1706,6 +1730,8 @@ export const FRONT_PAGE_THEMES_500: FrontPageTheme500Preset[] =
           cardAspect: tpl.cardAspect,
           cardRadiusPx: tpl.cardRadiusPx,
           gridColumnsDesktop: tpl.gridColumnsDesktop,
+          mobileGridColumns:
+            tpl.gridColumnsDesktop === 2 && tpl.cardStyle === 'fashion_lookbook' ? 1 : 2,
           surfaceElevation: tpl.surfaceElevation,
           sectionRhythm: tpl.sectionRhythm,
         },

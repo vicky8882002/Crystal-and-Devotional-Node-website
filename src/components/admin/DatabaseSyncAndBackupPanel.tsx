@@ -75,6 +75,18 @@ interface PendingRestoreSession {
   summary: BackupInspectSummary;
 }
 
+export interface ReplicationTargetForm {
+  enabled: boolean;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  hasPassword: boolean;
+  ssl: boolean;
+  fromEnv: boolean;
+}
+
 export interface DatabaseStatusPayload {
   activeClient: 'sqlite' | 'mysql' | 'postgres';
   externalConfigured: boolean;
@@ -87,6 +99,16 @@ export interface DatabaseStatusPayload {
   lastUpgradeAt: string | null;
   lastExternalSyncAt: string | null;
   lastExternalSyncError: string | null;
+  lastSqliteMirrorAt?: string | null;
+  failoverNotice?: string | null;
+  replication?: {
+    autoSyncMainToSqlite: boolean;
+    autoMirrorBetweenEngines: boolean;
+    autoFailoverToSqlite: boolean;
+    mysql: Omit<ReplicationTargetForm, 'password'>;
+    postgres: Omit<ReplicationTargetForm, 'password'>;
+    updatedAt: string | null;
+  };
   dataDir: string;
   isInsideRepo: boolean;
   estimatedStorage: {
@@ -433,6 +455,57 @@ export function DatabaseSyncAndBackupPanel({
   const [activeHostingTab, setActiveHostingTab] = useState<HostingGuideId>('cpanel');
   const [copiedSnippetId, setCopiedSnippetId] = useState<string | null>(null);
 
+  const [autoSyncMainToSqlite, setAutoSyncMainToSqlite] = useState(true);
+  const [autoMirrorBetweenEngines, setAutoMirrorBetweenEngines] = useState(true);
+  const [autoFailoverToSqlite, setAutoFailoverToSqlite] = useState(true);
+  const [mysqlTarget, setMysqlTarget] = useState<ReplicationTargetForm>({
+    enabled: false,
+    host: '127.0.0.1',
+    port: 3306,
+    database: '',
+    user: '',
+    password: '',
+    hasPassword: false,
+    ssl: false,
+    fromEnv: false,
+  });
+  const [postgresTarget, setPostgresTarget] = useState<ReplicationTargetForm>({
+    enabled: false,
+    host: '127.0.0.1',
+    port: 5432,
+    database: '',
+    user: '',
+    password: '',
+    hasPassword: false,
+    ssl: false,
+    fromEnv: false,
+  });
+  const [savingReplication, setSavingReplication] = useState(false);
+  const [testingEngine, setTestingEngine] = useState<'sqlite' | 'mysql' | 'postgres' | null>(null);
+  const [syncSource, setSyncSource] = useState<'active_node' | 'sqlite' | 'mysql' | 'postgres'>('active_node');
+  const [syncTargets, setSyncTargets] = useState<Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'>>([
+    'sqlite',
+  ]);
+  const [runningCrossSync, setRunningCrossSync] = useState(false);
+  const [crossSyncResults, setCrossSyncResults] = useState<
+    Array<{target: string; ok: boolean; message: string; latencyMs: number}>
+  >([]);
+
+  const applyStatusReplication = useCallback((payload: DatabaseStatusPayload) => {
+    if (!payload.replication) return;
+    setAutoSyncMainToSqlite(payload.replication.autoSyncMainToSqlite);
+    setAutoMirrorBetweenEngines(payload.replication.autoMirrorBetweenEngines);
+    setAutoFailoverToSqlite(payload.replication.autoFailoverToSqlite);
+    setMysqlTarget((prev) => ({
+      ...payload.replication!.mysql,
+      password: prev.password,
+    }));
+    setPostgresTarget((prev) => ({
+      ...payload.replication!.postgres,
+      password: prev.password,
+    }));
+  }, []);
+
   const loadDbStatus = useCallback(async () => {
     if (!token) return;
     setLoading(true);
@@ -441,12 +514,14 @@ export function DatabaseSyncAndBackupPanel({
         headers: {Authorization: `Bearer ${token}`},
       });
       if (res.ok) {
-        setStatus((await res.json()) as DatabaseStatusPayload);
+        const data = (await res.json()) as DatabaseStatusPayload;
+        setStatus(data);
+        applyStatusReplication(data);
       }
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, applyStatusReplication]);
 
   useEffect(() => {
     void loadDbStatus();
@@ -509,16 +584,39 @@ export function DatabaseSyncAndBackupPanel({
     }
   }
 
-  async function handleTestDbConnection() {
-    setTestingConn(true);
+  async function handleTestDbConnection(engine?: 'sqlite' | 'mysql' | 'postgres') {
+    if (engine) setTestingEngine(engine);
+    else setTestingConn(true);
     onError('');
     try {
+      const overrideTarget =
+        engine === 'mysql'
+          ? {
+              host: mysqlTarget.host,
+              port: mysqlTarget.port,
+              database: mysqlTarget.database,
+              user: mysqlTarget.user,
+              password: mysqlTarget.password || undefined,
+              ssl: mysqlTarget.ssl,
+            }
+          : engine === 'postgres'
+            ? {
+                host: postgresTarget.host,
+                port: postgresTarget.port,
+                database: postgresTarget.database,
+                user: postgresTarget.user,
+                password: postgresTarget.password || undefined,
+                ssl: postgresTarget.ssl,
+              }
+            : undefined;
+
       const res = await fetch('/api/admin/database/test-connection', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
+        body: JSON.stringify(engine ? {engine, overrideTarget} : {}),
       });
       const data = await res.json();
       setConnResult(data);
@@ -529,7 +627,117 @@ export function DatabaseSyncAndBackupPanel({
       }
     } finally {
       setTestingConn(false);
+      setTestingEngine(null);
     }
+  }
+
+  async function handleSaveReplicationConfig() {
+    setSavingReplication(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/database/replication-config', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          autoSyncMainToSqlite,
+          autoMirrorBetweenEngines,
+          autoFailoverToSqlite,
+          mysql: {
+            enabled: mysqlTarget.enabled,
+            host: mysqlTarget.host,
+            port: Number(mysqlTarget.port) || 3306,
+            database: mysqlTarget.database,
+            user: mysqlTarget.user,
+            ...(mysqlTarget.password ? {password: mysqlTarget.password} : {}),
+            ssl: mysqlTarget.ssl,
+          },
+          postgres: {
+            enabled: postgresTarget.enabled,
+            host: postgresTarget.host,
+            port: Number(postgresTarget.port) || 5432,
+            database: postgresTarget.database,
+            user: postgresTarget.user,
+            ...(postgresTarget.password ? {password: postgresTarget.password} : {}),
+            ssl: postgresTarget.ssl,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onError(data.error || 'Could not save multi-database sync settings.');
+        return;
+      }
+      if (data.status) {
+        setStatus(data.status as DatabaseStatusPayload);
+        applyStatusReplication(data.status as DatabaseStatusPayload);
+      }
+      setMysqlTarget((p) => ({...p, password: ''}));
+      setPostgresTarget((p) => ({...p, password: ''}));
+      onFeedback('Multi-database auto-sync & failover settings saved safely.');
+    } catch {
+      onError('Failed to save multi-database sync configuration.');
+    } finally {
+      setSavingReplication(false);
+    }
+  }
+
+  async function handleRunCrossSync(
+    sourceOverride?: 'active_node' | 'sqlite' | 'mysql' | 'postgres',
+    targetsOverride?: Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'>,
+  ) {
+    const src = sourceOverride || syncSource;
+    const tgts = targetsOverride || syncTargets;
+    if (tgts.length === 0) {
+      onError('Select at least one target database to sync or restore.');
+      return;
+    }
+    setRunningCrossSync(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/database/cross-sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({source: src, targets: tgts}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onError(data.error || 'Cross-database sync failed.');
+        return;
+      }
+      setCrossSyncResults(data.results || []);
+      if (data.status) {
+        setStatus(data.status as DatabaseStatusPayload);
+        applyStatusReplication(data.status as DatabaseStatusPayload);
+      } else {
+        await loadDbStatus();
+      }
+      const okCount = (data.results || []).filter((r: {ok: boolean}) => r.ok).length;
+      const totalCount = (data.results || []).length;
+      if (data.ok) {
+        onFeedback(
+          `Cross-DB sync complete (${src.toUpperCase()} -> ${tgts.join(', ').toUpperCase()})! Pre-sync safety backup: ${data.safetyBackup?.jsonFile}.`,
+        );
+        onDataRestored?.();
+      } else {
+        onError(
+          `Synced ${okCount}/${totalCount} target(s). Check per-engine status details below.`,
+        );
+      }
+    } catch {
+      onError('Cross-database sync request failed.');
+    } finally {
+      setRunningCrossSync(false);
+    }
+  }
+
+  function toggleCrossTarget(t: 'sqlite' | 'mysql' | 'postgres' | 'local_json') {
+    setSyncTargets((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
   }
 
   async function inspectBackupContent(
@@ -666,12 +874,12 @@ export function DatabaseSyncAndBackupPanel({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={handleTestDbConnection}
+              onClick={() => void handleTestDbConnection()}
               disabled={testingConn}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#FAF7F2] border border-[#CDBEAA] hover:bg-[#F3ECE1] rounded-md cursor-pointer"
             >
               <Server className="w-4 h-4 text-[#7A241D]" />
-              <span>{testingConn ? 'Testing...' : 'Test DB Connection'}</span>
+              <span>{testingConn ? 'Testing...' : 'Test Active DB'}</span>
             </button>
             <button
               type="button"
@@ -709,6 +917,15 @@ export function DatabaseSyncAndBackupPanel({
           </div>
         )}
 
+        {status?.failoverNotice && (
+          <div className="p-3 rounded-lg border border-[#E7C686] bg-[#FFF9ED] text-xs text-[#5E4313] flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-[#B7791F]" />
+            <span>
+              <strong>SQLite Failover Guard Active:</strong> {status.failoverNotice}
+            </span>
+          </div>
+        )}
+
         {loading && !status ? (
           <p className="text-xs text-[#6B5E52]">Loading database diagnostics...</p>
         ) : (
@@ -721,7 +938,7 @@ export function DatabaseSyncAndBackupPanel({
                   </p>
                   <p className="text-sm font-bold text-[#1F1A16] mt-1 uppercase">
                     {status.activeClient === 'sqlite'
-                      ? 'SQLite 3 WAL (Built-in)'
+                      ? 'SQLite 3 WAL (DatabaseLite)'
                       : status.activeClient === 'mysql'
                         ? 'MySQL / MariaDB'
                         : 'PostgreSQL'}
@@ -733,15 +950,15 @@ export function DatabaseSyncAndBackupPanel({
 
                 <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
                   <p className="text-[11px] uppercase tracking-wide text-[#6B5E52] font-semibold">
-                    Schema &amp; Safe Sync
+                    SQLite DatabaseLite Mirror
                   </p>
-                  <p className="text-sm font-bold text-[#1F1A16] mt-1 font-mono-tabular">
-                    {status.savedSchemaVersion || status.schemaVersion}
+                  <p className="text-sm font-bold text-[#2E6F40] mt-1">
+                    {autoSyncMainToSqlite ? 'Auto-Sync ON' : 'Manual Sync'}
                   </p>
                   <p className="text-[11px] text-[#6B5E52] mt-0.5">
-                    {status.lastUpgradeAt
-                      ? `Synced ${new Date(status.lastUpgradeAt).toLocaleString()}`
-                      : 'Ready for sync'}
+                    {status.lastSqliteMirrorAt
+                      ? `Mirrored ${new Date(status.lastSqliteMirrorAt).toLocaleString()}`
+                      : `Schema ${status.savedSchemaVersion || status.schemaVersion}`}
                   </p>
                 </div>
 
@@ -771,7 +988,7 @@ export function DatabaseSyncAndBackupPanel({
                   </p>
                   <p className="text-xs font-bold text-[#1F1A16] mt-1">
                     {status.activeClient !== 'sqlite'
-                      ? 'Protected (External SQL Server)'
+                      ? 'Protected (External SQL + SQLite Mirror)'
                       : status.isInsideRepo
                         ? 'Local Repo Folder (Use STORE_DATA_DIR)'
                         : 'Protected (External Data Dir)'}
@@ -792,13 +1009,451 @@ export function DatabaseSyncAndBackupPanel({
                     the repository directory (<code className="font-mono-tabular">{status.dataDir}</code>).
                     If GitHub import overwrites project files, it replaces <code className="font-mono-tabular">./data/</code> unless you either:
                     (1) set <code className="font-mono-tabular">STORE_DATA_DIR=/home/user/advitya-data</code> outside the Git folder on your server/Docker volume, OR
-                    (2) set <code className="font-mono-tabular">DB_CLIENT=mysql</code> (or <code className="font-mono-tabular">postgres</code>) in <code className="font-mono-tabular">.env</code>.
+                    (2) configure MySQL / PostgreSQL below + keep SQLite auto-sync enabled.
                   </p>
                 </div>
               )}
             </>
           )
         )}
+      </div>
+
+      {/* 1B. Cross-Database Auto-Sync (MySQL <-> PostgreSQL <-> SQLite DatabaseLite) & Disaster Recovery */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#EFE6D8] pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Layers className="w-5 h-5 text-[#7A241D]" />
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Multi-Engine Auto-Sync (MySQL &harr; PostgreSQL &harr; SQLite DatabaseLite) &amp; Disaster Restore
+              </h2>
+            </div>
+            <p className="text-xs text-[#6B5E52]">
+              Automatically mirrors live writes from MySQL or PostgreSQL into built-in Node.js{' '}
+              <strong>SQLite DatabaseLite (store.db)</strong> so your store survives database corruption or downtime.
+              Supports <strong>MySQL 5.7 / 8.0 / 8.4 / 9.x (caching_sha2_password + allowPublicKeyRetrieval fixed)</strong>,{' '}
+              <strong>MariaDB 10+</strong>, and <strong>PostgreSQL 12–17+</strong>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSaveReplicationConfig()}
+            disabled={savingReplication}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#5E1A15] rounded-md cursor-pointer shrink-0"
+          >
+            <Check className="w-4 h-4" />
+            <span>{savingReplication ? 'Saving DB Config...' : 'Save Multi-DB Sync Settings'}</span>
+          </button>
+        </div>
+
+        {/* Auto-Sync Toggles */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoSyncMainToSqlite}
+              onChange={(e) => setAutoSyncMainToSqlite(e.target.checked)}
+              className="mt-0.5 accent-[#7A241D]"
+            />
+            <div>
+              <span className="font-bold text-[#1F1A16] block">
+                Auto-Sync Main DB &rarr; SQLite DatabaseLite
+              </span>
+              <span className="text-[11px] text-[#6B5E52]">
+                Every change in MySQL/PostgreSQL auto-syncs into local Node SQLite WAL (store.db).
+              </span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoMirrorBetweenEngines}
+              onChange={(e) => setAutoMirrorBetweenEngines(e.target.checked)}
+              className="mt-0.5 accent-[#7A241D]"
+            />
+            <div>
+              <span className="font-bold text-[#1F1A16] block">
+                Live Cross-Engine Mirroring (MySQL &harr; PG)
+              </span>
+              <span className="text-[11px] text-[#6B5E52]">
+                Automatically pushes updates to both MySQL and PostgreSQL when enabled below.
+              </span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoFailoverToSqlite}
+              onChange={(e) => setAutoFailoverToSqlite(e.target.checked)}
+              className="mt-0.5 accent-[#7A241D]"
+            />
+            <div>
+              <span className="font-bold text-[#1F1A16] block">
+                Corruption / Downtime Failover Guard
+              </span>
+              <span className="text-[11px] text-[#6B5E52]">
+                Keeps storefront serving from SQLite DatabaseLite if external SQL crashes.
+              </span>
+            </div>
+          </label>
+        </div>
+
+        {/* MySQL + PostgreSQL Target Connection Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          {/* MySQL Card */}
+          <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#1F1A16]">
+                  MySQL 5.7 – 9.x / MariaDB Target
+                </h3>
+                <p className="text-[11px] text-[#2E6F40]">
+                  allowPublicKeyRetrieval + TLS auto-fallback enabled
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1F1A16] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mysqlTarget.enabled}
+                  onChange={(e) => setMysqlTarget((p) => ({...p, enabled: e.target.checked}))}
+                  className="accent-[#7A241D]"
+                />
+                <span>Auto-Mirror</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Host
+                </label>
+                <input
+                  type="text"
+                  value={mysqlTarget.host}
+                  onChange={(e) => setMysqlTarget((p) => ({...p, host: e.target.value}))}
+                  placeholder="127.0.0.1"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Port
+                </label>
+                <input
+                  type="number"
+                  value={mysqlTarget.port}
+                  onChange={(e) =>
+                    setMysqlTarget((p) => ({...p, port: Number(e.target.value) || 3306}))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Database Name
+                </label>
+                <input
+                  type="text"
+                  value={mysqlTarget.database}
+                  onChange={(e) => setMysqlTarget((p) => ({...p, database: e.target.value}))}
+                  placeholder="advitya_mysql"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Username
+                </label>
+                <input
+                  type="text"
+                  value={mysqlTarget.user}
+                  onChange={(e) => setMysqlTarget((p) => ({...p, user: e.target.value}))}
+                  placeholder="root / db_user"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Password {mysqlTarget.hasPassword ? '(Saved on Server)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={mysqlTarget.password}
+                  onChange={(e) => setMysqlTarget((p) => ({...p, password: e.target.value}))}
+                  placeholder={mysqlTarget.hasPassword ? '•••••••• (saved)' : 'Enter MySQL password'}
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mysqlTarget.ssl}
+                    onChange={(e) => setMysqlTarget((p) => ({...p, ssl: e.target.checked}))}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Require TLS/SSL</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={testingEngine === 'mysql'}
+                  onClick={() => void handleTestDbConnection('mysql')}
+                  className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] font-semibold text-[#1F1A16] cursor-pointer"
+                >
+                  {testingEngine === 'mysql' ? 'Testing...' : 'Test MySQL'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* PostgreSQL Card */}
+          <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#1F1A16]">
+                  PostgreSQL 12 – 17+ Target
+                </h3>
+                <p className="text-[11px] text-[#2E6F40]">
+                  ACID mirror &amp; automatic pg_hba TLS retry
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1F1A16] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={postgresTarget.enabled}
+                  onChange={(e) => setPostgresTarget((p) => ({...p, enabled: e.target.checked}))}
+                  className="accent-[#7A241D]"
+                />
+                <span>Auto-Mirror</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Host
+                </label>
+                <input
+                  type="text"
+                  value={postgresTarget.host}
+                  onChange={(e) => setPostgresTarget((p) => ({...p, host: e.target.value}))}
+                  placeholder="127.0.0.1"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Port
+                </label>
+                <input
+                  type="number"
+                  value={postgresTarget.port}
+                  onChange={(e) =>
+                    setPostgresTarget((p) => ({...p, port: Number(e.target.value) || 5432}))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Database Name
+                </label>
+                <input
+                  type="text"
+                  value={postgresTarget.database}
+                  onChange={(e) => setPostgresTarget((p) => ({...p, database: e.target.value}))}
+                  placeholder="advitya_postgres"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Username
+                </label>
+                <input
+                  type="text"
+                  value={postgresTarget.user}
+                  onChange={(e) => setPostgresTarget((p) => ({...p, user: e.target.value}))}
+                  placeholder="postgres / pg_user"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase text-[#6B5E52] mb-1">
+                  Password {postgresTarget.hasPassword ? '(Saved on Server)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={postgresTarget.password}
+                  onChange={(e) => setPostgresTarget((p) => ({...p, password: e.target.value}))}
+                  placeholder={postgresTarget.hasPassword ? '•••••••• (saved)' : 'Enter PostgreSQL password'}
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D5C6B2] bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={postgresTarget.ssl}
+                    onChange={(e) => setPostgresTarget((p) => ({...p, ssl: e.target.checked}))}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Require TLS/SSL</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={testingEngine === 'postgres'}
+                  onClick={() => void handleTestDbConnection('postgres')}
+                  className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] font-semibold text-[#1F1A16] cursor-pointer"
+                >
+                  {testingEngine === 'postgres' ? 'Testing...' : 'Test Postgres'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* One-Click Sync + Single/All Database Restore Matrix */}
+        <div className="p-4 rounded-xl bg-[#FDF9F1] border border-[#E4D9C8] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F1A16]">
+                Cross-Engine Sync &amp; Single / All Database Recovery
+              </h3>
+              <p className="text-[11px] text-[#6B5E52]">
+                Choose a clean source database (e.g. MySQL, PostgreSQL, or Node SQLite DatabaseLite) and restore a single DB or all databases together.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button
+                type="button"
+                disabled={runningCrossSync}
+                onClick={() =>
+                  void handleRunCrossSync('active_node', ['sqlite', 'mysql', 'postgres'])
+                }
+                className="px-3 py-1.5 rounded bg-[#2E6F40] hover:bg-[#235631] text-white font-semibold cursor-pointer"
+              >
+                Sync All Together (SQLite + MySQL + PG)
+              </button>
+              <button
+                type="button"
+                disabled={runningCrossSync}
+                onClick={() =>
+                  void handleRunCrossSync('sqlite', ['local_json', 'mysql', 'postgres'])
+                }
+                className="px-3 py-1.5 rounded border border-[#7A241D] bg-white hover:bg-[#FDF2F2] text-[#7A241D] font-semibold cursor-pointer"
+              >
+                Restore All from SQLite DatabaseLite
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
+            <div className="md:col-span-4">
+              <label className="block text-[10px] font-bold uppercase text-[#6B5E52] mb-1">
+                1. Source Database (Read Clean Copy From)
+              </label>
+              <select
+                value={syncSource}
+                onChange={(e) =>
+                  setSyncSource(e.target.value as 'active_node' | 'sqlite' | 'mysql' | 'postgres')
+                }
+                className="w-full px-3 py-2 rounded border border-[#CDBEAA] bg-white text-[#1F1A16] font-semibold"
+              >
+                <option value="active_node">Live Active Node Store</option>
+                <option value="sqlite">SQLite DatabaseLite (store.db)</option>
+                <option value="mysql">MySQL / MariaDB Server</option>
+                <option value="postgres">PostgreSQL Server</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-5">
+              <span className="block text-[10px] font-bold uppercase text-[#6B5E52] mb-1">
+                2. Target Database(s) to Restore / Sync (Pick One or All)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    {id: 'sqlite', label: 'SQLite DatabaseLite'},
+                    {id: 'local_json', label: 'Node JSON + CSV'},
+                    {id: 'mysql', label: 'MySQL'},
+                    {id: 'postgres', label: 'PostgreSQL'},
+                  ] as const
+                ).map((item) => {
+                  const checked = syncTargets.includes(item.id);
+                  return (
+                    <label
+                      key={item.id}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border cursor-pointer font-medium ${
+                        checked
+                          ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                          : 'bg-white text-[#1F1A16] border-[#CDBEAA]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleCrossTarget(item.id)}
+                        className="accent-white"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="md:col-span-3 flex md:justify-end">
+              <button
+                type="button"
+                disabled={runningCrossSync || syncTargets.length === 0}
+                onClick={() => void handleRunCrossSync()}
+                className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-[#7A241D] hover:bg-[#5E1A15] disabled:opacity-45 text-white font-semibold cursor-pointer"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${runningCrossSync ? 'animate-spin' : ''}`} />
+                <span>
+                  {runningCrossSync
+                    ? 'Syncing...'
+                    : `Restore / Sync (${syncTargets.length})`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {crossSyncResults.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+              {crossSyncResults.map((r) => (
+                <div
+                  key={r.target}
+                  className={`p-2.5 rounded-lg border text-[11px] ${
+                    r.ok
+                      ? 'bg-[#EDF7F0] border-[#A7D7B5] text-[#1F4E2D]'
+                      : 'bg-[#FDF2F2] border-[#E7B5B5] text-[#7A241D]'
+                  }`}
+                >
+                  <p className="font-bold uppercase">
+                    {r.target} · {r.ok ? 'OK' : 'Error'} ({r.latencyMs}ms)
+                  </p>
+                  <p className="mt-0.5 leading-snug">{r.message}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2. Whole-Website JSON & CSV Backup Download + Interactive Selective Restore */}

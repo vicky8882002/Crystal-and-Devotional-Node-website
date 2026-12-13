@@ -29,6 +29,7 @@ import {
   type PlatformInspirationFamilyKey,
 } from '../../lib/frontPageThemes500.ts';
 import {
+  DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_FRONT_PAGE_DESIGN,
   type FrontPageCardStyleMode,
   type FrontPageCategoryNavMode,
@@ -49,6 +50,7 @@ import {
   OFFWHITE_EMERALD_GOLD_PDP_COLORS,
   OFFWHITE_EMERALD_GOLD_THEME_PRESET,
   THEME_COLOR_OVERRIDE_KEYS,
+  ensureContrastText,
   isThemeFieldOverridden,
 } from '../../lib/themeAndBuilder.ts';
 import {ResilientImage} from '../ResilientImage.tsx';
@@ -131,7 +133,7 @@ function DemoScreenMockup({
           <span
             style={{
               backgroundColor: th.primaryAccentColor,
-              color: '#FFFFFF',
+              color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
             }}
             className="px-1.5 py-0.5 rounded text-[8px] font-bold"
           >
@@ -256,8 +258,11 @@ function DemoScreenMockup({
                     {preset.sampleStoreName}
                   </p>
                   <span
-                    style={{backgroundColor: th.primaryAccentColor}}
-                    className="inline-block px-2 py-0.5 rounded text-[7px] font-bold text-white"
+                    style={{
+                      backgroundColor: th.primaryAccentColor,
+                      color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                    }}
+                    className="inline-block px-2 py-0.5 rounded text-[7px] font-bold"
                   >
                     Explore Campaign
                   </span>
@@ -276,20 +281,23 @@ function DemoScreenMockup({
                   } p-2 flex flex-col justify-center gap-1 border`}
                 >
                   <span
-                    style={{color: th.primaryAccentColor}}
+                    style={{color: ensureContrastText(th.surfaceBgColor, th.primaryAccentColor, 3.2)}}
                     className="text-[7px] font-bold uppercase tracking-wider truncate"
                   >
                     {preset.platformLabel}
                   </span>
                   <p
-                    style={{color: th.h1Color}}
+                    style={{color: ensureContrastText(th.surfaceBgColor, th.h1Color)}}
                     className={`${compact ? 'text-[10px]' : 'text-base'} font-bold leading-tight line-clamp-2`}
                   >
                     {preset.sampleTagline}
                   </p>
                   <div className="pt-0.5">
                     <span
-                      style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
+                      style={{
+                        backgroundColor: th.primaryAccentColor,
+                        color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                      }}
                       className="inline-block px-2 py-0.5 rounded text-[7px] font-bold"
                     >
                       Shop Now
@@ -330,7 +338,10 @@ function DemoScreenMockup({
                     key={lbl}
                     style={
                       i === 0
-                        ? {backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}
+                        ? {
+                            backgroundColor: th.primaryAccentColor,
+                            color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                          }
                         : {borderColor: th.headerBorderColor}
                     }
                     className={`px-1.5 py-0.5 rounded ${i === 0 ? '' : 'border opacity-75'}`}
@@ -359,19 +370,25 @@ function DemoScreenMockup({
                     />
                   </div>
                   <div className="p-1.5 space-y-0.5">
-                    <p style={{color: th.h2Color}} className="text-[7px] font-bold truncate">
+                    <p
+                      style={{color: ensureContrastText(th.surfaceBgColor, th.h2Color)}}
+                      className="text-[7px] font-bold truncate"
+                    >
                       Item #{idx + 1}
                     </p>
                     <div className="flex items-center justify-between">
                       <span
-                        style={{color: th.primaryAccentColor}}
+                        style={{color: ensureContrastText(th.surfaceBgColor, th.primaryAccentColor, 3.2)}}
                         className="text-[7px] font-bold tabular-nums"
                       >
                         ₹{(1299 + idx * 450).toLocaleString('en-IN')}
                       </span>
                       {!compact && (
                         <span
-                          style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
+                          style={{
+                            backgroundColor: th.primaryAccentColor,
+                            color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                          }}
                           className="px-1.5 py-0.5 rounded text-[6px] font-bold"
                         >
                           Buy
@@ -486,13 +503,19 @@ function DemoScreenMockup({
               </div>
               <div className="flex gap-1.5">
                 <span
-                  style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
+                  style={{
+                    backgroundColor: th.primaryAccentColor,
+                    color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                  }}
                   className="flex-1 text-center py-1 rounded text-[8px] font-bold"
                 >
                   Add to Bag
                 </span>
                 <span
-                  style={{borderColor: th.primaryAccentColor, color: th.h1Color}}
+                  style={{
+                    borderColor: th.primaryAccentColor,
+                    color: ensureContrastText(th.surfaceBgColor, th.h1Color),
+                  }}
                   className="flex-1 text-center py-1 rounded border text-[8px] font-bold"
                 >
                   Buy Now
@@ -508,7 +531,10 @@ function DemoScreenMockup({
               style={{backgroundColor: th.surfaceBgColor, borderColor: th.headerBorderColor, borderRadius: radius}}
               className="col-span-7 border p-2 space-y-1.5"
             >
-              <p style={{color: th.h2Color}} className="text-[9px] font-bold">
+              <p
+                style={{color: ensureContrastText(th.surfaceBgColor, th.h2Color)}}
+                className="text-[9px] font-bold"
+              >
                 {slide.screenType === 'checkout' ? 'Zone & Multi-Currency Checkout' : 'Slide-Out Cart Drawer'}
               </p>
               <div className="flex items-center gap-2">
@@ -531,12 +557,18 @@ function DemoScreenMockup({
               <div className="space-y-0.5">
                 <p className="font-bold">Summary</p>
                 <p className="opacity-80 tabular-nums">Shipping: FREE / Best Rate</p>
-                <p style={{color: th.primaryAccentColor}} className="font-bold tabular-nums">
+                <p
+                  style={{color: ensureContrastText(th.surfaceBgColor, th.primaryAccentColor, 3.2)}}
+                  className="font-bold tabular-nums"
+                >
                   Total: ₹2,499
                 </p>
               </div>
               <span
-                style={{backgroundColor: th.primaryAccentColor, color: '#FFFFFF'}}
+                style={{
+                  backgroundColor: th.primaryAccentColor,
+                  color: ensureContrastText(th.primaryAccentColor, '#FFFFFF'),
+                }}
                 className="block text-center py-1 rounded font-bold"
               >
                 Checkout
@@ -742,6 +774,13 @@ export function FrontPageTheme500Tab({
       productPageStyleId: preset.productPageStyleId,
       productReviewStyleId: preset.productReviewStyleId,
       productDescriptionStyleId: preset.productDescriptionStyleId,
+      categoryPageStyleId: preset.categoryPageStyleId,
+      categoryPageConfig: {
+        ...DEFAULT_CATEGORY_PAGE_CONFIG,
+        ...(settings.categoryPageConfig || {}),
+        mobileColumns: preset.frontPageDesign.mobileGridColumns === 2 ? 2 : 1,
+        ...(forceResetOverrides ? {customColorsEnabled: false} : {}),
+      },
       theme: mergedTheme,
       ...(forceResetOverrides
         ? {
@@ -1064,6 +1103,24 @@ export function FrontPageTheme500Tab({
               <option value="3">3 Columns (Boutique)</option>
               <option value="4">4 Columns (Flagship)</option>
               <option value="5">5 Columns (Amazon Dense)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+              Mobile Grid Columns
+            </label>
+            <select
+              value={String(currentDesign.mobileGridColumns || 1)}
+              onChange={(e) =>
+                updateFrontPageDesign({
+                  mobileGridColumns: e.target.value === '2' ? 2 : 1,
+                })
+              }
+              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-medium"
+            >
+              <option value="1">1 Column (Full Mobile Card)</option>
+              <option value="2">2 Columns (Compact Marketplace)</option>
             </select>
           </div>
 

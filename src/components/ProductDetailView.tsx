@@ -970,8 +970,15 @@ export function ProductDetailView({
 
           {/* Digital / Downloadable Info Banner */}
           {(product.productType === 'downloadable' || product.productType === 'virtual') && (
-            <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#DFC48C] flex items-center gap-3 text-xs text-[#4A3F35]">
-              <Download className="w-4 h-4 text-[#7A241D] shrink-0" />
+            <div
+              style={{
+                backgroundColor: pdpPal.surface,
+                borderColor: pdpPal.border,
+                color: pdpPal.text,
+              }}
+              className="p-3.5 rounded-lg border flex items-center gap-3 text-xs"
+            >
+              <Download className="w-4 h-4 shrink-0" style={{color: pdpPal.accent}} />
               <span>
                 <strong>Digital / Virtual Delivery:</strong> Instant download link unlocked after
                 order confirmation
@@ -983,15 +990,25 @@ export function ProductDetailView({
 
           {/* WordPress-Style Option Groups (Size, Color, Swatches) & Variation Dropdowns */}
           {(selectableAttributes.length > 0 || enabledVariants.length > 0) && (
-            <div className="bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl p-4 space-y-4">
+            <div
+              style={{
+                backgroundColor: pdpPal.surface,
+                borderColor: pdpPal.border,
+                color: pdpPal.text,
+              }}
+              className="border rounded-xl p-4 space-y-4"
+            >
               {selectableAttributes.length > 0 ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
+                    <p
+                      style={{color: pdpPal.muted}}
+                      className="text-xs font-semibold uppercase tracking-wider"
+                    >
                       Select Options (Auto-updates image &amp; variation price)
                     </p>
                     {customVariantLabel && (
-                      <span className="text-[11px] font-semibold text-[#7A241D]">
+                      <span style={{color: pdpPal.accent}} className="text-[11px] font-semibold">
                         {customVariantLabel}
                       </span>
                     )}
@@ -1010,15 +1027,20 @@ export function ProductDetailView({
                     return (
                       <div key={attr.name} className="space-y-2">
                         <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
-                          <label className="font-semibold text-[#1F1A16] flex items-center gap-2">
+                          <label
+                            style={{color: pdpPal.text}}
+                            className="font-semibold flex items-center gap-2"
+                          >
                             <span>{attr.name}:</span>
                             {chosenTerm?.colorCode && (
                               <span
-                                className="inline-block w-3.5 h-3.5 rounded-full border border-[#1F1A16]/25"
+                                className="inline-block w-3.5 h-3.5 rounded-full border border-current/25"
                                 style={{backgroundColor: chosenTerm.colorCode}}
                               />
                             )}
-                            <span className="text-[#7A241D] font-bold">{chosenVal}</span>
+                            <span style={{color: pdpPal.accent}} className="font-bold">
+                              {chosenVal}
+                            </span>
                           </label>
                           <div className="flex items-center gap-2.5">
                             {attr.sizeChart?.enabled &&
@@ -1033,13 +1055,18 @@ export function ProductDetailView({
                                       highlightValue: chosenVal,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#B58938] text-[11px] font-semibold text-[#7A241D] hover:bg-[#FFF8EC] transition-colors cursor-pointer"
+                                  style={{
+                                    backgroundColor: pdpPal.bg,
+                                    borderColor: pdpPal.accent,
+                                    color: pdpPal.accent,
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-semibold transition-colors cursor-pointer"
                                 >
                                   <Ruler className="w-3 h-3" />
                                   <span>Size Chart</span>
                                 </button>
                               )}
-                            <span className="text-[11px] text-[#8C7E70]">
+                            <span style={{color: pdpPal.muted}} className="text-[11px]">
                               {terms.length} option{terms.length === 1 ? '' : 's'}
                             </span>
                           </div>
@@ -1050,7 +1077,12 @@ export function ProductDetailView({
                             aria-label={`Select ${attr.name}`}
                             value={chosenVal}
                             onChange={(e) => handleSelectOptionValue(attr.name, e.target.value)}
-                            className="w-full px-3.5 py-2.5 text-sm font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] focus:outline-none focus:border-[#7A241D] cursor-pointer"
+                            style={{
+                              backgroundColor: pdpPal.bg,
+                              borderColor: pdpPal.border,
+                              color: pdpPal.text,
+                            }}
+                            className="w-full px-3.5 py-2.5 text-sm font-medium border rounded-md focus:outline-none cursor-pointer"
                           >
                             {terms.map((term) => (
                               <option key={term.label} value={term.label}>
@@ -1074,11 +1106,20 @@ export function ProductDetailView({
                                   type="button"
                                   onClick={() => handleSelectOptionValue(attr.name, term.label)}
                                   title={term.label}
-                                  className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs transition-all cursor-pointer ${
+                                  style={
                                     isActive
-                                      ? 'bg-[#F8F2E6] border-[#7A241D] ring-1 ring-[#7A241D] font-semibold text-[#1F1A16]'
-                                      : 'bg-white border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
-                                  }`}
+                                      ? {
+                                          backgroundColor: pdpPal.accent,
+                                          borderColor: pdpPal.accent,
+                                          color: pdpPal.accentText,
+                                        }
+                                      : {
+                                          backgroundColor: pdpPal.bg,
+                                          borderColor: pdpPal.border,
+                                          color: pdpPal.text,
+                                        }
+                                  }
+                                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs transition-all font-medium cursor-pointer"
                                 >
                                   {term.imageUrl ? (
                                     <span className="w-6 h-6 rounded overflow-hidden border border-[#E4D9C8] shrink-0">
@@ -1111,15 +1152,23 @@ export function ProductDetailView({
                   })}
 
                   {enabledVariants.length > 0 && !matchedVariantByOptions && (
-                    <div className="pt-2 border-t border-[#E4D9C8] space-y-1.5">
-                      <label className="block text-xs font-semibold text-[#4A3F35]">
+                    <div
+                      style={{borderColor: pdpPal.border}}
+                      className="pt-2 border-t space-y-1.5"
+                    >
+                      <label style={{color: pdpPal.text}} className="block text-xs font-semibold">
                         Edition / Package
                       </label>
                       <select
                         aria-label="Select Variation"
                         value={activeVariant?.id || ''}
                         onChange={(e) => handleSelectVariant(e.target.value)}
-                        className="w-full px-3.5 py-2 text-xs font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] cursor-pointer"
+                        style={{
+                          backgroundColor: pdpPal.bg,
+                          borderColor: pdpPal.border,
+                          color: pdpPal.text,
+                        }}
+                        className="w-full px-3.5 py-2 text-xs font-medium border rounded-md cursor-pointer"
                       >
                         {enabledVariants.map((variant) => (
                           <option key={variant.id} value={variant.id}>
@@ -1135,14 +1184,22 @@ export function ProductDetailView({
                 </>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
+                  <p
+                    style={{color: pdpPal.muted}}
+                    className="text-xs font-semibold uppercase tracking-wider"
+                  >
                     Select Option / Variation (Auto-updates gallery &amp; stock)
                   </p>
                   <select
                     aria-label="Select Variation"
                     value={activeVariant?.id || ''}
                     onChange={(e) => handleSelectVariant(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-medium bg-white border border-[#CDBEAA] rounded-md text-[#1F1A16] focus:outline-none focus:border-[#7A241D] cursor-pointer"
+                    style={{
+                      backgroundColor: pdpPal.bg,
+                      borderColor: pdpPal.border,
+                      color: pdpPal.text,
+                    }}
+                    className="w-full px-3.5 py-2.5 text-sm font-medium border rounded-md focus:outline-none cursor-pointer"
                   >
                     {enabledVariants.map((variant) => (
                       <option key={variant.id} value={variant.id}>
@@ -1162,23 +1219,34 @@ export function ProductDetailView({
                           key={variant.id}
                           type="button"
                           onClick={() => handleSelectVariant(variant.id)}
-                          className={`text-left px-3.5 py-2.5 rounded-md border text-xs transition-colors cursor-pointer ${
+                          style={
                             active
-                              ? 'bg-[#F8F2E6] border-[#7A241D] text-[#1F1A16] font-semibold'
-                              : 'bg-white border-[#E4D9C8] text-[#4A3F35] hover:border-[#9A6F26]'
+                              ? {
+                                  backgroundColor: pdpPal.accent,
+                                  borderColor: pdpPal.accent,
+                                  color: pdpPal.accentText,
+                                }
+                              : {
+                                  backgroundColor: pdpPal.bg,
+                                  borderColor: pdpPal.border,
+                                  color: pdpPal.text,
+                                }
+                          }
+                          className={`text-left px-3.5 py-2.5 rounded-md border text-xs transition-colors cursor-pointer ${
+                            active ? 'font-semibold' : ''
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="flex items-center gap-2 min-w-0">
                               {variant.colorCode && (
                                 <span
-                                  className="w-3.5 h-3.5 rounded-full border border-[#1F1A16]/25 shrink-0"
+                                  className="w-3.5 h-3.5 rounded-full border border-current/25 shrink-0"
                                   style={{backgroundColor: variant.colorCode}}
                                 />
                               )}
                               <span className="truncate">{variant.label}</span>
                             </span>
-                            <span className="tabular-nums text-[#6B5E52] shrink-0">
+                            <span className="tabular-nums opacity-85 shrink-0">
                               {variant.priceDelta === 0
                                 ? 'Base'
                                 : variant.priceDelta > 0
@@ -1187,7 +1255,7 @@ export function ProductDetailView({
                             </span>
                           </div>
                           {typeof variant.stock === 'number' && (
-                            <p className="text-[10px] text-[#6B5E52] mt-0.5">
+                            <p className="text-[10px] opacity-80 mt-0.5">
                               Stock: {variant.stock}
                             </p>
                           )}
@@ -1202,8 +1270,18 @@ export function ProductDetailView({
 
           {/* Grouped Bundle Children */}
           {groupedChildren.length > 0 && (
-            <div className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#7A241D] flex items-center gap-1.5">
+            <div
+              style={{
+                backgroundColor: pdpPal.surface,
+                borderColor: pdpPal.border,
+                color: pdpPal.text,
+              }}
+              className="p-4 border rounded-lg space-y-2.5"
+            >
+              <p
+                style={{color: pdpPal.accent}}
+                className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5"
+              >
                 <Layers className="w-4 h-4" />
                 Included Offerings in This Grouped Collection
               </p>
@@ -1211,12 +1289,16 @@ export function ProductDetailView({
                 {groupedChildren.map((child) => (
                   <div
                     key={child.id}
-                    className="flex items-center justify-between gap-3 bg-white p-2.5 rounded border border-[#E4D9C8]"
+                    style={{
+                      backgroundColor: pdpPal.bg,
+                      borderColor: pdpPal.border,
+                    }}
+                    className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded border"
                   >
                     <button
                       type="button"
                       onClick={() => onSelectProduct(child.slug)}
-                      className="text-xs font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left cursor-pointer"
+                      className="store-product-title text-xs font-semibold text-left hover:underline cursor-pointer"
                     >
                       {child.name}
                     </button>
@@ -1229,7 +1311,7 @@ export function ProductDetailView({
                         onClick={() =>
                           onAddToCart(child, child.variants[0]?.id || 'var-standard', 1, false)
                         }
-                        className="px-2.5 py-1 text-[11px] font-semibold bg-[#7A241D] text-white rounded cursor-pointer"
+                        className="store-btn-primary store-btn-add-to-cart px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                       >
                         Add
                       </button>
@@ -1359,12 +1441,19 @@ export function ProductDetailView({
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <div className="inline-flex items-center justify-between border border-[#CDBEAA] bg-white rounded-md h-12 px-2 shrink-0 text-[#1F1A16]">
+              <div
+                style={{
+                  backgroundColor: pdpPal.surface,
+                  borderColor: pdpPal.border,
+                  color: pdpPal.text,
+                }}
+                className="inline-flex items-center justify-between border rounded-md min-h-12 px-2 shrink-0"
+              >
                 <button
                   type="button"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   aria-label="Decrease quantity"
-                  className="w-8 h-8 flex items-center justify-center hover:bg-[#F3ECE1] rounded cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center hover:bg-black/10 rounded cursor-pointer"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -1379,7 +1468,7 @@ export function ProductDetailView({
                     )
                   }
                   aria-label="Increase quantity"
-                  className="w-8 h-8 flex items-center justify-center hover:bg-[#F3ECE1] rounded cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center hover:bg-black/10 rounded cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -1401,11 +1490,11 @@ export function ProductDetailView({
                   }
                   className={`store-btn-add-to-cart ${
                     showBuyNow
-                      ? 'store-secondary-btn flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm font-semibold border rounded-md'
-                      : 'store-btn-primary flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm'
-                  } transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer`}
+                      ? 'store-secondary-btn flex-1 min-h-12 px-5 py-2.5 inline-flex items-center justify-center gap-2 text-sm font-semibold border rounded-md'
+                      : 'store-btn-primary flex-1 min-h-12 px-5 py-2.5 inline-flex items-center justify-center gap-2 text-sm'
+                  } transition-all disabled:opacity-50 text-center leading-tight cursor-pointer`}
                 >
-                  <ShoppingBag className="w-4 h-4" />
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
                   <span>{backorderMode === 'allow' && effectiveStock <= 0 ? 'Backorder' : 'Add to Cart'}</span>
                 </button>
               )}
@@ -1424,7 +1513,7 @@ export function ProductDetailView({
                       customVariantLabel,
                     )
                   }
-                  className="store-btn-primary store-btn-buy-now flex-1 h-12 px-6 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  className="store-btn-primary store-btn-buy-now flex-1 min-h-12 px-5 py-2.5 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 text-center leading-tight cursor-pointer"
                 >
                   <span>Buy Now &amp; Checkout</span>
                 </button>
@@ -1443,15 +1532,23 @@ export function ProductDetailView({
                   return (
                     <div
                       key={offer.id}
-                      className="bg-[#F8F2E6] border border-[#B58938] rounded-lg p-3.5 flex items-center gap-3"
+                      style={{
+                        backgroundColor: pdpPal.surface,
+                        borderColor: pdpPal.accent,
+                        color: pdpPal.text,
+                      }}
+                      className="border rounded-lg p-3.5 flex flex-wrap sm:flex-nowrap items-center gap-3"
                     >
                       <ResilientImage
                         src={offerProd.imageUrl}
                         alt={offerProd.name}
-                        className="w-12 h-12 rounded object-cover border border-[#E4D9C8] shrink-0"
+                        className="w-12 h-12 rounded object-cover border shrink-0"
                       />
-                      <div className="flex-1 min-w-0 text-sm text-[#1F1A16]">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A241D]">
+                      <div className="flex-1 min-w-0 text-sm">
+                        <div
+                          style={{color: pdpPal.accent}}
+                          className="flex items-center gap-1.5 text-xs font-semibold"
+                        >
                           <Gift className="w-4 h-4 shrink-0" />
                           <span>
                             {offer.isFree
@@ -1466,19 +1563,22 @@ export function ProductDetailView({
                         <button
                           type="button"
                           onClick={() => onSelectProduct(offerProd.slug)}
-                          className="font-semibold text-left hover:text-[#7A241D] hover:underline truncate block max-w-full cursor-pointer"
+                          className="store-product-title font-semibold text-left hover:underline truncate block max-w-full cursor-pointer"
                         >
                           {offerProd.name}
                         </button>
-                        <p className="text-[11px] text-[#6B5E52]">
+                        <p style={{color: pdpPal.muted}} className="text-[11px]">
                           Original price:{' '}
                           <span className="line-through">{info.formattedOriginalPrice}</span> · Offer
                           price:{' '}
-                          <strong className="text-[#2E6F40]">{info.formattedOfferPrice}</strong>
+                          <strong style={{color: pdpPal.accent}}>{info.formattedOfferPrice}</strong>
                           {offer.prepaidOnly ? ' (Prepaid Online Orders)' : ' (Added with this product)'}
                         </p>
                       </div>
-                      <span className="text-sm font-bold text-[#2E6F40] tabular-nums shrink-0">
+                      <span
+                        style={{color: pdpPal.accent}}
+                        className="text-sm font-bold tabular-nums shrink-0"
+                      >
                         {info.formattedOfferPrice}
                       </span>
                     </div>
@@ -1491,21 +1591,28 @@ export function ProductDetailView({
           {product.productType !== 'virtual' &&
             product.productType !== 'downloadable' &&
             shippingDisplay.pinCheckerEnabled !== false && (
-              <div className="bg-white border border-[#E4D9C8] rounded-lg p-4 space-y-3">
+              <div
+                style={{
+                  backgroundColor: pdpPal.surface,
+                  borderColor: pdpPal.border,
+                  color: pdpPal.text,
+                }}
+                className="border rounded-lg p-4 space-y-3"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#1F1A16]">
-                    <MapPin className="w-4 h-4 text-[#9A6F26] shrink-0" />
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <MapPin className="w-4 h-4 shrink-0" style={{color: pdpPal.accent}} />
                     <span>
                       {catShippingOverride?.pinCheckerTitle?.trim() || shippingDisplay.pinCheckerTitle}
                     </span>
                   </div>
-                  <span className="text-[11px] text-[#6B5E52]">
+                  <span style={{color: pdpPal.muted}} className="text-[11px]">
                     {catShippingOverride?.pinCheckerSublabel?.trim() ||
                       shippingDisplay.pinCheckerSublabel}
                   </span>
                 </div>
 
-                <form onSubmit={handlePinCheck} className="flex gap-2">
+                <form onSubmit={handlePinCheck} className="flex flex-wrap sm:flex-nowrap gap-2">
                   <input
                     type="text"
                     maxLength={10}
@@ -1516,41 +1623,50 @@ export function ProductDetailView({
                       shippingDisplay.pinCheckerPlaceholder
                     }
                     aria-label="Delivery PIN or Postal Code"
-                    className="flex-1 px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                    style={{
+                      backgroundColor: pdpPal.bg,
+                      borderColor: pdpPal.border,
+                      color: pdpPal.text,
+                    }}
+                    className="flex-1 min-w-[160px] px-3 py-2 text-xs font-mono-tabular border rounded focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={checkingPin}
-                    className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer whitespace-nowrap"
+                    className="store-btn-primary px-4 py-2 text-xs font-semibold rounded cursor-pointer shrink-0"
                   >
                     {checkingPin ? 'Checking...' : shippingDisplay.pinCheckerButtonText || 'Check'}
                   </button>
                 </form>
 
-                {pinError && <p className="text-xs text-[#7A241D]">{pinError}</p>}
+                {pinError && <p className="text-xs text-[#DC2626]">{pinError}</p>}
 
                 {couriers.length > 0 && (
                   <div className="space-y-1.5 pt-1">
                     {couriers.map((c, idx) => (
                       <div
                         key={`${c.courierName}-${idx}`}
-                        className={`flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded border ${
-                          c.recommended
-                            ? 'bg-[#F3F8F4] border-[#2E6F40]/40'
-                            : 'bg-[#FAF7F2] border-[#F3ECE1]'
-                        }`}
+                        style={{
+                          backgroundColor: pdpPal.bg,
+                          borderColor: c.recommended ? pdpPal.accent : pdpPal.border,
+                        }}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded border"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-semibold text-[#1F1A16] truncate">
-                            {c.courierName}
-                          </span>
+                          <span className="font-semibold truncate">{c.courierName}</span>
                           {c.recommended && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F4E2C]">
+                            <span
+                              style={{color: pdpPal.accent}}
+                              className="text-[10px] font-bold uppercase tracking-wider"
+                            >
                               · Best Affordable Rate
                             </span>
                           )}
                         </div>
-                        <span className="text-[#2E6F40] font-semibold tabular-nums whitespace-nowrap">
+                        <span
+                          style={{color: pdpPal.accent}}
+                          className="font-semibold tabular-nums"
+                        >
                           {c.rateInr === 0 ? 'FREE' : formatCurrency(c.rateInr, currency, rates)} ·
                           Est. {c.etdDate} ({c.estimatedDays})
                           {c.codAvailable ? ' · COD Ready' : ' · Prepaid'}
@@ -1563,16 +1679,23 @@ export function ProductDetailView({
             )}
 
           {/* Product Restock / Email Notification Signup */}
-          <div className="bg-white border border-[#E4D9C8] rounded-lg p-4 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1F1A16]">
-              <Bell className="w-4 h-4 text-[#9A6F26]" />
+          <div
+            style={{
+              backgroundColor: pdpPal.surface,
+              borderColor: pdpPal.border,
+              color: pdpPal.text,
+            }}
+            className="border rounded-lg p-4 space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <Bell className="w-4 h-4 shrink-0" style={{color: pdpPal.accent}} />
               <span>
                 {effectiveStock > outThreshold
                   ? 'Receive Email Alerts for Sacred Batch Updates & Offers'
                   : 'Out of Stock — Notify Me by Email When Restocked'}
               </span>
             </div>
-            <form onSubmit={handleNotifySubmit} className="flex gap-2">
+            <form onSubmit={handleNotifySubmit} className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
                 required
                 type="email"
@@ -1580,36 +1703,51 @@ export function ProductDetailView({
                 onChange={(e) => setNotifyEmail(e.target.value)}
                 placeholder="you@example.com"
                 aria-label="Email for product notification"
-                className="flex-1 px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                style={{
+                  backgroundColor: pdpPal.bg,
+                  borderColor: pdpPal.border,
+                  color: pdpPal.text,
+                }}
+                className="flex-1 min-w-[160px] px-3 py-2 text-xs border rounded focus:outline-none"
               />
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer whitespace-nowrap"
+                className="store-secondary-btn px-4 py-2 text-xs font-semibold border rounded cursor-pointer shrink-0"
               >
                 Notify Me
               </button>
             </form>
-            {notifyMsg && <p className="text-xs text-[#2E6F40] font-medium">{notifyMsg}</p>}
+            {notifyMsg && (
+              <p style={{color: pdpPal.accent}} className="text-xs font-medium">
+                {notifyMsg}
+              </p>
+            )}
           </div>
 
           {/* Store Trust Promises (Editable Global & Per-Category) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
-              <Truck className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>{catShippingOverride?.trustPromise1?.trim() || shippingDisplay.trustPromise1}</span>
-            </div>
-            <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
-              <CheckCircle2 className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>{catShippingOverride?.trustPromise2?.trim() || shippingDisplay.trustPromise2}</span>
-            </div>
-            <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
-              <ShieldCheck className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>{catShippingOverride?.trustPromise3?.trim() || shippingDisplay.trustPromise3}</span>
-            </div>
-            <div className="flex items-center gap-2.5 p-3 bg-white border border-[#E4D9C8] rounded-md text-xs text-[#4A3F35]">
-              <Sparkles className="w-4 h-4 text-[#9A6F26] shrink-0" />
-              <span>{catShippingOverride?.trustPromise4?.trim() || shippingDisplay.trustPromise4}</span>
-            </div>
+            {[
+              {icon: Truck, text: catShippingOverride?.trustPromise1?.trim() || shippingDisplay.trustPromise1},
+              {icon: CheckCircle2, text: catShippingOverride?.trustPromise2?.trim() || shippingDisplay.trustPromise2},
+              {icon: ShieldCheck, text: catShippingOverride?.trustPromise3?.trim() || shippingDisplay.trustPromise3},
+              {icon: Sparkles, text: catShippingOverride?.trustPromise4?.trim() || shippingDisplay.trustPromise4},
+            ].map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    backgroundColor: pdpPal.surface,
+                    borderColor: pdpPal.border,
+                    color: pdpPal.text,
+                  }}
+                  className="flex items-center gap-2.5 p-3 border rounded-md text-xs"
+                >
+                  <Icon className="w-4 h-4 shrink-0" style={{color: pdpPal.accent}} />
+                  <span>{item.text}</span>
+                </div>
+              );
+            })}
           </div>
 
           {/* 100-Style Product Description & Specifications Block */}
@@ -2342,7 +2480,7 @@ export function ProductDetailView({
             onClick={(e) => {
               if (e.target === e.currentTarget) setSizeChartModal(null);
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
+            className="storefront-portal fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
             role="dialog"
             aria-modal="true"
             aria-label={sizeChartModal.chart.title || 'Size Chart'}

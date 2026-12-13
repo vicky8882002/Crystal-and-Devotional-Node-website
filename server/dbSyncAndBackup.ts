@@ -9,9 +9,50 @@ import {
   syncDatabaseToSqlite,
 } from './sqliteStore.ts';
 
-export const APP_SCHEMA_VERSION = '2026.12.12-v3';
+export const APP_SCHEMA_VERSION = '2026.12.13-v4';
 
 export type SupportedDbClient = 'sqlite' | 'mysql' | 'postgres';
+
+export type SyncEngineId = 'active_node' | 'sqlite' | 'mysql' | 'postgres' | 'local_json';
+
+export interface ExternalDbTargetConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  ssl: boolean;
+}
+
+export interface DbReplicationConfig {
+  autoSyncMainToSqlite: boolean;
+  autoMirrorBetweenEngines: boolean;
+  autoFailoverToSqlite: boolean;
+  mysql: ExternalDbTargetConfig;
+  postgres: ExternalDbTargetConfig;
+  updatedAt: string | null;
+}
+
+export interface PublicExternalDbTargetView {
+  enabled: boolean;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  hasPassword: boolean;
+  ssl: boolean;
+  fromEnv: boolean;
+}
+
+export interface PublicDbReplicationView {
+  autoSyncMainToSqlite: boolean;
+  autoMirrorBetweenEngines: boolean;
+  autoFailoverToSqlite: boolean;
+  mysql: PublicExternalDbTargetView;
+  postgres: PublicExternalDbTargetView;
+  updatedAt: string | null;
+}
 
 export type BackupRestoreSectionKey =
   | 'settings_core'
@@ -79,6 +120,9 @@ export interface DbStatusSummary {
   lastUpgradeAt: string | null;
   lastExternalSyncAt: string | null;
   lastExternalSyncError: string | null;
+  lastSqliteMirrorAt: string | null;
+  failoverNotice: string | null;
+  replication: PublicDbReplicationView;
   dataDir: string;
   isInsideRepo: boolean;
   estimatedStorage: {
@@ -126,23 +170,218 @@ export function getConfiguredDbClient(): SupportedDbClient {
   return 'sqlite';
 }
 
-export function getExternalDbEnvSummary() {
-  const client = getConfiguredDbClient();
-  const host = String(process.env.DB_HOST || '127.0.0.1').trim();
-  const defaultPort = client === 'postgres' ? 5432 : 3306;
-  const parsedPort = Number(process.env.DB_PORT || defaultPort);
-  const port = Number.isFinite(parsedPort) && parsedPort > 0 ? Math.floor(parsedPort) : defaultPort;
-  const database = String(process.env.DB_NAME || '').trim();
-  const user = String(process.env.DB_USER || '').trim();
-  const password = String(process.env.DB_PASS || '');
-  const ssl = String(process.env.DB_SSL || 'false').trim().toLowerCase() === 'true';
-  const externalConfigured =
-    (client === 'mysql' || client === 'postgres') &&
-    Boolean(host) &&
-    Boolean(database) &&
-    Boolean(user);
+function getReplicationConfigPath(dataDir: string): string {
+  return path.resolve(dataDir, 'db-replication.json');
+}
 
-  return {client, host, port, database, user, password, ssl, externalConfigured};
+export function loadDbReplicationConfig(dataDir?: string): DbReplicationConfig {
+  const envClient = getConfiguredDbClient();
+  const envHost = String(process.env.DB_HOST || '127.0.0.1').trim();
+  const envPort = Number(process.env.DB_PORT || 0);
+  const envName = String(process.env.DB_NAME || '').trim();
+  const envUser = String(process.env.DB_USER || '').trim();
+  const envPass = String(process.env.DB_PASS || '');
+  const envSsl = String(process.env.DB_SSL || 'false').trim().toLowerCase() === 'true';
+
+  const baseMysql: ExternalDbTargetConfig = {
+    enabled: envClient === 'mysql' && Boolean(envHost && envName && envUser),
+    host: envClient === 'mysql' ? envHost : '127.0.0.1',
+    port: envClient === 'mysql' && envPort > 0 ? Math.floor(envPort) : 3306,
+    database: envClient === 'mysql' ? envName : '',
+    user: envClient === 'mysql' ? envUser : '',
+    password: envClient === 'mysql' ? envPass : '',
+    ssl: envClient === 'mysql' ? envSsl : false,
+  };
+
+  const basePostgres: ExternalDbTargetConfig = {
+    enabled: envClient === 'postgres' && Boolean(envHost && envName && envUser),
+    host: envClient === 'postgres' ? envHost : '127.0.0.1',
+    port: envClient === 'postgres' && envPort > 0 ? Math.floor(envPort) : 5432,
+    database: envClient === 'postgres' ? envName : '',
+    user: envClient === 'postgres' ? envUser : '',
+    password: envClient === 'postgres' ? envPass : '',
+    ssl: envClient === 'postgres' ? envSsl : false,
+  };
+
+  const defaults: DbReplicationConfig = {
+    autoSyncMainToSqlite: true,
+    autoMirrorBetweenEngines: true,
+    autoFailoverToSqlite: true,
+    mysql: baseMysql,
+    postgres: basePostgres,
+    updatedAt: null,
+  };
+
+  if (!dataDir) return defaults;
+  const cfgPath = getReplicationConfigPath(dataDir);
+  if (!fs.existsSync(cfgPath)) return defaults;
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<DbReplicationConfig>;
+    const mergeTarget = (
+      saved: Partial<ExternalDbTargetConfig> | undefined,
+      base: ExternalDbTargetConfig,
+      defPort: number,
+    ): ExternalDbTargetConfig => {
+      const host = String(saved?.host ?? base.host).trim() || '127.0.0.1';
+      const portRaw = Number(saved?.port ?? base.port ?? defPort);
+      const port = Number.isFinite(portRaw) && portRaw > 0 ? Math.floor(portRaw) : defPort;
+      const database = String(saved?.database ?? base.database).trim();
+      const user = String(saved?.user ?? base.user).trim();
+      const password =
+        typeof saved?.password === 'string' && saved.password.length > 0
+          ? saved.password
+          : base.password;
+      const ssl = typeof saved?.ssl === 'boolean' ? saved.ssl : base.ssl;
+      const enabled =
+        typeof saved?.enabled === 'boolean'
+          ? saved.enabled && Boolean(host && database && user)
+          : base.enabled || Boolean(database && user);
+      return {enabled, host, port, database, user, password, ssl};
+    };
+
+    return {
+      autoSyncMainToSqlite:
+        typeof raw.autoSyncMainToSqlite === 'boolean' ? raw.autoSyncMainToSqlite : true,
+      autoMirrorBetweenEngines:
+        typeof raw.autoMirrorBetweenEngines === 'boolean' ? raw.autoMirrorBetweenEngines : true,
+      autoFailoverToSqlite:
+        typeof raw.autoFailoverToSqlite === 'boolean' ? raw.autoFailoverToSqlite : true,
+      mysql: mergeTarget(raw.mysql, baseMysql, 3306),
+      postgres: mergeTarget(raw.postgres, basePostgres, 5432),
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveDbReplicationConfig(
+  dataDir: string,
+  incoming: {
+    autoSyncMainToSqlite?: boolean;
+    autoMirrorBetweenEngines?: boolean;
+    autoFailoverToSqlite?: boolean;
+    mysql?: Partial<ExternalDbTargetConfig> & {clearPassword?: boolean};
+    postgres?: Partial<ExternalDbTargetConfig> & {clearPassword?: boolean};
+  },
+): DbReplicationConfig {
+  const existing = loadDbReplicationConfig(dataDir);
+  const nextTarget = (
+    cur: ExternalDbTargetConfig,
+    patch: (Partial<ExternalDbTargetConfig> & {clearPassword?: boolean}) | undefined,
+    defPort: number,
+  ): ExternalDbTargetConfig => {
+    if (!patch) return cur;
+    const host = typeof patch.host === 'string' ? patch.host.trim() || '127.0.0.1' : cur.host;
+    const pNum = Number(patch.port ?? cur.port ?? defPort);
+    const port = Number.isFinite(pNum) && pNum > 0 ? Math.floor(pNum) : defPort;
+    const database =
+      typeof patch.database === 'string' ? patch.database.trim() : cur.database;
+    const user = typeof patch.user === 'string' ? patch.user.trim() : cur.user;
+    let password = cur.password;
+    if (patch.clearPassword) password = '';
+    else if (typeof patch.password === 'string' && patch.password.length > 0) {
+      password = patch.password;
+    }
+    const ssl = typeof patch.ssl === 'boolean' ? patch.ssl : cur.ssl;
+    const hasCore = Boolean(host && database && user);
+    const enabled =
+      typeof patch.enabled === 'boolean' ? patch.enabled && hasCore : hasCore && cur.enabled;
+    return {enabled, host, port, database, user, password, ssl};
+  };
+
+  const next: DbReplicationConfig = {
+    autoSyncMainToSqlite:
+      typeof incoming.autoSyncMainToSqlite === 'boolean'
+        ? incoming.autoSyncMainToSqlite
+        : existing.autoSyncMainToSqlite,
+    autoMirrorBetweenEngines:
+      typeof incoming.autoMirrorBetweenEngines === 'boolean'
+        ? incoming.autoMirrorBetweenEngines
+        : existing.autoMirrorBetweenEngines,
+    autoFailoverToSqlite:
+      typeof incoming.autoFailoverToSqlite === 'boolean'
+        ? incoming.autoFailoverToSqlite
+        : existing.autoFailoverToSqlite,
+    mysql: nextTarget(existing.mysql, incoming.mysql, 3306),
+    postgres: nextTarget(existing.postgres, incoming.postgres, 5432),
+    updatedAt: new Date().toISOString(),
+  };
+
+  fs.mkdirSync(dataDir, {recursive: true});
+  writeFileAtomic(getReplicationConfigPath(dataDir), JSON.stringify(next, null, 2));
+  return next;
+}
+
+export function getPublicReplicationView(dataDir: string): PublicDbReplicationView {
+  const cfg = loadDbReplicationConfig(dataDir);
+  const envClient = getConfiguredDbClient();
+  return {
+    autoSyncMainToSqlite: cfg.autoSyncMainToSqlite,
+    autoMirrorBetweenEngines: cfg.autoMirrorBetweenEngines,
+    autoFailoverToSqlite: cfg.autoFailoverToSqlite,
+    mysql: {
+      enabled: cfg.mysql.enabled,
+      host: cfg.mysql.host,
+      port: cfg.mysql.port,
+      database: cfg.mysql.database,
+      user: cfg.mysql.user,
+      hasPassword: Boolean(cfg.mysql.password),
+      ssl: cfg.mysql.ssl,
+      fromEnv: envClient === 'mysql' && Boolean(process.env.DB_NAME),
+    },
+    postgres: {
+      enabled: cfg.postgres.enabled,
+      host: cfg.postgres.host,
+      port: cfg.postgres.port,
+      database: cfg.postgres.database,
+      user: cfg.postgres.user,
+      hasPassword: Boolean(cfg.postgres.password),
+      ssl: cfg.postgres.ssl,
+      fromEnv: envClient === 'postgres' && Boolean(process.env.DB_NAME),
+    },
+    updatedAt: cfg.updatedAt,
+  };
+}
+
+export function getExternalDbEnvSummary(dataDir?: string) {
+  const client = getConfiguredDbClient();
+  const rep = loadDbReplicationConfig(dataDir);
+  if (client === 'mysql') {
+    return {
+      client,
+      host: rep.mysql.host,
+      port: rep.mysql.port,
+      database: rep.mysql.database,
+      user: rep.mysql.user,
+      password: rep.mysql.password,
+      ssl: rep.mysql.ssl,
+      externalConfigured: Boolean(rep.mysql.host && rep.mysql.database && rep.mysql.user),
+    };
+  }
+  if (client === 'postgres') {
+    return {
+      client,
+      host: rep.postgres.host,
+      port: rep.postgres.port,
+      database: rep.postgres.database,
+      user: rep.postgres.user,
+      password: rep.postgres.password,
+      ssl: rep.postgres.ssl,
+      externalConfigured: Boolean(rep.postgres.host && rep.postgres.database && rep.postgres.user),
+    };
+  }
+  return {
+    client: 'sqlite' as SupportedDbClient,
+    host: '127.0.0.1',
+    port: 0,
+    database: '',
+    user: '',
+    password: '',
+    ssl: false,
+    externalConfigured: false,
+  };
 }
 
 function getBackupsDir(dataDir: string): string {
@@ -242,6 +481,8 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('core', 'desktopSideMenuPosition', s.desktopSideMenuPosition);
   pushSetting('core', 'storeThemePresetId', s.storeThemePresetId);
   pushSetting('core', 'frontPageDesign', s.frontPageDesign);
+  pushSetting('core', 'categoryPageStyleId', s.categoryPageStyleId);
+  pushSetting('core', 'categoryPageConfig', s.categoryPageConfig);
   pushSetting('core', 'ajaxSearchStyleId', s.ajaxSearchStyleId);
   pushSetting('core', 'ajaxSearchDesktopPlacement', s.ajaxSearchDesktopPlacement);
   pushSetting('core', 'ajaxSearchMobilePlacement', s.ajaxSearchMobilePlacement);
@@ -467,6 +708,8 @@ const CORE_SETTING_KEYS: Array<keyof StoreSettings> = [
 const THEME_DESIGN_TOP_KEYS: Array<keyof StoreSettings> = [
   'storeThemePresetId',
   'frontPageDesign',
+  'categoryPageStyleId',
+  'categoryPageConfig',
   'headerPreset',
   'menuStyleId',
   'sideMenuStyleId',
@@ -1065,7 +1308,129 @@ export function estimateDatabaseStorage(dataDir: string, uploadsDir: string) {
   };
 }
 
-export async function testExternalDbConnection(dataDir: string): Promise<{
+async function openMysqlConnection(target: {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  ssl: boolean;
+}) {
+  const mysql = await import('mysql2/promise');
+  const buildOpts = (useSsl: boolean) =>
+    ({
+      host: target.host,
+      port: target.port,
+      database: target.database,
+      user: target.user,
+      password: target.password,
+      charset: 'utf8mb4',
+      // Fixes MySQL 8.0+ / 8.4 / 9.x caching_sha2_password RSA public key error over non-TLS connections
+      // while maintaining compatibility with MySQL 5.5/5.7 and MariaDB 10.x/11.x
+      allowPublicKeyRetrieval: true,
+      ssl: useSsl ? {rejectUnauthorized: false} : undefined,
+      connectTimeout: 8000,
+    }) as Record<string, unknown>;
+
+  try {
+    const conn = await mysql.createConnection(buildOpts(target.ssl) as never);
+    return {conn, transportNote: target.ssl ? 'TLS/SSL' : 'TCP + PublicKeyRetrieval'};
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const shouldRetryTls =
+      !target.ssl &&
+      /(caching_sha2_password|RSA public key|secure transport|require_secure_transport|SSL)/i.test(
+        msg,
+      );
+    const shouldRetryPlain =
+      target.ssl && /(does not support secure|no TLS|SSL connection error|wrong version number)/i.test(msg);
+
+    if (shouldRetryTls || shouldRetryPlain) {
+      const retrySsl = shouldRetryTls;
+      const conn = await mysql.createConnection(buildOpts(retrySsl) as never);
+      return {
+        conn,
+        transportNote: retrySsl
+          ? 'Auto-upgraded to TLS/SSL'
+          : 'Auto-fallback non-TLS + PublicKeyRetrieval',
+      };
+    }
+    throw err;
+  }
+}
+
+async function openPostgresPool(target: {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  ssl: boolean;
+}) {
+  const pgMod = await import('pg');
+  const Pool = pgMod.Pool || pgMod.default?.Pool;
+  const makePool = (useSsl: boolean) =>
+    new Pool({
+      host: target.host,
+      port: target.port,
+      database: target.database,
+      user: target.user,
+      password: target.password,
+      ssl: useSsl ? {rejectUnauthorized: false} : undefined,
+      connectionTimeoutMillis: 8000,
+    });
+
+  const pool = makePool(target.ssl);
+  try {
+    await pool.query('SELECT 1');
+    return {pool, transportNote: target.ssl ? 'TLS/SSL' : 'Standard TCP'};
+  } catch (err) {
+    await pool.end().catch(() => {});
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!target.ssl && /(pg_hba\.conf|SSL|encryption|TLS)/i.test(msg)) {
+      const tlsPool = makePool(true);
+      await tlsPool.query('SELECT 1');
+      return {pool: tlsPool, transportNote: 'Auto-upgraded to TLS/SSL'};
+    }
+    throw err;
+  }
+}
+
+function saveFullSnapshotToSqliteKv(dataDir: string, db: ExtendedStoreDatabase): void {
+  const sqlite = initSqliteDatabase(dataDir);
+  sqlite
+    .prepare(
+      `INSERT INTO store_settings_kv (setting_key, value_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at`,
+    )
+    .run('full_store_snapshot', JSON.stringify(db), new Date().toISOString());
+}
+
+function readFullSnapshotFromSqliteKv(dataDir: string): Partial<ExtendedStoreDatabase> | null {
+  try {
+    const sqlite = initSqliteDatabase(dataDir);
+    const row = sqlite
+      .prepare('SELECT value_json FROM store_settings_kv WHERE setting_key = ?')
+      .get('full_store_snapshot') as {value_json?: string} | undefined;
+    if (!row?.value_json) return null;
+    const parsed = JSON.parse(row.value_json) as Partial<ExtendedStoreDatabase>;
+    if (parsed && typeof parsed === 'object' && parsed.settings) {
+      return parsed;
+    }
+  } catch {
+    // fallback to relational tables
+  }
+  return null;
+}
+
+export async function testExternalDbConnection(
+  dataDir: string,
+  options?: {
+    engine?: SupportedDbClient;
+    overrideTarget?: Partial<ExternalDbTargetConfig>;
+  },
+): Promise<{
   ok: boolean;
   client: SupportedDbClient;
   host: string;
@@ -1075,13 +1440,14 @@ export async function testExternalDbConnection(dataDir: string): Promise<{
   latencyMs: number;
   message: string;
 }> {
-  const env = getExternalDbEnvSummary();
+  const rep = loadDbReplicationConfig(dataDir);
+  const envClient = getConfiguredDbClient();
+  const targetClient: SupportedDbClient = options?.engine || envClient;
   const started = Date.now();
 
-  if (env.client === 'sqlite') {
-    initSqliteDatabase(dataDir);
-    const db = initSqliteDatabase(dataDir);
-    const row = db.prepare('SELECT sqlite_version() AS ver').get() as {ver?: string} | undefined;
+  if (targetClient === 'sqlite') {
+    const sqliteDb = initSqliteDatabase(dataDir);
+    const row = sqliteDb.prepare('SELECT sqlite_version() AS ver').get() as {ver?: string} | undefined;
     return {
       ok: true,
       client: 'sqlite',
@@ -1090,55 +1456,62 @@ export async function testExternalDbConnection(dataDir: string): Promise<{
       database: path.resolve(dataDir, 'store.db'),
       serverVersion: `SQLite ${row?.ver || '3'}`,
       latencyMs: Date.now() - started,
-      message: 'Built-in SQLite WAL database is connected and writable.',
+      message: 'Built-in SQLite WAL DatabaseLite is connected and writable.',
     };
   }
 
-  if (!env.externalConfigured) {
+  const savedCfg = targetClient === 'mysql' ? rep.mysql : rep.postgres;
+  const ov = options?.overrideTarget;
+  const target = {
+    host: String(ov?.host ?? savedCfg.host ?? '127.0.0.1').trim() || '127.0.0.1',
+    port:
+      Number(ov?.port ?? savedCfg.port ?? (targetClient === 'postgres' ? 5432 : 3306)) ||
+      (targetClient === 'postgres' ? 5432 : 3306),
+    database: String(ov?.database ?? savedCfg.database ?? '').trim(),
+    user: String(ov?.user ?? savedCfg.user ?? '').trim(),
+    password:
+      typeof ov?.password === 'string' && ov.password.length > 0
+        ? ov.password
+        : savedCfg.password,
+    ssl: typeof ov?.ssl === 'boolean' ? ov.ssl : savedCfg.ssl,
+  };
+
+  if (!target.host || !target.database || !target.user) {
     return {
       ok: false,
-      client: env.client,
-      host: env.host,
-      port: env.port,
-      database: env.database || '(missing DB_NAME)',
+      client: targetClient,
+      host: target.host,
+      port: target.port,
+      database: target.database || '(missing DB_NAME)',
       serverVersion: 'Not configured',
       latencyMs: Date.now() - started,
-      message: `Set DB_CLIENT=${env.client}, DB_HOST, DB_NAME, DB_USER, and DB_PASS in your server .env / Node.js Environment Variables.`,
+      message: `Enter ${targetClient.toUpperCase()} Host, Database Name, and Username above (or set DB_HOST/DB_NAME/DB_USER in .env).`,
     };
   }
 
-  if (env.client === 'mysql') {
+  if (targetClient === 'mysql') {
     try {
-      const mysql = await import('mysql2/promise');
-      const conn = await mysql.createConnection({
-        host: env.host,
-        port: env.port,
-        database: env.database,
-        user: env.user,
-        password: env.password,
-        ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-        connectTimeout: 5000,
-      });
+      const {conn, transportNote} = await openMysqlConnection(target);
       const [rows] = await conn.query('SELECT VERSION() AS ver');
       await conn.end();
       const firstRow = Array.isArray(rows) ? (rows[0] as {ver?: string} | undefined) : undefined;
       return {
         ok: true,
         client: 'mysql',
-        host: env.host,
-        port: env.port,
-        database: env.database,
+        host: target.host,
+        port: target.port,
+        database: target.database,
         serverVersion: `MySQL / MariaDB ${firstRow?.ver || ''}`.trim(),
         latencyMs: Date.now() - started,
-        message: 'Connected to MySQL/MariaDB server successfully.',
+        message: `Connected to MySQL/MariaDB server successfully (${transportNote}).`,
       };
     } catch (err) {
       return {
         ok: false,
         client: 'mysql',
-        host: env.host,
-        port: env.port,
-        database: env.database,
+        host: target.host,
+        port: target.port,
+        database: target.database,
         serverVersion: 'Unreachable',
         latencyMs: Date.now() - started,
         message: err instanceof Error ? err.message : 'MySQL connection failed.',
@@ -1147,37 +1520,27 @@ export async function testExternalDbConnection(dataDir: string): Promise<{
   }
 
   try {
-    const pgMod = await import('pg');
-    const Pool = pgMod.Pool || pgMod.default?.Pool;
-    const pool = new Pool({
-      host: env.host,
-      port: env.port,
-      database: env.database,
-      user: env.user,
-      password: env.password,
-      ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-      connectionTimeoutMillis: 5000,
-    });
+    const {pool, transportNote} = await openPostgresPool(target);
     const result = await pool.query('SELECT version() AS ver');
     await pool.end();
     const verText = String(result.rows?.[0]?.ver || 'PostgreSQL').split(',')[0];
     return {
       ok: true,
       client: 'postgres',
-      host: env.host,
-      port: env.port,
-      database: env.database,
+      host: target.host,
+      port: target.port,
+      database: target.database,
       serverVersion: verText,
       latencyMs: Date.now() - started,
-      message: 'Connected to PostgreSQL server successfully.',
+      message: `Connected to PostgreSQL server successfully (${transportNote}).`,
     };
   } catch (err) {
     return {
       ok: false,
       client: 'postgres',
-      host: env.host,
-      port: env.port,
-      database: env.database,
+      host: target.host,
+      port: target.port,
+      database: target.database,
       serverVersion: 'Unreachable',
       latencyMs: Date.now() - started,
       message: err instanceof Error ? err.message : 'PostgreSQL connection failed.',
@@ -1185,46 +1548,65 @@ export async function testExternalDbConnection(dataDir: string): Promise<{
   }
 }
 
-export async function syncSnapshotToExternalDb(
+export async function pushSnapshotToTargetEngine(
   dataDir: string,
   db: ExtendedStoreDatabase,
+  engine: 'sqlite' | 'mysql' | 'postgres',
   reason = 'auto-sync',
 ): Promise<{synced: boolean; client: SupportedDbClient; message: string}> {
-  const env = getExternalDbEnvSummary();
-  if (env.client === 'sqlite') {
-    return {synced: true, client: 'sqlite', message: 'SQLite WAL synced locally.'};
+  const nowIso = new Date().toISOString();
+
+  if (engine === 'sqlite') {
+    try {
+      syncDatabaseToSqlite(dataDir, {
+        products: db.products,
+        orders: db.orders,
+        reviews: db.reviews,
+        coupons: db.coupons,
+        pages: db.pages,
+        adminUsers: db.adminUsers,
+        customers: db.customers,
+        webhooks: db.webhooks,
+        shippingZones: db.settings.shippingZones,
+        settings: db.settings,
+      });
+      saveFullSnapshotToSqliteKv(dataDir, db);
+      setSqliteMeta(dataDir, 'last_sqlite_mirror_at', nowIso);
+      return {
+        synced: true,
+        client: 'sqlite',
+        message: 'SQLite DatabaseLite WAL synced locally (store.db).',
+      };
+    } catch (err) {
+      return {
+        synced: false,
+        client: 'sqlite',
+        message: err instanceof Error ? err.message : 'SQLite sync error',
+      };
+    }
   }
-  if (!env.externalConfigured) {
+
+  const rep = loadDbReplicationConfig(dataDir);
+  const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
+  if (!cfg.host || !cfg.database || !cfg.user) {
     return {
       synced: false,
-      client: env.client,
-      message: 'External DB credentials not fully set in .env.',
+      client: engine,
+      message: `${engine.toUpperCase()} host/database/user not configured yet.`,
     };
   }
 
-  const nowIso = new Date().toISOString();
   const snapshotJson = JSON.stringify({
     ...db,
-    // Keep external snapshot clean while preserving all operational data
     schemaVersion: APP_SCHEMA_VERSION,
     syncedAt: nowIso,
   });
   const backupJson = generateReadableJsonBackup(db);
   const backupCsv = generateReadableCsvBackup(db);
 
-  if (env.client === 'mysql') {
+  if (engine === 'mysql') {
     try {
-      const mysql = await import('mysql2/promise');
-      const conn = await mysql.createConnection({
-        host: env.host,
-        port: env.port,
-        database: env.database,
-        user: env.user,
-        password: env.password,
-        ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-        connectTimeout: 6000,
-      });
-
+      const {conn} = await openMysqlConnection(cfg);
       await conn.query(`
         CREATE TABLE IF NOT EXISTS advitya_store_snapshot (
           snapshot_key VARCHAR(64) PRIMARY KEY,
@@ -1274,7 +1656,7 @@ export async function syncSnapshotToExternalDb(
       return {
         synced: true,
         client: 'mysql',
-        message: `Synced snapshot + readable JSON/CSV backup to MySQL (${env.database}).`,
+        message: `Synced snapshot + readable JSON/CSV backup to MySQL (${cfg.database}).`,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'MySQL sync error';
@@ -1284,18 +1666,7 @@ export async function syncSnapshotToExternalDb(
   }
 
   try {
-    const pgMod = await import('pg');
-    const Pool = pgMod.Pool || pgMod.default?.Pool;
-    const pool = new Pool({
-      host: env.host,
-      port: env.port,
-      database: env.database,
-      user: env.user,
-      password: env.password,
-      ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-      connectionTimeoutMillis: 6000,
-    });
-
+    const {pool} = await openPostgresPool(cfg);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS advitya_store_snapshot (
         snapshot_key VARCHAR(64) PRIMARY KEY,
@@ -1345,7 +1716,7 @@ export async function syncSnapshotToExternalDb(
     return {
       synced: true,
       client: 'postgres',
-      message: `Synced snapshot + readable JSON/CSV backup to PostgreSQL (${env.database}).`,
+      message: `Synced snapshot + readable JSON/CSV backup to PostgreSQL (${cfg.database}).`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'PostgreSQL sync error';
@@ -1354,66 +1725,283 @@ export async function syncSnapshotToExternalDb(
   }
 }
 
-export async function bootstrapLocalFromExternalDbIfMissing(
-  storeFile: string,
-): Promise<boolean> {
-  if (fs.existsSync(storeFile)) return false;
-  const env = getExternalDbEnvSummary();
-  if (!env.externalConfigured) return false;
+export async function pullSnapshotFromTargetEngine(
+  dataDir: string,
+  engine: 'sqlite' | 'mysql' | 'postgres',
+): Promise<Partial<ExtendedStoreDatabase> | null> {
+  if (engine === 'sqlite') {
+    const kv = readFullSnapshotFromSqliteKv(dataDir);
+    if (kv) return kv;
+    const {recoverCoreStateFromSqlite} = await import('./sqliteStore.ts');
+    const rel = recoverCoreStateFromSqlite(dataDir);
+    return rel ? (rel as Partial<ExtendedStoreDatabase>) : null;
+  }
 
-  try {
-    let rawPayload: string | null = null;
-    if (env.client === 'mysql') {
-      const mysql = await import('mysql2/promise');
-      const conn = await mysql.createConnection({
-        host: env.host,
-        port: env.port,
-        database: env.database,
-        user: env.user,
-        password: env.password,
-        ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-        connectTimeout: 5000,
-      });
+  const rep = loadDbReplicationConfig(dataDir);
+  const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
+  if (!cfg.host || !cfg.database || !cfg.user) {
+    throw new Error(`${engine.toUpperCase()} credentials are not configured.`);
+  }
+
+  let rawPayload: string | null = null;
+  if (engine === 'mysql') {
+    const {conn} = await openMysqlConnection(cfg);
+    try {
       const [rows] = await conn.query(
         'SELECT payload_longtext FROM advitya_store_snapshot WHERE snapshot_key = ? LIMIT 1',
         ['primary'],
       );
-      await conn.end();
       const row = Array.isArray(rows)
         ? (rows[0] as {payload_longtext?: string} | undefined)
         : undefined;
       rawPayload = row?.payload_longtext || null;
-    } else if (env.client === 'postgres') {
-      const pgMod = await import('pg');
-      const Pool = pgMod.Pool || pgMod.default?.Pool;
-      const pool = new Pool({
-        host: env.host,
-        port: env.port,
-        database: env.database,
-        user: env.user,
-        password: env.password,
-        ssl: env.ssl ? {rejectUnauthorized: false} : undefined,
-        connectionTimeoutMillis: 5000,
-      });
+    } finally {
+      await conn.end().catch(() => {});
+    }
+  } else {
+    const {pool} = await openPostgresPool(cfg);
+    try {
       const result = await pool.query(
         'SELECT payload_longtext FROM advitya_store_snapshot WHERE snapshot_key = $1 LIMIT 1',
         ['primary'],
       );
-      await pool.end();
-      rawPayload = (result.rows?.[0] as {payload_longtext?: string} | undefined)?.payload_longtext || null;
+      rawPayload =
+        (result.rows?.[0] as {payload_longtext?: string} | undefined)?.payload_longtext || null;
+    } finally {
+      await pool.end().catch(() => {});
     }
+  }
 
-    if (rawPayload) {
-      const parsed = JSON.parse(rawPayload) as Record<string, unknown>;
-      if (parsed && typeof parsed === 'object' && parsed.settings) {
-        fs.mkdirSync(path.dirname(storeFile), {recursive: true});
-        writeFileAtomic(storeFile, JSON.stringify(parsed, null, 2));
-        console.log(`Bootstrapped local store state from ${env.client} database.`);
+  if (!rawPayload) return null;
+  const parsed = JSON.parse(rawPayload) as Partial<ExtendedStoreDatabase>;
+  if (!parsed || typeof parsed !== 'object' || !parsed.settings) {
+    throw new Error(`${engine.toUpperCase()} snapshot JSON is invalid or corrupted.`);
+  }
+  return parsed;
+}
+
+export async function syncSnapshotToExternalDb(
+  dataDir: string,
+  db: ExtendedStoreDatabase,
+  reason = 'auto-sync',
+): Promise<{
+  synced: boolean;
+  client: SupportedDbClient;
+  message: string;
+  mirrorResults?: Array<{client: SupportedDbClient; synced: boolean; message: string}>;
+}> {
+  const rep = loadDbReplicationConfig(dataDir);
+  const activeClient = getConfiguredDbClient();
+  const mirrorResults: Array<{client: SupportedDbClient; synced: boolean; message: string}> = [];
+
+  if (rep.autoSyncMainToSqlite) {
+    const sqliteRes = await pushSnapshotToTargetEngine(dataDir, db, 'sqlite', reason);
+    mirrorResults.push(sqliteRes);
+  }
+
+  const pushTargets: Array<'mysql' | 'postgres'> = [];
+  if (activeClient === 'mysql' || (rep.autoMirrorBetweenEngines && rep.mysql.enabled)) {
+    if (rep.mysql.host && rep.mysql.database && rep.mysql.user) pushTargets.push('mysql');
+  }
+  if (activeClient === 'postgres' || (rep.autoMirrorBetweenEngines && rep.postgres.enabled)) {
+    if (rep.postgres.host && rep.postgres.database && rep.postgres.user) pushTargets.push('postgres');
+  }
+
+  for (const target of pushTargets) {
+    const res = await pushSnapshotToTargetEngine(dataDir, db, target, reason);
+    mirrorResults.push(res);
+  }
+
+  if (activeClient === 'sqlite' && pushTargets.length === 0) {
+    return {
+      synced: true,
+      client: 'sqlite',
+      message: 'SQLite DatabaseLite WAL synced locally.',
+      mirrorResults,
+    };
+  }
+
+  const primaryRes =
+    mirrorResults.find((r) => r.client === activeClient) ||
+    mirrorResults[mirrorResults.length - 1] || {
+      synced: true,
+      client: activeClient,
+      message: 'Local SQLite DatabaseLite synced.',
+    };
+
+  if (!primaryRes.synced && rep.autoFailoverToSqlite) {
+    setSqliteMeta(
+      dataDir,
+      'failover_notice',
+      `Primary ${activeClient.toUpperCase()} unreachable (${primaryRes.message}). Running safely on SQLite DatabaseLite mirror.`,
+    );
+  } else if (primaryRes.synced) {
+    setSqliteMeta(dataDir, 'failover_notice', '');
+  }
+
+  return {
+    ...primaryRes,
+    mirrorResults,
+  };
+}
+
+export async function syncBetweenEngines(params: {
+  dataDir: string;
+  currentDb: ExtendedStoreDatabase;
+  source: SyncEngineId;
+  targets: Array<'sqlite' | 'mysql' | 'postgres' | 'local_json'>;
+  mergeSettingsFn: (saved?: Partial<StoreSettings>) => StoreSettings;
+  hydrateProductsFn: (saved?: Product[]) => Product[];
+  applyToMemoryAndSaveFn: (nextDb: ExtendedStoreDatabase) => void;
+  reason?: string;
+}): Promise<{
+  ok: boolean;
+  source: SyncEngineId;
+  safetyBackup: {jsonFile: string; csvFile: string};
+  results: Array<{target: string; ok: boolean; message: string; latencyMs: number}>;
+  websiteName: string;
+}> {
+  const {
+    dataDir,
+    currentDb,
+    source,
+    targets,
+    mergeSettingsFn,
+    hydrateProductsFn,
+    applyToMemoryAndSaveFn,
+  } = params;
+
+  // Always save current state as a safety snapshot first
+  const safetyBackup = createTimestampedBackupSnapshot(
+    dataDir,
+    currentDb,
+    (params.reason as 'manual' | 'sync' | 'pre-restore' | 'pre-upgrade') || 'pre-restore',
+  );
+
+  let sourceSnapshot: Partial<ExtendedStoreDatabase> | null = null;
+  if (source === 'active_node' || source === 'local_json') {
+    sourceSnapshot = currentDb;
+  } else {
+    sourceSnapshot = await pullSnapshotFromTargetEngine(dataDir, source);
+    if (!sourceSnapshot || !sourceSnapshot.settings) {
+      throw new Error(
+        `No valid snapshot found in ${source.toUpperCase()} to restore/sync from.`,
+      );
+    }
+  }
+
+  const normalizedDb: ExtendedStoreDatabase = {
+    ...currentDb,
+    products: hydrateProductsFn(
+      Array.isArray(sourceSnapshot.products) ? sourceSnapshot.products : currentDb.products,
+    ),
+    orders: Array.isArray(sourceSnapshot.orders) ? sourceSnapshot.orders : currentDb.orders,
+    nextOrderSeq:
+      typeof sourceSnapshot.nextOrderSeq === 'number'
+        ? sourceSnapshot.nextOrderSeq
+        : currentDb.nextOrderSeq,
+    adminUsers: Array.isArray(sourceSnapshot.adminUsers)
+      ? sourceSnapshot.adminUsers
+      : currentDb.adminUsers,
+    customers: Array.isArray(sourceSnapshot.customers)
+      ? sourceSnapshot.customers
+      : currentDb.customers,
+    vendors: Array.isArray(sourceSnapshot.vendors) ? sourceSnapshot.vendors : currentDb.vendors,
+    vendorPayouts: Array.isArray(sourceSnapshot.vendorPayouts)
+      ? sourceSnapshot.vendorPayouts
+      : currentDb.vendorPayouts,
+    newsletterEmails: Array.isArray(sourceSnapshot.newsletterEmails)
+      ? sourceSnapshot.newsletterEmails
+      : currentDb.newsletterEmails,
+    inquiries: Array.isArray(sourceSnapshot.inquiries)
+      ? sourceSnapshot.inquiries
+      : currentDb.inquiries,
+    settings: mergeSettingsFn(sourceSnapshot.settings || currentDb.settings),
+    subscribers: Array.isArray(sourceSnapshot.subscribers)
+      ? sourceSnapshot.subscribers
+      : currentDb.subscribers,
+    reviews: Array.isArray(sourceSnapshot.reviews) ? sourceSnapshot.reviews : currentDb.reviews,
+    coupons: Array.isArray(sourceSnapshot.coupons) ? sourceSnapshot.coupons : currentDb.coupons,
+    pages: Array.isArray(sourceSnapshot.pages) ? sourceSnapshot.pages : currentDb.pages,
+    webhooks: Array.isArray(sourceSnapshot.webhooks) ? sourceSnapshot.webhooks : currentDb.webhooks,
+  };
+
+  const results: Array<{target: string; ok: boolean; message: string; latencyMs: number}> = [];
+  const uniqueTargets = Array.from(new Set(targets));
+
+  for (const tgt of uniqueTargets) {
+    const t0 = Date.now();
+    if (tgt === 'local_json') {
+      applyToMemoryAndSaveFn(normalizedDb);
+      results.push({
+        target: 'local_json',
+        ok: true,
+        message: 'Active store state, store.json & readable JSON/CSV backups updated.',
+        latencyMs: Date.now() - t0,
+      });
+    } else {
+      const pushRes = await pushSnapshotToTargetEngine(
+        dataDir,
+        normalizedDb,
+        tgt,
+        `cross-sync-from-${source}`,
+      );
+      if (tgt === 'sqlite' && !uniqueTargets.includes('local_json') && source !== 'active_node') {
+        // Keep active memory & store.json aligned when SQLite mirror is updated from an external source
+        applyToMemoryAndSaveFn(normalizedDb);
+      }
+      results.push({
+        target: tgt,
+        ok: pushRes.synced,
+        message: pushRes.message,
+        latencyMs: Date.now() - t0,
+      });
+    }
+  }
+
+  return {
+    ok: results.every((r) => r.ok),
+    source,
+    safetyBackup,
+    results,
+    websiteName: normalizedDb.settings.websiteName,
+  };
+}
+
+export async function bootstrapLocalFromExternalDbIfMissing(
+  storeFile: string,
+): Promise<boolean> {
+  const dataDir = path.dirname(storeFile);
+  const env = getExternalDbEnvSummary(dataDir);
+  if (!env.externalConfigured) return false;
+  const rep = loadDbReplicationConfig(dataDir);
+
+  try {
+    const ext = await pullSnapshotFromTargetEngine(dataDir, env.client as 'mysql' | 'postgres');
+    if (ext && ext.settings) {
+      // If local store.json is missing, or autoSyncMainToSqlite is enabled & external is reachable, refresh local mirror if store.json missing
+      if (!fs.existsSync(storeFile)) {
+        fs.mkdirSync(dataDir, {recursive: true});
+        writeFileAtomic(storeFile, JSON.stringify(ext, null, 2));
+        console.log(`Bootstrapped local store + SQLite DatabaseLite from ${env.client}.`);
         return true;
+      }
+      if (rep.autoSyncMainToSqlite) {
+        setSqliteMeta(dataDir, 'last_sqlite_mirror_at', new Date().toISOString());
+        setSqliteMeta(dataDir, 'failover_notice', '');
       }
     }
   } catch (err) {
-    console.warn('External DB bootstrap check skipped:', err instanceof Error ? err.message : err);
+    const msg = err instanceof Error ? err.message : String(err);
+    setSqliteMeta(dataDir, 'last_external_sync_error', msg);
+    if (rep.autoFailoverToSqlite) {
+      setSqliteMeta(
+        dataDir,
+        'failover_notice',
+        `External ${env.client.toUpperCase()} unavailable at boot (${msg}). Running from local SQLite DatabaseLite.`,
+      );
+    }
+    console.warn('External DB bootstrap fallback to SQLite DatabaseLite:', msg);
   }
   return false;
 }
@@ -1449,25 +2037,14 @@ export async function runSafeDatabaseUpgradeAndSync(params: {
 
   // STEP 3: Save updated JSON + SQLite WAL + readable latest backups
   saveDatabaseFn(db);
-  syncDatabaseToSqlite(dataDir, {
-    products: db.products,
-    orders: db.orders,
-    reviews: db.reviews,
-    coupons: db.coupons,
-    pages: db.pages,
-    adminUsers: db.adminUsers,
-    customers: db.customers,
-    webhooks: db.webhooks,
-    shippingZones: db.settings.shippingZones,
-    settings: db.settings,
-  });
+  await pushSnapshotToTargetEngine(dataDir, db, 'sqlite', 'safe-upgrade');
 
   const upgradedAt = new Date().toISOString();
   setSqliteMeta(dataDir, 'schema_version', APP_SCHEMA_VERSION);
   setSqliteMeta(dataDir, 'last_upgrade_at', upgradedAt);
   writeLatestReadableBackups(dataDir, db);
 
-  // STEP 4: Push upgraded schema & snapshot to external DirectAdmin MySQL / PostgreSQL if configured
+  // STEP 4: Push upgraded schema & snapshot to configured external MySQL / PostgreSQL & mirrors
   const externalSync = await syncSnapshotToExternalDb(dataDir, db, 'safe-upgrade-sync');
 
   return {
@@ -1487,7 +2064,7 @@ export function getDbStatusSummary(
   db: ExtendedStoreDatabase,
 ): DbStatusSummary {
   initSqliteDatabase(dataDir);
-  const env = getExternalDbEnvSummary();
+  const env = getExternalDbEnvSummary(dataDir);
   const {isInsideRepo} = resolveStoreDataDir(rootDir);
 
   return {
@@ -1502,6 +2079,9 @@ export function getDbStatusSummary(
     lastUpgradeAt: getSqliteMeta(dataDir, 'last_upgrade_at'),
     lastExternalSyncAt: getSqliteMeta(dataDir, 'last_external_sync_at'),
     lastExternalSyncError: getSqliteMeta(dataDir, 'last_external_sync_error') || null,
+    lastSqliteMirrorAt: getSqliteMeta(dataDir, 'last_sqlite_mirror_at'),
+    failoverNotice: getSqliteMeta(dataDir, 'failover_notice') || null,
+    replication: getPublicReplicationView(dataDir),
     dataDir,
     isInsideRepo,
     estimatedStorage: estimateDatabaseStorage(dataDir, uploadsDir),
@@ -1517,27 +2097,27 @@ export function getDbStatusSummary(
     supportedServers: [
       {
         id: 'sqlite',
-        name: 'SQLite 3 HPOS (WAL Mode — Zero-Config Built-in)',
+        name: 'SQLite 3 HPOS DatabaseLite (WAL Mode — Auto-Mirror & Failover)',
         envClient: 'DB_CLIENT=sqlite',
         defaultPort: 'N/A (File DB)',
         recommendedHost: 'Local disk / Persistent folder outside Git',
-        notes: 'Works out of the box on cPanel, DirectAdmin, aaPanel, CWP7 & Docker volumes with zero extra cost.',
+        notes: 'Built into Node.js. Automatically mirrors MySQL/Postgres so the store keeps running even if main SQL fails.',
       },
       {
         id: 'mysql',
-        name: 'MySQL 8.0+ / MariaDB 10.4+ (cPanel, DirectAdmin, CWP7, aaPanel, Docker)',
+        name: 'MySQL 5.7 / 8.0 / 8.4 / MariaDB 10.4+ (cPanel, DirectAdmin, CWP7, aaPanel, Docker)',
         envClient: 'DB_CLIENT=mysql',
         defaultPort: '3306',
         recommendedHost: '127.0.0.1 / localhost (or mysql_db in Docker)',
-        notes: 'Supported identically by both Node.js App (server.ts) and the exported PHP + MySQL website.',
+        notes: 'Includes allowPublicKeyRetrieval=true & automatic TLS fallback for caching_sha2_password on all old and new versions.',
       },
       {
         id: 'postgres',
-        name: 'PostgreSQL 14 / 15 / 16+ (cPanel, DirectAdmin, aaPanel, Docker, Managed Cloud)',
+        name: 'PostgreSQL 12 – 17+ (cPanel, DirectAdmin, aaPanel, Docker, Managed Cloud)',
         envClient: 'DB_CLIENT=postgres',
         defaultPort: '5432',
         recommendedHost: '127.0.0.1 / postgres_db / Managed TLS Host (DB_SSL=true)',
-        notes: 'Full ACID relational support via pg driver with auto table creation, WAL safety, and JSON/CSV sync.',
+        notes: 'Full ACID relational support via pg driver with auto table creation, SSL retry, and SQLite/MySQL sync.',
       },
     ],
   };

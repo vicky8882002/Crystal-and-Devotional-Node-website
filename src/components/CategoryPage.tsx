@@ -1,15 +1,31 @@
-import {ArrowUpDown, Search, Star, Truck} from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {
+  ArrowUpDown,
+  Check,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+  Star,
+  Truck,
+  X,
+} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {getCategoryPageStylePreset} from '../lib/categoryPagePresets200.ts';
 import {
   CURRENCY_META,
+  DEFAULT_CATEGORY_PAGE_CONFIG,
   formatCurrency,
   getDiscountPercent,
   slugify,
   type CategoryHighlight,
+  type CategoryPageConfig,
   type CurrencyCode,
   type FrontPageDesignConfig,
   type Product,
+  type ThemeTypographyAndColorConfig,
 } from '../lib/storeTypes.ts';
+import {ensureContrastText, isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
@@ -27,6 +43,9 @@ interface CategoryPageProps {
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
   frontPageDesign?: FrontPageDesignConfig;
+  categoryPageStyleId?: number;
+  categoryPageConfig?: CategoryPageConfig;
+  theme?: ThemeTypographyAndColorConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onSelectCategory: (slug: string) => void;
   onSelectProduct: (slug: string) => void;
@@ -45,14 +64,100 @@ export function CategoryPage({
   globalShowAddToCart = true,
   globalShowBuyNow = true,
   frontPageDesign,
+  categoryPageStyleId = 71,
+  categoryPageConfig,
+  theme,
   onChangeCurrency,
   onSelectCategory,
   onSelectProduct,
   onQuickAdd,
   onBuyNow,
 }: CategoryPageProps) {
+  const preset = useMemo(
+    () => getCategoryPageStylePreset(categoryPageStyleId),
+    [categoryPageStyleId],
+  );
+  const arch = preset.archetype;
+
+  const cfg: CategoryPageConfig = useMemo(
+    () => ({
+      ...DEFAULT_CATEGORY_PAGE_CONFIG,
+      ...(categoryPageConfig || {}),
+    }),
+    [categoryPageConfig],
+  );
+
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [searchQuery, setSearchQuery] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [priceBand, setPriceBand] = useState<'all' | 'under_999' | 'under_1999' | 'premium'>('all');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(arch.defaultViewMode);
+  const [mobileFilterDrawerOpen, setMobileFilterDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    setViewMode(arch.defaultViewMode);
+  }, [arch.key, arch.defaultViewMode]);
+
+  // Resolve palette respecting custom Category Page colors > Theme color overrides > 200-Style Palette
+  const catPal = useMemo(() => {
+    const base = preset.palette;
+    const useCustom = Boolean(cfg.customColorsEnabled);
+
+    const bg =
+      useCustom && cfg.bgColor
+        ? cfg.bgColor
+        : isThemeFieldOverridden(theme, 'pageBgColor')
+          ? theme?.pageBgColor || base.bg
+          : base.bg;
+    const surface =
+      useCustom && cfg.surfaceBgColor
+        ? cfg.surfaceBgColor
+        : isThemeFieldOverridden(theme, 'surfaceBgColor')
+          ? theme?.surfaceBgColor || base.surface
+          : base.surface;
+    const border =
+      useCustom && cfg.borderColor
+        ? cfg.borderColor
+        : isThemeFieldOverridden(theme, 'cardBorderColor')
+          ? theme?.cardBorderColor || base.border
+          : base.border;
+    const rawText =
+      useCustom && cfg.textColor
+        ? cfg.textColor
+        : isThemeFieldOverridden(theme, 'bodyColor')
+          ? theme?.bodyColor || base.text
+          : base.text;
+    const rawMuted =
+      useCustom && cfg.mutedTextColor
+        ? cfg.mutedTextColor
+        : isThemeFieldOverridden(theme, 'mutedTextColor')
+          ? theme?.mutedTextColor || base.muted
+          : base.muted;
+    const accent =
+      useCustom && cfg.accentColor
+        ? cfg.accentColor
+        : isThemeFieldOverridden(theme, 'primaryAccentColor')
+          ? theme?.primaryAccentColor || base.accent
+          : base.accent;
+
+    const text = ensureContrastText(surface, rawText);
+    const pageText = ensureContrastText(bg, rawText);
+    const muted = ensureContrastText(surface, rawMuted, 3.3);
+    const accentText = ensureContrastText(accent, base.accentText);
+    const accentOnSurface = ensureContrastText(surface, accent, 3.2);
+
+    return {
+      bg,
+      surface,
+      border,
+      text,
+      pageText,
+      muted,
+      accent,
+      accentText,
+      accentOnSurface,
+    };
+  }, [preset, cfg, theme]);
 
   const activeCategoryObj = useMemo(() => {
     if (!activeCategorySlug || activeCategorySlug.toLowerCase() === 'all') return null;
@@ -79,8 +184,21 @@ export function CategoryPage({
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        p.shortDescription.toLowerCase().includes(q);
-      return matchesCat && matchesSearch;
+        p.shortDescription.toLowerCase().includes(q) ||
+        p.origin.toLowerCase().includes(q);
+      const matchesStock =
+        !inStockOnly ||
+        p.stock > (p.outOfStockThreshold ?? 0) ||
+        p.backorderMode === 'allow';
+      const matchesPrice =
+        priceBand === 'all'
+          ? true
+          : priceBand === 'under_999'
+            ? p.salePrice <= 999
+            : priceBand === 'under_1999'
+              ? p.salePrice <= 1999
+              : p.salePrice >= 2000;
+      return matchesCat && matchesSearch && matchesStock && matchesPrice;
     });
 
     if (sortOrder === 'price_asc') {
@@ -95,376 +213,1149 @@ export function CategoryPage({
     return [...list].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-  }, [products, activeCategorySlug, activeCategoryObj, searchQuery, sortOrder]);
+  }, [products, activeCategorySlug, activeCategoryObj, searchQuery, sortOrder, inStockOnly, priceBand]);
 
-  return (
-    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-10 space-y-8 relative z-20">
-      {/* Category Header Banner */}
-      <SacredShowcaseHeader
-        eyebrow="Category Showcase"
-        title={activeCategoryObj ? activeCategoryObj.name : 'All Sacred Offerings'}
-        showSideIcons={activeCategoryObj ? activeCategoryObj.showSideIcons !== false : true}
-        leftIconKey={activeCategoryObj?.leftIconKey || 'default_ornament'}
-        rightIconKey={activeCategoryObj?.rightIconKey || 'default_ornament'}
-        leftIconUrl={activeCategoryObj?.leftIconUrl}
-        rightIconUrl={activeCategoryObj?.rightIconUrl}
-        subtitle={
-          activeCategoryObj
-            ? activeCategoryObj.subtitle
-            : 'Browse every authentic Rudraksha bead, Kumbakonam lost-wax brass idol, japa mala, and crystal Shivling—filter by category and sort from latest arrivals or lowest price.'
-        }
-        extra={
-          activeCategoryObj?.countdownEnabled ? (
-            <CountdownTimer
-              enabled={activeCategoryObj.countdownEnabled}
-              endsAt={activeCategoryObj.countdownEndsAt}
-              label={activeCategoryObj.countdownLabel || `${activeCategoryObj.name} Offer Ends In`}
-              variant="showcase"
-            />
-          ) : !activeCategoryObj && pageCountdown?.enabled ? (
-            <CountdownTimer
-              enabled={pageCountdown.enabled}
-              endsAt={pageCountdown.endsAt}
-              label={pageCountdown.label || 'All Offerings Batch Ends In'}
-              variant="showcase"
-            />
-          ) : undefined
-        }
-      />
+  // Grid & Density Class Computation
+  const mobileColsCls = cfg.mobileColumns === 1 ? 'grid-cols-1' : 'grid-cols-2';
+  const tabletColsCls = cfg.tabletColumns === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
+  const resolvedDesktopCols =
+    cfg.desktopColumns !== 'inherit'
+      ? cfg.desktopColumns
+      : arch.defaultDesktopCols || frontPageDesign?.gridColumnsDesktop || 3;
+  const desktopColsCls =
+    resolvedDesktopCols === 2
+      ? 'lg:grid-cols-2'
+      : resolvedDesktopCols === 5
+        ? 'lg:grid-cols-5'
+        : resolvedDesktopCols === 4
+          ? 'lg:grid-cols-4'
+          : 'lg:grid-cols-3';
 
-      {/* Dynamic Category Tabs + Sort + Search + Currency */}
-      <section className="flex flex-col gap-4 pb-6 border-b border-[#E4D9C8]">
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#F3ECE1] border border-[#E4D9C8] rounded-lg w-fit">
+  const gapCls =
+    cfg.mobileCardDensity === 'ultra_compact'
+      ? 'gap-2.5 sm:gap-5'
+      : cfg.mobileCardDensity === 'compact'
+        ? 'gap-3 sm:gap-6'
+        : 'gap-5 sm:gap-7';
+
+  const cardPadCls =
+    cfg.mobileCardDensity === 'ultra_compact'
+      ? 'p-2.5 sm:p-4'
+      : cfg.mobileCardDensity === 'compact'
+        ? 'p-3 sm:p-4'
+        : 'p-4 sm:p-5';
+
+  const cardRadiusPx = frontPageDesign?.cardRadiusPx ?? arch.cardRadiusPx ?? 10;
+  const radiusStyle = {borderRadius: `${cardRadiusPx}px`};
+  const cardElevation =
+    arch.elevation === 'bold_border'
+      ? 'border-2 shadow-none'
+      : arch.elevation === 'shadow'
+        ? 'border shadow-sm'
+        : 'border shadow-none';
+
+  const aspectCls =
+    arch.cardAspect === '4/5'
+      ? 'aspect-[4/5]'
+      : arch.cardAspect === '1/1'
+        ? 'aspect-square'
+        : arch.cardAspect === '3/4'
+          ? 'aspect-[3/4]'
+          : 'aspect-[4/3]';
+
+  const activeTitle = activeCategoryObj ? activeCategoryObj.name : 'All Sacred Offerings';
+  const activeSubtitle = activeCategoryObj
+    ? activeCategoryObj.subtitle
+    : 'Browse authentic Rudraksha beads, Kumbakonam lost-wax brass idols, japa malas, and curated spiritual essentials.';
+  const activeHeroImage =
+    activeCategoryObj?.imageUrl ||
+    categories[0]?.imageUrl ||
+    products[0]?.imageUrl ||
+    '/src/assets/images/banner_temple_brass_1796473734125.jpg';
+
+  const countdownNode = activeCategoryObj?.countdownEnabled ? (
+    <CountdownTimer
+      enabled={activeCategoryObj.countdownEnabled}
+      endsAt={activeCategoryObj.countdownEndsAt}
+      label={activeCategoryObj.countdownLabel || `${activeCategoryObj.name} Offer Ends In`}
+      variant="showcase"
+    />
+  ) : !activeCategoryObj && pageCountdown?.enabled ? (
+    <CountdownTimer
+      enabled={pageCountdown.enabled}
+      endsAt={pageCountdown.endsAt}
+      label={pageCountdown.label || 'All Offerings Batch Ends In'}
+      variant="showcase"
+    />
+  ) : null;
+
+  const showSidebar = Boolean(cfg.showDesktopSidebarFilters);
+
+  function renderMobileAndDesktopCtas(product: Product) {
+    const showAdd =
+      product.showAddToCartOverride === 'show'
+        ? true
+        : product.showAddToCartOverride === 'hide'
+          ? false
+          : globalShowAddToCart !== false;
+    const showBuy =
+      product.showBuyNowOverride === 'show'
+        ? true
+        : product.showBuyNowOverride === 'hide'
+          ? false
+          : globalShowBuyNow !== false;
+    const unavailable =
+      product.stock <= (product.outOfStockThreshold ?? 0) &&
+      product.backorderMode !== 'allow';
+
+    if (!showAdd && !showBuy) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSelectProduct(product.slug)}
+          className="store-secondary-btn w-full px-3 py-2 text-xs font-semibold border rounded text-center leading-tight cursor-pointer"
+        >
+          View Details
+        </button>
+      );
+    }
+
+    const ctaMode = cfg.mobileCtaLayout;
+    const isTwoColMobile = cfg.mobileColumns === 2;
+    const shortAddLabel =
+      product.stock > (product.outOfStockThreshold ?? 0)
+        ? isTwoColMobile && ctaMode !== 'stacked_full'
+          ? 'Add'
+          : 'Add to Cart'
+        : product.backorderMode === 'allow'
+          ? 'Backorder'
+          : 'Out of Stock';
+
+    const containerCls =
+      ctaMode === 'stacked_full'
+        ? 'flex flex-col sm:flex-row sm:flex-wrap gap-1.5 w-full'
+        : 'flex flex-wrap items-center gap-1.5 w-full';
+
+    const btnRadiusCls = ctaMode === 'compact_pills' ? 'rounded-full' : 'rounded-md';
+
+    return (
+      <div className={containerCls}>
+        {showAdd && (
           <button
             type="button"
-            onClick={() => onSelectCategory('all')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
-              !activeCategoryObj
-                ? 'bg-white text-[#7A241D] shadow-xs'
-                : 'text-[#6B5E52] hover:text-[#1F1A16]'
-            }`}
+            onClick={() => onQuickAdd(product)}
+            disabled={unavailable}
+            className={`store-btn-primary store-btn-add-to-cart ${btnRadiusCls} ${
+              ctaMode === 'stacked_full'
+                ? 'w-full sm:flex-1 px-3 py-2 text-[11px] sm:text-xs'
+                : ctaMode === 'add_only'
+                  ? 'w-full sm:w-auto sm:flex-1 px-3 py-2 text-[11px] sm:text-xs'
+                  : 'flex-1 min-w-[72px] px-2.5 py-2 text-[11px] sm:text-xs'
+            } font-semibold text-center leading-tight disabled:opacity-50 transition-all cursor-pointer`}
           >
-            All Categories ({products.length})
+            {shortAddLabel}
           </button>
-          {categories.map((cat) => {
-            const count = products.filter(
-              (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
-            ).length;
-            const isSelected = activeCategoryObj?.id === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => onSelectCategory(cat.slug)}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
-                  isSelected
-                    ? 'bg-white text-[#7A241D] shadow-xs'
-                    : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                }`}
-              >
-                {cat.name} ({count})
-              </button>
-            );
-          })}
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs font-medium text-[#6B5E52]">
-            Showing <strong className="text-[#1F1A16]">{filteredAndSorted.length}</strong> sacred
-            item(s)
+        {showBuy && onBuyNow && !unavailable && (
+          <button
+            type="button"
+            onClick={() => onBuyNow(product)}
+            className={`store-btn-buy-now ${btnRadiusCls} ${
+              showAdd ? 'store-secondary-btn border' : 'store-btn-primary'
+            } ${
+              ctaMode === 'add_only'
+                ? 'hidden sm:inline-flex sm:flex-1 items-center justify-center'
+                : ctaMode === 'stacked_full'
+                  ? 'w-full sm:flex-1'
+                  : 'flex-1 min-w-[68px]'
+            } px-2.5 py-2 text-[11px] sm:text-xs font-semibold text-center leading-tight transition-colors cursor-pointer`}
+          >
+            Buy Now
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <main
+      style={{
+        backgroundColor: catPal.bg,
+        color: catPal.pageText,
+      }}
+      className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-5 sm:py-9 space-y-5 sm:space-y-7 relative z-20"
+    >
+      {/* 1) Category Header Banner (6 Architectural Header Styles) */}
+      <div className={cfg.mobileShowBanner ? 'block' : 'hidden md:block'}>
+        {arch.headerStyle === 'ornate_showcase' && (
+          <SacredShowcaseHeader
+            eyebrow={`${arch.brandInspiration} · ${preset.code}`}
+            title={activeTitle}
+            showSideIcons={activeCategoryObj ? activeCategoryObj.showSideIcons !== false : true}
+            leftIconKey={activeCategoryObj?.leftIconKey || 'default_ornament'}
+            rightIconKey={activeCategoryObj?.rightIconKey || 'default_ornament'}
+            leftIconUrl={activeCategoryObj?.leftIconUrl}
+            rightIconUrl={activeCategoryObj?.rightIconUrl}
+            subtitle={activeSubtitle}
+            extra={countdownNode || undefined}
+          />
+        )}
+
+        {arch.headerStyle === 'minimal_rule' && (
+          <section
+            style={{borderColor: catPal.border}}
+            className="pb-5 border-b flex flex-col md:flex-row md:items-end justify-between gap-4"
+          >
+            <div className="space-y-1.5 max-w-2xl">
+              <p
+                style={{color: ensureContrastText(catPal.bg, catPal.accent, 3.2)}}
+                className="text-[11px] font-bold uppercase tracking-[0.16em]"
+              >
+                {activeCategoryObj ? 'Curated Department' : 'Complete Collection'} · {preset.code}
+              </p>
+              <h1 className="font-display text-2xl sm:text-4xl font-semibold leading-tight">
+                {activeTitle}
+              </h1>
+              <p className="text-xs sm:text-sm opacity-80 leading-relaxed">{activeSubtitle}</p>
+            </div>
+            {countdownNode && <div className="shrink-0">{countdownNode}</div>}
+          </section>
+        )}
+
+        {arch.headerStyle === 'centered_editorial' && (
+          <section
+            style={{borderColor: catPal.border}}
+            className="py-5 sm:py-7 border-b text-center max-w-3xl mx-auto space-y-2.5"
+          >
+            <p
+              style={{color: ensureContrastText(catPal.bg, catPal.accent, 3.2)}}
+              className="text-[11px] font-bold uppercase tracking-[0.2em]"
+            >
+              {arch.brandInspiration} Collection
+            </p>
+            <h1 className="font-display text-3xl sm:text-5xl font-semibold leading-tight">
+              {activeTitle}
+            </h1>
+            <p className="text-xs sm:text-sm opacity-80 leading-relaxed">{activeSubtitle}</p>
+            {countdownNode && <div className="pt-2 flex justify-center">{countdownNode}</div>}
+          </section>
+        )}
+
+        {arch.headerStyle === 'compact_breadcrumb' && (
+          <section
+            style={{
+              backgroundColor: catPal.surface,
+              borderColor: catPal.border,
+              color: catPal.text,
+              ...radiusStyle,
+            }}
+            className="border px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <nav aria-label="Breadcrumb" className="text-[11px] opacity-75 flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => onSelectCategory('all')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Catalog
+                </button>
+                <span>/</span>
+                <span className="font-semibold" style={{color: catPal.accentOnSurface}}>
+                  {activeTitle}
+                </span>
+              </nav>
+              <h1 className="font-display text-xl sm:text-3xl font-bold truncate">{activeTitle}</h1>
+              <p className="text-xs line-clamp-1" style={{color: catPal.muted}}>
+                {activeSubtitle}
+              </p>
+            </div>
+            {countdownNode && <div className="shrink-0">{countdownNode}</div>}
+          </section>
+        )}
+
+        {arch.headerStyle === 'split_banner_card' && (
+          <section
+            style={{
+              backgroundColor: catPal.surface,
+              borderColor: catPal.border,
+              color: catPal.text,
+              ...radiusStyle,
+            }}
+            className="border overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch"
+          >
+            <div className="md:col-span-8 p-5 sm:p-8 flex flex-col justify-center space-y-2.5">
+              <span
+                style={{color: catPal.accentOnSurface}}
+                className="text-[11px] font-bold uppercase tracking-[0.15em]"
+              >
+                {arch.brandInspiration} Studio · {filteredAndSorted.length} Items
+              </span>
+              <h1 className="font-display text-2xl sm:text-4xl font-semibold leading-tight">
+                {activeTitle}
+              </h1>
+              <p style={{color: catPal.muted}} className="text-xs sm:text-sm leading-relaxed max-w-2xl">
+                {activeSubtitle}
+              </p>
+              {countdownNode && <div className="pt-1">{countdownNode}</div>}
+            </div>
+            <div className="md:col-span-4 min-h-[150px] sm:min-h-[190px] relative overflow-hidden bg-black/5">
+              <ResilientImage
+                src={activeHeroImage}
+                alt={activeTitle}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </section>
+        )}
+
+        {arch.headerStyle === 'hero_gradient_band' && (
+          <section
+            style={{borderColor: catPal.border, ...radiusStyle}}
+            className="relative overflow-hidden border min-h-[180px] sm:min-h-[230px] flex items-end"
+          >
+            <ResilientImage
+              src={activeHeroImage}
+              alt={activeTitle}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(90deg, rgba(12,12,16,0.88) 0%, rgba(12,12,16,0.58) 55%, rgba(12,12,16,0.25) 100%)',
+              }}
+            />
+            <div className="relative z-10 p-5 sm:p-9 text-white w-full flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2D89B]">
+                  {arch.brandInspiration} Flagship · {preset.code}
+                </p>
+                <h1 className="font-display text-2xl sm:text-4xl font-bold text-white leading-tight">
+                  {activeTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-white/85 leading-relaxed line-clamp-2">
+                  {activeSubtitle}
+                </p>
+              </div>
+              {countdownNode && <div className="shrink-0">{countdownNode}</div>}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* 2) Category Filter Strip & Sticky Mobile Control Bar */}
+      <section
+        style={{
+          backgroundColor: cfg.mobileStickySortBar ? catPal.bg : 'transparent',
+          borderColor: catPal.border,
+        }}
+        className={`flex flex-col gap-3 pb-4 border-b ${
+          cfg.mobileStickySortBar ? 'sticky top-0 z-30 pt-2 md:static md:pt-0' : ''
+        }`}
+      >
+        {/* Mobile Filter Bar: Collapsible Drawer trigger OR Horizontal Scroll / Stacked Pills */}
+        {cfg.mobileFilterLayout === 'collapsible_drawer' ? (
+          <div className="flex lg:hidden items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileFilterDrawerOpen(true)}
+              style={{
+                backgroundColor: catPal.surface,
+                borderColor: catPal.border,
+                color: catPal.text,
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 border rounded-md text-xs font-semibold cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" style={{color: catPal.accentOnSurface}} />
+              <span>Filter &amp; Categories</span>
+            </button>
+
+            <div
+              style={{
+                backgroundColor: catPal.surface,
+                borderColor: catPal.border,
+                color: catPal.text,
+              }}
+              className="flex items-center gap-1.5 border rounded-md px-2.5 py-1.5 flex-1 max-w-[200px]"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 shrink-0" style={{color: catPal.accentOnSurface}} />
+              <select
+                aria-label="Sort category products on mobile"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+                style={{backgroundColor: catPal.surface, color: catPal.text}}
+                className="text-xs font-semibold w-full focus:outline-none cursor-pointer"
+              >
+                <option value="newest">Newest First</option>
+                <option value="price_asc">Price: Low → High</option>
+                <option value="price_desc">Price: High → Low</option>
+                <option value="featured">Featured</option>
+              </select>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={
+              cfg.mobileFilterLayout === 'stacked_pills'
+                ? 'flex lg:hidden flex-wrap items-center gap-1.5'
+                : 'flex lg:hidden overflow-x-auto pb-1'
+            }
+          >
+            <div
+              className={`flex items-center gap-1.5 ${
+                cfg.mobileFilterLayout === 'horizontal_scroll' ? 'min-w-max' : 'flex-wrap'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onSelectCategory('all')}
+                style={
+                  !activeCategoryObj
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                    : {backgroundColor: catPal.surface, color: catPal.text, borderColor: catPal.border}
+                }
+                className="px-3 py-1.5 text-xs font-semibold rounded-md border whitespace-nowrap cursor-pointer"
+              >
+                All ({products.length})
+              </button>
+              {categories.map((cat) => {
+                const count = products.filter(
+                  (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+                ).length;
+                const isSelected = activeCategoryObj?.id === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onSelectCategory(cat.slug)}
+                    style={
+                      isSelected
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                        : {backgroundColor: catPal.surface, color: catPal.text, borderColor: catPal.border}
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold rounded-md border whitespace-nowrap cursor-pointer"
+                  >
+                    {cat.name} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Desktop Category Tabs (hidden if desktop left sidebar is enabled to avoid duplication) */}
+        {!showSidebar && (
+          <div
+            style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+            className="hidden lg:flex flex-wrap items-center gap-1.5 p-1.5 border rounded-lg w-fit max-w-full"
+          >
+            <button
+              type="button"
+              onClick={() => onSelectCategory('all')}
+              style={
+                !activeCategoryObj
+                  ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                  : {color: catPal.text}
+              }
+              className="px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer"
+            >
+              All Categories ({products.length})
+            </button>
+            {categories.map((cat) => {
+              const count = products.filter(
+                (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+              ).length;
+              const isSelected = activeCategoryObj?.id === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => onSelectCategory(cat.slug)}
+                  style={
+                    isSelected
+                      ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                      : {color: catPal.text}
+                  }
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {cat.name} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Toolbar: Count + Search + Sort + View Mode + Currency */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-xs font-medium opacity-80">
+            Showing <strong>{filteredAndSorted.length}</strong> item(s)
+            {priceBand !== 'all' || inStockOnly ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPriceBand('all');
+                  setInStockOnly(false);
+                  setSearchQuery('');
+                }}
+                style={{color: ensureContrastText(catPal.bg, catPal.accent, 3.2)}}
+                className="ml-2 underline font-semibold cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            ) : null}
           </p>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             {/* Search */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#6B5E52] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 sm:flex-initial min-w-[140px]">
+              <Search
+                className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-60"
+              />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search in category..."
+                placeholder="Search category..."
                 aria-label="Search products in category"
-                className="w-full sm:w-52 pl-9 pr-3 py-2 text-xs bg-white border border-[#E4D9C8] rounded-md text-[#1F1A16] placeholder:text-[#8C7E70] focus:outline-none focus:border-[#9A6F26]"
+                style={{
+                  backgroundColor: catPal.surface,
+                  borderColor: catPal.border,
+                  color: catPal.text,
+                }}
+                className="w-full sm:w-48 pl-8 pr-2.5 py-1.5 text-xs border rounded-md focus:outline-none"
               />
             </div>
 
-            {/* Sort Selector: New to Latest, Low to High, High to Low */}
-            <div className="flex items-center gap-2 bg-white border border-[#E4D9C8] rounded-md px-3 py-1.5">
-              <ArrowUpDown className="w-3.5 h-3.5 text-[#9A6F26]" />
-              <label htmlFor="category-sort" className="text-xs font-semibold text-[#6B5E52]">
+            {/* Sort Selector */}
+            <div
+              style={{
+                backgroundColor: catPal.surface,
+                borderColor: catPal.border,
+                color: catPal.text,
+              }}
+              className={`${
+                cfg.mobileFilterLayout === 'collapsible_drawer' ? 'hidden lg:flex' : 'flex'
+              } items-center gap-1.5 border rounded-md px-2.5 py-1.5`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 shrink-0" style={{color: catPal.accentOnSurface}} />
+              <label htmlFor="category-sort" className="text-xs font-semibold opacity-75 hidden sm:inline">
                 Sort:
               </label>
               <select
                 id="category-sort"
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                className="text-xs font-semibold text-[#1F1A16] bg-transparent focus:outline-none cursor-pointer"
+                style={{backgroundColor: catPal.surface, color: catPal.text}}
+                className="text-xs font-semibold focus:outline-none cursor-pointer"
               >
-                <option value="newest">New to Latest (Newest First)</option>
+                <option value="newest">Newest First</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
                 <option value="featured">Featured Offerings</option>
               </select>
             </div>
 
-            {/* Currency Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-[#F3ECE1] border border-[#E4D9C8] rounded-md">
-              {(enabledCurrencies.length > 0 ? enabledCurrencies : (['INR'] as CurrencyCode[])).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => onChangeCurrency(code)}
-                  className={`px-2 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
-                    currency === code
-                      ? 'bg-white text-[#7A241D] shadow-xs'
-                      : 'text-[#6B5E52] hover:text-[#1F1A16]'
-                  }`}
-                >
-                  {code} {CURRENCY_META[code].symbol}
-                </button>
-              ))}
+            {/* Grid / List View Switcher */}
+            <div
+              style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+              className="inline-flex items-center border rounded-md p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid View"
+                style={
+                  viewMode === 'grid'
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="p-1.5 rounded cursor-pointer"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List View"
+                style={
+                  viewMode === 'list'
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="p-1.5 rounded cursor-pointer"
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
             </div>
+
+            {/* Currency Switcher */}
+            {cfg.showCurrencySwitcher !== false && (
+              <div
+                style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+                className="hidden sm:flex items-center gap-0.5 p-0.5 border rounded-md"
+              >
+                {(enabledCurrencies.length > 0 ? enabledCurrencies : (['INR'] as CurrencyCode[])).map(
+                  (code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => onChangeCurrency(code)}
+                      style={
+                        currency === code
+                          ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                          : {color: catPal.text}
+                      }
+                      className="px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer"
+                    >
+                      {code} {CURRENCY_META[code].symbol}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Product Grid */}
-      {filteredAndSorted.length === 0 ? (
-        <div className="bg-white border border-[#E4D9C8] rounded-xl p-12 text-center">
-          <p className="font-display text-2xl text-[#1F1A16] mb-2">
-            No products found in this category yet
-          </p>
-          <p className="text-sm text-[#6B5E52] mb-5">
-            Add products under &ldquo;{activeCategoryObj?.name || activeCategorySlug}&rdquo; from
-            the Admin Panel or browse all categories.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectCategory('all');
-              setSearchQuery('');
+      {/* 3) Main Layout: Optional Desktop Left Filter Sidebar + Catalog Grid/List */}
+      <div className={showSidebar ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : ''}>
+        {showSidebar && (
+          <aside
+            style={{
+              backgroundColor: catPal.surface,
+              borderColor: catPal.border,
+              color: catPal.text,
+              ...radiusStyle,
             }}
-            className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] rounded-md cursor-pointer"
+            className="hidden lg:block lg:col-span-3 border p-4 space-y-5 sticky top-4"
           >
-            View All Offerings
-          </button>
-        </div>
-      ) : (
-        <div
-          className={`grid grid-cols-1 sm:grid-cols-2 ${
-            frontPageDesign?.gridColumnsDesktop === 2
-              ? 'lg:grid-cols-2'
-              : frontPageDesign?.gridColumnsDesktop === 5
-                ? 'lg:grid-cols-5'
-                : frontPageDesign?.gridColumnsDesktop === 4
-                  ? 'lg:grid-cols-4'
-                  : 'lg:grid-cols-3'
-          } gap-6 sm:gap-7`}
-        >
-          {filteredAndSorted.map((product) => {
-            const discount = getDiscountPercent(product.regularPrice, product.salePrice);
-            const cardStyle = frontPageDesign?.cardStyle || 'artisan_editorial';
-            const cardElevation =
-              frontPageDesign?.surfaceElevation === 'bold_border'
-                ? 'border-2 shadow-none'
-                : frontPageDesign?.surfaceElevation === 'soft_shadow'
-                  ? 'border shadow-sm'
-                  : 'border shadow-none';
-            const radiusStyle = {borderRadius: `${frontPageDesign?.cardRadiusPx ?? 12}px`};
-            const aspectCls =
-              frontPageDesign?.cardAspect === '4/5'
-                ? 'aspect-[4/5]'
-                : frontPageDesign?.cardAspect === '1/1'
-                  ? 'aspect-square'
-                  : frontPageDesign?.cardAspect === '3/4'
-                    ? 'aspect-[3/4]'
-                    : 'aspect-[4/3]';
-            const showAdd =
-              product.showAddToCartOverride === 'show'
-                ? true
-                : product.showAddToCartOverride === 'hide'
-                  ? false
-                  : globalShowAddToCart !== false;
-            const showBuy =
-              product.showBuyNowOverride === 'show'
-                ? true
-                : product.showBuyNowOverride === 'hide'
-                  ? false
-                  : globalShowBuyNow !== false;
-            const unavailable =
-              product.stock <= (product.outOfStockThreshold ?? 0) &&
-              product.backorderMode !== 'allow';
-
-            return (
-              <article
-                key={product.id}
-                style={{
-                  ...radiusStyle,
-                  backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
-                  borderColor: 'var(--theme-border-color, #E4D9C8)',
-                }}
-                className={`fp-product-card group ${cardElevation} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+            <div>
+              <h2
+                style={{color: catPal.accentOnSurface}}
+                className="text-xs font-bold uppercase tracking-[0.14em] mb-2.5"
               >
-                <div className={`relative ${aspectCls} w-full bg-[#F3ECE1] overflow-hidden`}>
+                Departments
+              </h2>
+              <ul className="space-y-1">
+                <li>
                   <button
                     type="button"
-                    onClick={() => onSelectProduct(product.slug)}
-                    className="w-full h-full cursor-pointer block text-left"
+                    onClick={() => onSelectCategory('all')}
+                    style={
+                      !activeCategoryObj
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                        : {color: catPal.text}
+                    }
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer text-left"
                   >
-                    <ResilientImage
-                      src={product.imageUrl}
-                      alt={product.name}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
+                    <span>All Offerings</span>
+                    <span>{products.length}</span>
                   </button>
-                  {cardStyle === 'fashion_lookbook' && showAdd && (
-                    <div className="hidden md:flex absolute inset-x-3 bottom-3 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
+                </li>
+                {categories.map((cat) => {
+                  const count = products.filter(
+                    (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+                  ).length;
+                  const isSelected = activeCategoryObj?.id === cat.id;
+                  return (
+                    <li key={`side-cat-${cat.id}`}>
                       <button
                         type="button"
-                        disabled={unavailable}
-                        onClick={() => onQuickAdd(product)}
-                        className="store-btn-primary store-btn-add-to-cart w-full py-2 text-xs font-semibold shadow-md cursor-pointer disabled:opacity-50"
+                        onClick={() => onSelectCategory(cat.slug)}
+                        style={
+                          isSelected
+                            ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                            : {color: catPal.text}
+                        }
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer text-left hover:opacity-85"
                       >
-                        {unavailable ? 'Out of Stock' : 'Quick Add to Bag'}
+                        <span className="truncate">{cat.name}</span>
+                        <span className="opacity-75 shrink-0">{count}</span>
                       </button>
-                    </div>
-                  )}
-                </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
 
-                <div className={`${cardStyle === 'marketplace_dense' || cardStyle === 'value_social_card' ? 'p-3.5' : 'p-5'} flex-1 flex flex-col`}>
-                  <div className="store-product-category flex items-center gap-2 text-xs mb-1.5">
-                    <span>{product.category}</span>
-                    {cardStyle !== 'value_social_card' && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{product.origin}</span>
-                      </>
-                    )}
-                    {product.badge && cardStyle !== 'marketplace_dense' && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="store-product-badge font-medium">{product.badge}</span>
-                      </>
-                    )}
-                  </div>
-
+            <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+              <h3
+                style={{color: catPal.accentOnSurface}}
+                className="text-xs font-bold uppercase tracking-[0.14em]"
+              >
+                Price Range (Base INR)
+              </h3>
+              <div className="space-y-1">
+                {(
+                  [
+                    {key: 'all', label: 'Any Price'},
+                    {key: 'under_999', label: 'Under ₹999'},
+                    {key: 'under_1999', label: 'Under ₹1,999'},
+                    {key: 'premium', label: '₹2,000+ Flagship'},
+                  ] as const
+                ).map((pb) => (
                   <button
+                    key={pb.key}
                     type="button"
-                    onClick={() => onSelectProduct(product.slug)}
-                    className={`store-product-title text-left font-display ${
-                      cardStyle === 'streetwear_drop'
-                        ? 'text-lg uppercase font-bold tracking-tight'
-                        : cardStyle === 'marketplace_dense' || cardStyle === 'value_social_card'
-                          ? 'text-base font-semibold line-clamp-2'
-                          : 'text-xl font-semibold'
-                    } transition-colors leading-snug mb-2 cursor-pointer`}
+                    onClick={() => setPriceBand(pb.key)}
+                    style={
+                      priceBand === pb.key
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                        : {color: catPal.text}
+                    }
+                    className="w-full text-left px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer"
                   >
-                    {product.name}
+                    {pb.label}
                   </button>
+                ))}
+              </div>
+            </div>
 
-                  {cardStyle === 'marketplace_dense' && (
-                    <div className="flex items-center gap-1.5 text-xs tabular-nums mb-2">
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#D97706]">
-                        <Star className="w-3.5 h-3.5 fill-current" />
-                        {product.featured ? '4.9' : '4.7'}
-                      </span>
-                      <span className="store-product-excerpt opacity-75">· Verified Certified</span>
-                    </div>
-                  )}
+            <div style={{borderColor: catPal.border}} className="pt-4 border-t">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={(e) => setInStockOnly(e.target.checked)}
+                  className="accent-current"
+                />
+                <span>In-Stock Ready to Ship Only</span>
+              </label>
+            </div>
+          </aside>
+        )}
 
-                  {cardStyle === 'value_social_card' && (
-                    <div className="store-product-excerpt text-[11px] flex items-center gap-1.5 mb-2">
-                      <Truck className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Free Delivery &amp; COD Eligible</span>
-                    </div>
-                  )}
-
-                  {cardStyle !== 'fashion_lookbook' &&
-                    cardStyle !== 'marketplace_dense' &&
-                    cardStyle !== 'value_social_card' &&
-                    (product.countdownEnabled ? (
-                      <>
-                        <p className="store-product-excerpt text-sm line-clamp-2 mb-4">
-                          {product.shortDescription}
-                        </p>
-                        <CountdownTimer
-                          enabled={product.countdownEnabled}
-                          endsAt={product.countdownEndsAt}
-                          label={product.countdownLabel || 'Sacred Offer'}
-                          variant="card"
-                        />
-                      </>
-                    ) : (
-                      <p className="store-product-excerpt text-sm line-clamp-3 leading-relaxed mb-4 flex-1">
-                        {product.shortDescription}
-                      </p>
-                    ))}
-
-                  <div
-                    style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
-                    className="mt-auto pt-3.5 border-t flex items-center justify-between gap-2 flex-wrap"
+        <div className={showSidebar ? 'lg:col-span-9' : ''}>
+          {filteredAndSorted.length === 0 ? (
+            <div
+              style={{
+                backgroundColor: catPal.surface,
+                borderColor: catPal.border,
+                color: catPal.text,
+                ...radiusStyle,
+              }}
+              className="border p-10 text-center space-y-3"
+            >
+              <p className="font-display text-2xl font-semibold">
+                No products match your selected filters
+              </p>
+              <p style={{color: catPal.muted}} className="text-sm max-w-md mx-auto">
+                Try clearing the search term or selecting all categories to view our full collection.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectCategory('all');
+                  setSearchQuery('');
+                  setPriceBand('all');
+                  setInStockOnly(false);
+                }}
+                className="store-btn-primary px-5 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Reset &amp; View All Offerings
+              </button>
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="space-y-4">
+              {filteredAndSorted.map((product) => {
+                const discount = getDiscountPercent(product.regularPrice, product.salePrice);
+                return (
+                  <article
+                    key={product.id}
+                    style={{
+                      backgroundColor: catPal.surface,
+                      borderColor: catPal.border,
+                      color: catPal.text,
+                      ...radiusStyle,
+                    }}
+                    className={`group ${cardElevation} overflow-hidden flex flex-col sm:flex-row transition-all hover:shadow-md`}
                   >
-                    <div className="flex items-baseline gap-2 tabular-nums">
-                      <span className="store-product-price text-base font-bold">
-                        {formatCurrency(product.salePrice, currency, rates)}
-                      </span>
-                      {product.regularPrice > product.salePrice && (
-                        <span className="store-product-regular-price text-xs line-through">
-                          {formatCurrency(product.regularPrice, currency, rates)}
-                        </span>
-                      )}
-                      {discount > 0 && (
-                        <span className="store-product-discount text-xs font-semibold">
-                          {discount}% off
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      {cardStyle !== 'fashion_lookbook' && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectProduct(product.slug)}
+                      className="sm:w-56 md:w-64 aspect-[4/3] sm:aspect-auto shrink-0 bg-black/5 overflow-hidden cursor-pointer block text-left"
+                    >
+                      <ResilientImage
+                        src={product.imageUrl}
+                        alt={product.name}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </button>
+                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="font-semibold" style={{color: catPal.muted}}>
+                            {product.category}
+                          </span>
+                          <span style={{color: catPal.muted}}>· {product.origin}</span>
+                          {product.badge && (
+                            <span
+                              style={{color: catPal.accentOnSurface}}
+                              className="font-bold uppercase tracking-wider"
+                            >
+                              · {product.badge}
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product.slug)}
-                          className="store-secondary-btn px-2.5 py-1.5 text-xs font-semibold border rounded transition-colors cursor-pointer"
+                          className="store-product-title text-left font-display text-lg sm:text-xl font-semibold leading-snug cursor-pointer"
                         >
-                          View
+                          {product.name}
                         </button>
+                        <p style={{color: catPal.muted}} className="text-xs sm:text-sm line-clamp-2">
+                          {product.shortDescription}
+                        </p>
+                      </div>
+
+                      <div
+                        style={{borderColor: catPal.border}}
+                        className="pt-3 border-t flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-baseline gap-2 tabular-nums flex-wrap">
+                          <span className="store-product-price text-lg font-bold">
+                            {formatCurrency(product.salePrice, currency, rates)}
+                          </span>
+                          {product.regularPrice > product.salePrice && (
+                            <span className="store-product-regular-price text-xs line-through">
+                              {formatCurrency(product.regularPrice, currency, rates)}
+                            </span>
+                          )}
+                          {discount > 0 && (
+                            <span className="store-product-discount text-xs font-bold">
+                              {discount}% off
+                            </span>
+                          )}
+                        </div>
+                        <div className="w-full sm:w-auto sm:min-w-[220px]">
+                          {renderMobileAndDesktopCtas(product)}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={`grid ${mobileColsCls} ${tabletColsCls} ${desktopColsCls} ${gapCls}`}>
+              {filteredAndSorted.map((product) => {
+                const discount = getDiscountPercent(product.regularPrice, product.salePrice);
+                const reviewScore = product.featured ? '4.9' : '4.7';
+                return (
+                  <article
+                    key={product.id}
+                    style={{
+                      ...radiusStyle,
+                      backgroundColor: catPal.surface,
+                      borderColor: catPal.border,
+                      color: catPal.text,
+                    }}
+                    className={`fp-product-card group ${cardElevation} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+                  >
+                    <div className={`relative ${aspectCls} w-full bg-black/5 overflow-hidden`}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(product.slug)}
+                        className="w-full h-full cursor-pointer block text-left"
+                      >
+                        <ResilientImage
+                          src={product.imageUrl}
+                          alt={product.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      </button>
+                      {discount > 0 && (
+                        <span
+                          style={{backgroundColor: catPal.accent, color: catPal.accentText}}
+                          className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shadow-xs"
+                        >
+                          -{discount}%
+                        </span>
                       )}
-                      {showAdd && (
-                        <button
-                          type="button"
-                          onClick={() => onQuickAdd(product)}
-                          disabled={unavailable}
-                          className="store-btn-primary store-btn-add-to-cart px-3 py-1.5 text-xs disabled:opacity-50 transition-all cursor-pointer"
+                    </div>
+
+                    <div className={`${cardPadCls} flex-1 flex flex-col gap-1.5`}>
+                      <div
+                        className={`${
+                          cfg.mobileShowRatingAndOrigin ? 'flex' : 'hidden sm:flex'
+                        } items-center gap-1.5 text-[10px] sm:text-xs flex-wrap`}
+                        style={{color: catPal.muted}}
+                      >
+                        <span className="truncate font-medium">{product.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{product.origin}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(product.slug)}
+                        className={`store-product-title text-left font-display ${
+                          arch.cardStyle === 'streetwear_drop'
+                            ? 'text-sm sm:text-lg uppercase font-bold tracking-tight'
+                            : cfg.mobileColumns === 2
+                              ? 'text-sm sm:text-base font-semibold line-clamp-2'
+                              : 'text-lg sm:text-xl font-semibold line-clamp-2'
+                        } leading-snug cursor-pointer`}
+                      >
+                        {product.name}
+                      </button>
+
+                      {arch.showRatingRow && (
+                        <div
+                          className={`${
+                            cfg.mobileShowRatingAndOrigin ? 'flex' : 'hidden sm:flex'
+                          } items-center gap-1 text-[11px] tabular-nums`}
                         >
-                          {product.stock > (product.outOfStockThreshold ?? 0)
-                            ? 'Add to Cart'
-                            : product.backorderMode === 'allow'
-                              ? 'Backorder'
-                              : 'Out of Stock'}
-                        </button>
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-[#D97706]">
+                            <Star className="w-3 h-3 fill-current" />
+                            {reviewScore}
+                          </span>
+                          <span style={{color: catPal.muted}} className="truncate">
+                            · Verified
+                          </span>
+                        </div>
                       )}
-                      {showBuy && onBuyNow && !unavailable && (
-                        <button
-                          type="button"
-                          onClick={() => onBuyNow(product)}
-                          className={`store-btn-buy-now px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
-                            showAdd
-                              ? 'store-secondary-btn border'
-                              : 'store-btn-primary'
-                          }`}
+
+                      {arch.showQuickDeliveryBadge && (
+                        <div
+                          style={{color: catPal.muted}}
+                          className="text-[10px] sm:text-[11px] flex items-center gap-1 truncate"
                         >
-                          Buy Now
+                          <Truck className="w-3 h-3 shrink-0" />
+                          <span className="truncate">Fast &amp; Secure Delivery</span>
+                        </div>
+                      )}
+
+                      {product.shortDescription && (
+                        <p
+                          style={{color: catPal.muted}}
+                          className={`${
+                            cfg.mobileShowExcerpt ? 'block' : 'hidden sm:block'
+                          } text-xs sm:text-sm line-clamp-2 leading-relaxed flex-1`}
+                        >
+                          {product.shortDescription}
+                        </p>
+                      )}
+
+                      <div
+                        style={{borderColor: catPal.border}}
+                        className="mt-auto pt-2.5 border-t flex flex-col gap-2"
+                      >
+                        <div className="flex items-baseline gap-1.5 tabular-nums flex-wrap">
+                          <span className="store-product-price text-sm sm:text-base font-bold">
+                            {formatCurrency(product.salePrice, currency, rates)}
+                          </span>
+                          {product.regularPrice > product.salePrice && (
+                            <span className="store-product-regular-price text-[11px] line-through">
+                              {formatCurrency(product.regularPrice, currency, rates)}
+                            </span>
+                          )}
+                        </div>
+
+                        {renderMobileAndDesktopCtas(product)}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 4) Mobile Filter & Categories Slide-Out Drawer Portal */}
+      {mobileFilterDrawerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMobileFilterDrawerOpen(false);
+            }}
+            className="storefront-portal fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex justify-start"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Category Filters & Options"
+          >
+            <div
+              style={{
+                backgroundColor: catPal.surface,
+                color: catPal.text,
+                borderColor: catPal.border,
+              }}
+              className="w-80 max-w-[88vw] h-full border-r flex flex-col shadow-2xl overflow-hidden"
+            >
+              <div
+                style={{borderColor: catPal.border}}
+                className="px-4 py-3.5 border-b flex items-center justify-between gap-2"
+              >
+                <span className="font-display text-lg font-semibold">Filters &amp; Departments</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileFilterDrawerOpen(false)}
+                  aria-label="Close filters"
+                  className="p-1.5 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+                <div>
+                  <p
+                    style={{color: catPal.accentOnSurface}}
+                    className="font-bold uppercase tracking-wider mb-2"
+                  >
+                    Category
+                  </p>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectCategory('all');
+                        setMobileFilterDrawerOpen(false);
+                      }}
+                      style={
+                        !activeCategoryObj
+                          ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                          : {color: catPal.text}
+                      }
+                      className="w-full flex items-center justify-between px-3 py-2 rounded font-semibold cursor-pointer"
+                    >
+                      <span>All Categories</span>
+                      <span>{products.length}</span>
+                    </button>
+                    {categories.map((cat) => {
+                      const isSel = activeCategoryObj?.id === cat.id;
+                      const count = products.filter(
+                        (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+                      ).length;
+                      return (
+                        <button
+                          key={`mob-f-${cat.id}`}
+                          type="button"
+                          onClick={() => {
+                            onSelectCategory(cat.slug);
+                            setMobileFilterDrawerOpen(false);
+                          }}
+                          style={
+                            isSel
+                              ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                              : {color: catPal.text}
+                          }
+                          className="w-full flex items-center justify-between px-3 py-2 rounded font-medium cursor-pointer"
+                        >
+                          <span className="truncate">{cat.name}</span>
+                          <span>{count}</span>
                         </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+                  <p
+                    style={{color: catPal.accentOnSurface}}
+                    className="font-bold uppercase tracking-wider"
+                  >
+                    Budget (Base INR)
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        {key: 'all', label: 'Any Price'},
+                        {key: 'under_999', label: 'Under ₹999'},
+                        {key: 'under_1999', label: 'Under ₹1,999'},
+                        {key: 'premium', label: '₹2,000+'},
+                      ] as const
+                    ).map((pb) => (
+                      <button
+                        key={`mob-pb-${pb.key}`}
+                        type="button"
+                        onClick={() => setPriceBand(pb.key)}
+                        style={
+                          priceBand === pb.key
+                            ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                            : {backgroundColor: catPal.bg, color: catPal.text, borderColor: catPal.border}
+                        }
+                        className="px-2.5 py-2 rounded border font-semibold cursor-pointer flex items-center justify-between"
+                      >
+                        <span>{pb.label}</span>
+                        {priceBand === pb.key && <Check className="w-3 h-3" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{borderColor: catPal.border}} className="pt-4 border-t">
+                  <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={inStockOnly}
+                      onChange={(e) => setInStockOnly(e.target.checked)}
+                    />
+                    <span>Show In-Stock Items Only</span>
+                  </label>
+                </div>
+
+                {cfg.showCurrencySwitcher !== false && (
+                  <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+                    <p
+                      style={{color: catPal.accentOnSurface}}
+                      className="font-bold uppercase tracking-wider"
+                    >
+                      Currency
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(enabledCurrencies.length > 0 ? enabledCurrencies : (['INR'] as CurrencyCode[])).map(
+                        (code) => (
+                          <button
+                            key={`mob-cur-${code}`}
+                            type="button"
+                            onClick={() => onChangeCurrency(code)}
+                            style={
+                              currency === code
+                                ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                                : {backgroundColor: catPal.bg, color: catPal.text, borderColor: catPal.border}
+                            }
+                            className="px-3 py-1.5 rounded border font-semibold cursor-pointer"
+                          >
+                            {code} {CURRENCY_META[code].symbol}
+                          </button>
+                        ),
                       )}
                     </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                )}
+              </div>
+
+              <div style={{borderColor: catPal.border}} className="p-4 border-t flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceBand('all');
+                    setInStockOnly(false);
+                    setSearchQuery('');
+                    onSelectCategory('all');
+                  }}
+                  className="store-secondary-btn flex-1 py-2.5 text-xs font-semibold border rounded cursor-pointer"
+                >
+                  Clear All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileFilterDrawerOpen(false)}
+                  className="store-btn-primary flex-1 py-2.5 text-xs font-semibold rounded cursor-pointer"
+                >
+                  Show {filteredAndSorted.length} Items
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </main>
   );
 }
