@@ -53,6 +53,8 @@ export type ActiveRoute =
   | {page: 'category'; slug: string}
   | {page: 'product'; slug: string}
   | {page: 'page'; slug: string}
+  | {page: 'vendors'}
+  | {page: 'vendor_store'; slug: string}
   | {page: 'cart'}
   | {page: 'track'}
   | {page: 'about'}
@@ -768,6 +770,21 @@ export function Navbar({
                     className="hidden md:inline-flex items-center text-[11px] font-medium opacity-90 hover:opacity-100 hover:underline transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Track Order
+                  </button>
+                )}
+
+                {multiSellerEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({page: 'vendors'})}
+                    style={{
+                      color: isThemeFieldOverridden(activeTheme, 'linkColor')
+                        ? activeTheme.linkColor
+                        : undefined,
+                    }}
+                    className="hidden md:inline-flex items-center text-[11px] font-medium opacity-90 hover:opacity-100 hover:underline transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Marketplace Sellers
                   </button>
                 )}
 
@@ -1783,6 +1800,35 @@ export function Navbar({
                     </div>
                   );
                 })}
+
+                {multiSellerEnabled && (
+                  <div className="pt-2 mt-2 border-t space-y-1" style={{borderColor: drawerSideStyle.borderColor}}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onNavigate({page: 'vendors'});
+                      }}
+                      style={{color: drawerSideStyle.textColor}}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-sm font-semibold hover:bg-black/5 rounded-md text-left cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4" style={{color: drawerSideStyle.accentColor}} />
+                      <span>Marketplace Sellers Directory</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onNavigate({page: 'account', mode: 'seller'});
+                      }}
+                      style={{color: drawerSideStyle.accentColor}}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-sm font-semibold hover:bg-black/5 rounded-md text-left cursor-pointer"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Become a Seller / Vendor Portal</span>
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="button"

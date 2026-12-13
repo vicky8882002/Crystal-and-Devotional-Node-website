@@ -955,6 +955,43 @@ export function ProductDesignAndCtaStudio({
             className="w-4 h-4 accent-[#7A241D]"
           />
         </label>
+
+        <label className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+          <span>
+            <strong className="block text-[#1F1A16]">Single Product Reviews Section (ON/OFF)</strong>
+            <span className="text-[11px] text-[#6B5E52]">
+              Show or hide customer star ratings &amp; verified reviews on all single product pages.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.reviews.enabled}
+            onChange={(e) =>
+              setSettings({...settings, reviews: {...settings.reviews, enabled: e.target.checked}})
+            }
+            className="w-4 h-4 accent-[#7A241D]"
+          />
+        </label>
+
+        <label className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+          <span>
+            <strong className="block text-[#1F1A16]">Single Product &ldquo;Ask a Question&rdquo; Q&amp;A (ON/OFF)</strong>
+            <span className="text-[11px] text-[#6B5E52]">
+              Allow buyers to ask product questions &amp; read seller/admin replies on product pages.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.reviews.questionsEnabled !== false}
+            onChange={(e) =>
+              setSettings({
+                ...settings,
+                reviews: {...settings.reviews, questionsEnabled: e.target.checked},
+              })
+            }
+            className="w-4 h-4 accent-[#7A241D]"
+          />
+        </label>
       </div>
 
       {/* Product Single Page Background & Custom Color Override (Protected Across Style Changes) */}

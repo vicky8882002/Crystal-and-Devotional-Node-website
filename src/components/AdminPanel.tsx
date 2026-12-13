@@ -102,6 +102,7 @@ import {
   type ProductCtaOverride,
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
+  type ProductQuestion,
   type ProductReview,
   type ProductSizeChart,
   type ProductStatus,
@@ -472,6 +473,7 @@ export function AdminPanel({
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [cmsPages, setCmsPages] = useState<CmsPostPage[]>([]);
   const [adminTeam, setAdminTeam] = useState<AdminUserProfile[]>([]);
@@ -680,6 +682,7 @@ export function AdminPanel({
         phpRes,
         secRes,
         revRes,
+        qRes,
         cpnRes,
         pgRes,
         teamRes,
@@ -693,6 +696,7 @@ export function AdminPanel({
         fetch('/api/admin/php-bundle', {headers}),
         fetch('/api/admin/security', {headers}),
         fetch('/api/admin/reviews', {headers}),
+        fetch('/api/admin/questions', {headers}),
         fetch('/api/admin/coupons', {headers}),
         fetch('/api/admin/pages', {headers}),
         fetch('/api/admin/team', {headers}),
@@ -744,6 +748,10 @@ export function AdminPanel({
       if (revRes.ok) {
         const revData = (await revRes.json()) as {reviews: ProductReview[]};
         setReviews(revData.reviews || []);
+      }
+      if (qRes.ok) {
+        const qData = (await qRes.json()) as {questions: ProductQuestion[]};
+        setQuestions(qData.questions || []);
       }
       if (cpnRes.ok) {
         const cpnData = (await cpnRes.json()) as {coupons: Coupon[]};
@@ -2438,10 +2446,10 @@ export function AdminPanel({
       {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
       {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
       {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
-      {id: 'reviews', label: `Reviews (${reviews.length})`, icon: Star},
+      {id: 'reviews', label: `Reviews & Questions (${reviews.length} / ${questions.length})`, icon: Star},
       {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
       {id: 'shipping_tax', label: 'Shipping & Tax Rules', icon: Calculator},
-      {id: 'payments', label: 'Site Name & Payments', icon: CreditCard},
+      {id: 'payments', label: 'Payment Name', icon: CreditCard},
       {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
       {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
       {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
@@ -10741,7 +10749,7 @@ export function AdminPanel({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  Website Name, Currency, Gateways &amp; Store Behavior
+                  Payment Name, Currency, Gateways &amp; Store Behavior
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
                   Update your Website Name globally across every page/email/PDF, toggle currencies ON/OFF, pick language &amp; units, and configure gateways.
@@ -12991,11 +12999,12 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* TAB 6C: Product Ratings & Verified Reviews */}
+        {/* TAB 6C: Product Ratings, Verified Reviews & Ask a Question Q&A */}
         {activeTab === 'reviews' && settings && (
           <ReviewsManagerTab
             token={token}
             reviews={reviews}
+            questions={questions}
             products={products}
             settings={settings}
             onSaveSettings={handleSaveSettings}
@@ -13044,12 +13053,16 @@ export function AdminPanel({
           />
         )}
 
-        {/* TAB 6G: CMS Pages, Blog Posts & Mobile App Sync */}
+        {/* TAB 6G: CMS Pages, Blog Posts, Contact 100 Styles & Mobile App Sync */}
         {activeTab === 'cms' && (
           <CmsPagesAndPostsTab
             token={token}
             pages={cmsPages}
             categories={settings?.homepage.categories || []}
+            settings={settings}
+            setSettings={setSettings}
+            savingSettings={savingSettings}
+            onSaveSettings={handleSaveSettings}
             uploadImage={uploadServerImage}
             onRefreshPages={() => fetchAdminData(token)}
             onFeedback={setFeedbackMsg}

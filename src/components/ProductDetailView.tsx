@@ -3,18 +3,23 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Download,
   ExternalLink,
   Gift,
+  HelpCircle,
   Layers,
   MapPin,
+  MessageSquare,
   Minus,
   Plus,
   Ruler,
+  Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Star,
+  Store,
   Truck,
   X,
 } from 'lucide-react';
@@ -39,11 +44,14 @@ import {
   type Product,
   type ProductAttribute,
   type ProductPageColorOverrideConfig,
+  type ProductQuestion,
   type ProductReview,
   type ProductSizeChart,
   type ReviewsSettingsConfig,
+  type SellerReview,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
+  type VendorProfile,
 } from '../lib/storeTypes.ts';
 import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
@@ -98,6 +106,9 @@ interface ProductDetailViewProps {
   theme?: ThemeTypographyAndColorConfig;
   productPageColors?: ProductPageColorOverrideConfig;
   storefrontShipping?: StorefrontShippingDisplayConfig;
+  questionsEnabled?: boolean;
+  multiSellerEnabled?: boolean;
+  onNavigateVendor?: (slug: string) => void;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onSelectProduct: (slug: string) => void;
@@ -130,6 +141,9 @@ export function ProductDetailView({
   theme,
   productPageColors,
   storefrontShipping,
+  questionsEnabled,
+  multiSellerEnabled = false,
+  onNavigateVendor,
   onChangeCurrency,
   onBackHome,
   onSelectProduct,
@@ -190,6 +204,42 @@ export function ProductDetailView({
   const [revMsg, setRevMsg] = useState('');
   const [revErr, setRevErr] = useState('');
   const [revSubmitting, setRevSubmitting] = useState(false);
+
+  // Customer Questions & Answers state
+  const isQuestionsAllowed =
+    questionsEnabled !== false && reviewsConfig.questionsEnabled !== false;
+  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
+  const [qName, setQName] = useState('');
+  const [qEmail, setQEmail] = useState('');
+  const [qText, setQText] = useState('');
+  const [qSubmitting, setQSubmitting] = useState(false);
+  const [qMsg, setQMsg] = useState('');
+  const [qErr, setQErr] = useState('');
+
+  // Multi-Seller Sold By, Other Sellers & Seller Reviews state
+  const [productVendor, setProductVendor] = useState<Partial<VendorProfile> | null>(null);
+  const [sellerOffers, setSellerOffers] = useState<
+    Array<{product: Product; vendor: Partial<VendorProfile> | null}>
+  >([]);
+  const [sellerReviews, setSellerReviews] = useState<SellerReview[]>([]);
+  const [sellerTab, setSellerTab] = useState<'sold_by' | 'seller_reviews'>('sold_by');
+  const [inqOpen, setInqOpen] = useState(false);
+  const [inqName, setInqName] = useState('');
+  const [inqEmail, setInqEmail] = useState('');
+  const [inqMsgText, setInqMsgText] = useState('');
+  const [inqSubmitting, setInqSubmitting] = useState(false);
+  const [inqSuccess, setInqSuccess] = useState('');
+  const [inqErr, setInqErr] = useState('');
+  const [sRevOpen, setSRevOpen] = useState(false);
+  const [sRevName, setSRevName] = useState('');
+  const [sRevEmail, setSRevEmail] = useState('');
+  const [sRevOrderNo, setSRevOrderNo] = useState('');
+  const [sRevShipRating, setSRevShipRating] = useState(5);
+  const [sRevServRating, setSRevServRating] = useState(5);
+  const [sRevComment, setSRevComment] = useState('');
+  const [sRevSubmitting, setSRevSubmitting] = useState(false);
+  const [sRevSuccess, setSRevSuccess] = useState('');
+  const [sRevErr, setSRevErr] = useState('');
 
   const pdpStyle = getProductPageStylePreset(product.productPageStyleId || productPageStyleId);
   const descStyle = getProductDescriptionStylePreset(
@@ -288,6 +338,15 @@ export function ProductDetailView({
     setNotifyMsg('');
     setRevMsg('');
     setRevErr('');
+    setQMsg('');
+    setQErr('');
+    setInqOpen(false);
+    setInqSuccess('');
+    setInqErr('');
+    setSRevOpen(false);
+    setSRevSuccess('');
+    setSRevErr('');
+    setSellerTab('sold_by');
   }, [product]);
 
   // Variation Gallery: swaps automatically when selecting a variant or option term
@@ -404,6 +463,40 @@ export function ProductDetailView({
       cancelled = true;
     };
   }, [product.id, reviewsConfig.enabled]);
+
+  // Load Product Q&A, Sold By Seller Info, Shared Catalog Offers, and Seller Reviews
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/products/${encodeURIComponent(product.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            questions?: ProductQuestion[];
+            vendor?: Partial<VendorProfile> | null;
+            sellerOffers?: Array<{product: Product; vendor: Partial<VendorProfile> | null}>;
+            sellerReviews?: SellerReview[];
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          setQuestions(Array.isArray(data.questions) ? data.questions : []);
+          setProductVendor(data.vendor || null);
+          setSellerOffers(Array.isArray(data.sellerOffers) ? data.sellerOffers : []);
+          setSellerReviews(Array.isArray(data.sellerReviews) ? data.sellerReviews : []);
+        },
+      )
+      .catch(() => {
+        if (!cancelled) {
+          setQuestions([]);
+          setProductVendor(null);
+          setSellerOffers([]);
+          setSellerReviews([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [product.id]);
 
   // Google Search Structured Data (JSON-LD Product + AggregateRating + Review)
   useEffect(() => {
@@ -605,6 +698,113 @@ export function ProductDetailView({
       setRevErr('Network error submitting review.');
     } finally {
       setRevSubmitting(false);
+    }
+  }
+
+  async function handleQuestionSubmit(e: FormEvent) {
+    e.preventDefault();
+    setQErr('');
+    setQMsg('');
+    setQSubmitting(true);
+    try {
+      const res = await fetch('/api/questions', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          productId: product.id,
+          customerName: qName,
+          customerEmail: qEmail,
+          question: qText,
+        }),
+      });
+      const data = (await res.json()) as {
+        question?: ProductQuestion;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setQErr(data.error || 'Could not submit your question.');
+        return;
+      }
+      setQMsg(
+        data.message || 'Your question has been submitted! Our team or seller will reply shortly.',
+      );
+      setQText('');
+      if (data.question && data.question.status === 'published') {
+        setQuestions((prev) => [data.question!, ...prev]);
+      }
+    } catch {
+      setQErr('Network error submitting question.');
+    } finally {
+      setQSubmitting(false);
+    }
+  }
+
+  async function handleSellerInquirySubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!productVendor?.id) return;
+    setInqErr('');
+    setInqSuccess('');
+    setInqSubmitting(true);
+    try {
+      const res = await fetch(`/api/vendors/${encodeURIComponent(productVendor.id)}/inquiries`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          productId: product.id,
+          customerName: inqName,
+          customerEmail: inqEmail,
+          subject: `Pre-sale question about ${product.name}`,
+          message: inqMsgText,
+        }),
+      });
+      const data = (await res.json()) as {message?: string; error?: string};
+      if (!res.ok) {
+        setInqErr(data.error || 'Could not send message to seller.');
+        return;
+      }
+      setInqSuccess(data.message || 'Message sent directly to the seller.');
+      setInqMsgText('');
+    } catch {
+      setInqErr('Network error contacting seller.');
+    } finally {
+      setInqSubmitting(false);
+    }
+  }
+
+  async function handleSellerReviewSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!productVendor?.id) return;
+    setSRevErr('');
+    setSRevSuccess('');
+    setSRevSubmitting(true);
+    try {
+      const res = await fetch(`/api/vendors/${encodeURIComponent(productVendor.id)}/reviews`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          customerName: sRevName,
+          customerEmail: sRevEmail,
+          orderNumber: sRevOrderNo,
+          shippingRating: sRevShipRating,
+          serviceRating: sRevServRating,
+          comment: sRevComment,
+        }),
+      });
+      const data = (await res.json()) as {review?: SellerReview; error?: string};
+      if (!res.ok) {
+        setSRevErr(data.error || 'Could not submit seller review.');
+        return;
+      }
+      setSRevSuccess('Thank you! Your seller rating has been published.');
+      setSRevComment('');
+      if (data.review) {
+        setSellerReviews((prev) => [data.review!, ...prev]);
+      }
+    } catch {
+      setSRevErr('Network error submitting seller review.');
+    } finally {
+      setSRevSubmitting(false);
     }
   }
 
@@ -1724,6 +1924,375 @@ export function ProductDetailView({
             )}
           </div>
 
+          {/* Multi-Seller: Sold By, Other Sellers Offering This Item & Seller Reviews Tabs */}
+          {multiSellerEnabled && (productVendor || sellerOffers.length > 0) && (
+            <div
+              style={{
+                backgroundColor: pdpPal.surface,
+                borderColor: pdpPal.border,
+                color: pdpPal.text,
+              }}
+              className="border rounded-xl overflow-hidden"
+            >
+              <div
+                style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                className="flex border-b"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSellerTab('sold_by')}
+                  style={
+                    sellerTab === 'sold_by'
+                      ? {backgroundColor: pdpPal.surface, color: pdpPal.accent, borderColor: pdpPal.accent}
+                      : {color: pdpPal.muted}
+                  }
+                  className={`flex-1 px-4 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sellerTab === 'sold_by' ? 'border-b-2' : ''
+                  }`}
+                >
+                  <Store className="w-3.5 h-3.5" />
+                  <span>Sold By {sellerOffers.length > 0 ? `& ${sellerOffers.length} More Seller(s)` : ''}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSellerTab('seller_reviews')}
+                  style={
+                    sellerTab === 'seller_reviews'
+                      ? {backgroundColor: pdpPal.surface, color: pdpPal.accent, borderColor: pdpPal.accent}
+                      : {color: pdpPal.muted}
+                  }
+                  className={`flex-1 px-4 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sellerTab === 'seller_reviews' ? 'border-b-2' : ''
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  <span>Seller Reviews ({sellerReviews.length})</span>
+                </button>
+              </div>
+
+              {sellerTab === 'sold_by' ? (
+                <div className="p-4 space-y-3">
+                  {productVendor ? (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p style={{color: pdpPal.muted}} className="text-[11px] uppercase tracking-wider font-semibold">
+                            Fulfilled &amp; Sold By
+                          </p>
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                            {onNavigateVendor && productVendor.slug ? (
+                              <button
+                                type="button"
+                                onClick={() => onNavigateVendor(productVendor.slug!)}
+                                style={{color: pdpPal.accent}}
+                                className="text-sm font-bold hover:underline cursor-pointer"
+                              >
+                                {productVendor.storeName}
+                              </button>
+                            ) : (
+                              <span className="text-sm font-bold">{productVendor.storeName}</span>
+                            )}
+                            {productVendor.kycStatus === 'verified' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2E6F40]">
+                                <ShieldCheck className="w-3.5 h-3.5" /> Verified Seller
+                              </span>
+                            )}
+                          </div>
+                          <div style={{color: pdpPal.muted}} className="flex flex-wrap items-center gap-2 text-[11px] mt-1 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Star className="w-3 h-3 text-[#F59E0B] fill-current" />
+                              Service {(productVendor.avgServiceRating ?? 4.8).toFixed(1)} · Shipping {(productVendor.avgShippingRating ?? 4.9).toFixed(1)}
+                            </span>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {productVendor.responseTimeLabel || 'Replies within 2–4 hrs'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {onNavigateVendor && productVendor.slug && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigateVendor(productVendor.slug!)}
+                              style={{borderColor: pdpPal.border, color: pdpPal.text, backgroundColor: pdpPal.bg}}
+                              className="px-2.5 py-1.5 text-[11px] font-semibold border rounded cursor-pointer hover:opacity-85"
+                            >
+                              Visit Store
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setInqOpen((p) => !p)}
+                            style={{borderColor: pdpPal.accent, color: pdpPal.accent}}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold border rounded cursor-pointer hover:opacity-85"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>{inqOpen ? 'Close' : 'Ask Seller'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {productVendor.vacationMode && (
+                        <p className="text-xs text-[#9A6F26] bg-[#FFF8EC] border border-[#DFC48C] rounded p-2">
+                          Store Vacation Notice: {productVendor.vacationMessage || 'Seller is currently on scheduled break.'}
+                        </p>
+                      )}
+
+                      {productVendor.returnPolicy && (
+                        <p style={{color: pdpPal.muted}} className="text-[11px] leading-relaxed">
+                          <strong style={{color: pdpPal.text}}>Seller Return Policy:</strong> {productVendor.returnPolicy}
+                        </p>
+                      )}
+
+                      {inqOpen && (
+                        <form
+                          onSubmit={handleSellerInquirySubmit}
+                          style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                          className="border rounded-lg p-3 space-y-2"
+                        >
+                          <p className="text-xs font-semibold">Message {productVendor.storeName}</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              required
+                              type="text"
+                              value={inqName}
+                              onChange={(e) => setInqName(e.target.value)}
+                              placeholder="Your Name *"
+                              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                              className="px-2.5 py-1.5 text-xs border rounded"
+                            />
+                            <input
+                              required
+                              type="email"
+                              value={inqEmail}
+                              onChange={(e) => setInqEmail(e.target.value)}
+                              placeholder="Email ID *"
+                              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                              className="px-2.5 py-1.5 text-xs border rounded"
+                            />
+                          </div>
+                          <textarea
+                            required
+                            rows={2}
+                            value={inqMsgText}
+                            onChange={(e) => setInqMsgText(e.target.value)}
+                            placeholder="Ask about availability, customization, or shipping..."
+                            style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                            className="w-full px-2.5 py-1.5 text-xs border rounded"
+                          />
+                          {inqSuccess && <p className="text-[11px] text-[#2E6F40] font-medium">{inqSuccess}</p>}
+                          {inqErr && <p className="text-[11px] text-[#DC2626] font-medium">{inqErr}</p>}
+                          <button
+                            type="submit"
+                            disabled={inqSubmitting}
+                            className="store-btn-primary px-3 py-1.5 text-[11px] font-semibold rounded cursor-pointer"
+                          >
+                            {inqSubmitting ? 'Sending...' : 'Send Seller Message'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  ) : (
+                    <p style={{color: pdpPal.muted}} className="text-xs">
+                      Sold directly by <strong style={{color: pdpPal.text}}>{websiteName}</strong> Marketplace Flagship.
+                    </p>
+                  )}
+
+                  {sellerOffers.length > 0 && (
+                    <div style={{borderColor: pdpPal.border}} className="pt-3 border-t space-y-2">
+                      <p className="text-xs font-semibold">
+                        Other Verified Sellers Offering This Item ({sellerOffers.length})
+                      </p>
+                      <div className="space-y-2">
+                        {sellerOffers.map((offer) => (
+                          <div
+                            key={offer.product.id}
+                            style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                            className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded border text-xs"
+                          >
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  offer.vendor?.slug && onNavigateVendor
+                                    ? onNavigateVendor(offer.vendor.slug)
+                                    : onSelectProduct(offer.product.slug)
+                                }
+                                style={{color: pdpPal.accent}}
+                                className="font-semibold hover:underline text-left cursor-pointer"
+                              >
+                                {offer.vendor?.storeName || offer.product.vendorName || 'Partner Seller'}
+                              </button>
+                              <p style={{color: pdpPal.muted}} className="text-[11px]">
+                                ★ {(offer.vendor?.avgServiceRating ?? 4.8).toFixed(1)} · Stock: {offer.product.stock}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-bold tabular-nums">
+                                {formatCurrency(offer.product.salePrice, currency, rates)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onSelectProduct(offer.product.slug)}
+                                style={{borderColor: pdpPal.border, backgroundColor: pdpPal.surface}}
+                                className="px-2 py-1 text-[11px] font-semibold border rounded cursor-pointer"
+                              >
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAddToCart(
+                                    offer.product,
+                                    offer.product.variants[0]?.id || 'var-standard',
+                                    1,
+                                    false,
+                                  )
+                                }
+                                className="store-btn-primary px-2.5 py-1 text-[11px] rounded cursor-pointer"
+                              >
+                                Add
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-4 space-y-3">
+                  {productVendor && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs">
+                        <p className="font-semibold">{productVendor.storeName} Seller Ratings</p>
+                        <p style={{color: pdpPal.muted}} className="tabular-nums">
+                          Service: {(productVendor.avgServiceRating ?? 4.8).toFixed(1)}/5 · Shipping Speed:{' '}
+                          {(productVendor.avgShippingRating ?? 4.9).toFixed(1)}/5
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSRevOpen((p) => !p)}
+                        style={{borderColor: pdpPal.accent, color: pdpPal.accent}}
+                        className="px-2.5 py-1 text-[11px] font-semibold border rounded cursor-pointer"
+                      >
+                        {sRevOpen ? 'Hide Form' : 'Rate Seller'}
+                      </button>
+                    </div>
+                  )}
+
+                  {sRevOpen && productVendor && (
+                    <form
+                      onSubmit={handleSellerReviewSubmit}
+                      style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                      className="border rounded-lg p-3 space-y-2 text-xs"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          required
+                          type="text"
+                          value={sRevName}
+                          onChange={(e) => setSRevName(e.target.value)}
+                          placeholder="Your Name *"
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                          className="px-2.5 py-1.5 border rounded"
+                        />
+                        <input
+                          required
+                          type="email"
+                          value={sRevEmail}
+                          onChange={(e) => setSRevEmail(e.target.value)}
+                          placeholder="Order Email *"
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                          className="px-2.5 py-1.5 border rounded"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={sRevOrderNo}
+                          onChange={(e) => setSRevOrderNo(e.target.value)}
+                          placeholder="Order # (Optional)"
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                          className="px-2.5 py-1.5 border rounded font-mono-tabular"
+                        />
+                        <select
+                          value={sRevShipRating}
+                          onChange={(e) => setSRevShipRating(Number(e.target.value))}
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                          className="px-2 py-1.5 border rounded"
+                        >
+                          {[5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>
+                              Shipping: {n} ★
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={sRevServRating}
+                          onChange={(e) => setSRevServRating(Number(e.target.value))}
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                          className="px-2 py-1.5 border rounded"
+                        >
+                          {[5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>
+                              Service: {n} ★
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <textarea
+                        required
+                        rows={2}
+                        value={sRevComment}
+                        onChange={(e) => setSRevComment(e.target.value)}
+                        placeholder="Comment on packaging, dispatch speed & seller support..."
+                        style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                        className="w-full px-2.5 py-1.5 border rounded"
+                      />
+                      {sRevSuccess && <p className="text-[11px] text-[#2E6F40] font-medium">{sRevSuccess}</p>}
+                      {sRevErr && <p className="text-[11px] text-[#DC2626] font-medium">{sRevErr}</p>}
+                      <button
+                        type="submit"
+                        disabled={sRevSubmitting}
+                        className="store-btn-primary px-3 py-1.5 text-[11px] font-semibold rounded cursor-pointer"
+                      >
+                        {sRevSubmitting ? 'Publishing...' : 'Submit Seller Rating'}
+                      </button>
+                    </form>
+                  )}
+
+                  {sellerReviews.length === 0 ? (
+                    <p style={{color: pdpPal.muted}} className="text-xs">
+                      No seller service reviews yet. Be the first buyer to rate dispatch speed &amp; seller communication.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                      {sellerReviews.map((sr) => (
+                        <div
+                          key={sr.id}
+                          style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                          className="border rounded-lg p-2.5 text-xs space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+                            <span>{sr.customerName}</span>
+                            <span style={{color: pdpPal.accent}} className="tabular-nums text-[11px]">
+                              Shipping {sr.shippingRating}/5 ★ · Service {sr.serviceRating}/5 ★
+                            </span>
+                          </div>
+                          <p style={{color: pdpPal.text}}>{sr.comment}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Store Trust Promises (Editable Global & Per-Category) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             {[
@@ -2418,6 +2987,153 @@ export function ProductDetailView({
           </section>
         );
       })()}
+
+      {/* Customer Questions & Answers ("Ask a Question" Q&A Section — Independently Toggled ON/OFF) */}
+      {isQuestionsAllowed && (
+        <section
+          id="questions"
+          style={{
+            backgroundColor: pdpPal.surface,
+            borderColor: pdpPal.border,
+            color: pdpPal.text,
+          }}
+          className="mt-10 pt-8 pb-8 px-4 sm:px-6 border rounded-xl"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div>
+                <p
+                  style={{color: pdpPal.accent}}
+                  className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <HelpCircle className="w-4 h-4" />
+                  <span>Product Questions &amp; Answers</span>
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold">
+                  Customer Q&amp;A ({questions.length})
+                </h2>
+              </div>
+
+              {questions.length === 0 ? (
+                <div
+                  style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border, color: pdpPal.muted}}
+                  className="border rounded-xl p-6 text-sm"
+                >
+                  No published questions yet for {product.name}. Ask any question about sizing,
+                  authenticity, delivery, or usage using the form.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {questions.map((q) => (
+                    <article
+                      key={q.id}
+                      style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
+                      className="border rounded-xl p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="text-sm font-semibold">Q: {q.question}</p>
+                        <span style={{color: pdpPal.muted}} className="text-[11px]">
+                          {q.customerName} · {new Date(q.createdAt).toLocaleDateString('en-IN')}
+                        </span>
+                      </div>
+                      {q.answer ? (
+                        <div
+                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+                          className="border rounded-lg p-3 space-y-1"
+                        >
+                          <p className="text-xs sm:text-sm leading-relaxed">
+                            <strong style={{color: pdpPal.accent}}>A:</strong> {q.answer}
+                          </p>
+                          <p style={{color: pdpPal.muted}} className="text-[11px]">
+                            Answered by {q.answeredBy || (q.answeredByRole === 'vendor' ? 'Seller' : `${websiteName} Team`)}
+                            {q.answeredAt ? ` · ${new Date(q.answeredAt).toLocaleDateString('en-IN')}` : ''}
+                          </p>
+                        </div>
+                      ) : (
+                        <p style={{color: pdpPal.muted}} className="text-xs italic">
+                          Awaiting reply from {productVendor?.storeName || websiteName} team.
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleQuestionSubmit}
+              style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border, color: pdpPal.text}}
+              className="lg:col-span-5 border rounded-xl p-6 space-y-4"
+            >
+              <h3 className="font-display text-xl font-semibold">Ask a Question</h3>
+              <p style={{color: pdpPal.muted}} className="text-xs leading-relaxed">
+                Have a pre-purchase question? Ask our team or seller and get a verified answer right here.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Your Name *</label>
+                  <input
+                    required
+                    type="text"
+                    value={qName}
+                    onChange={(e) => setQName(e.target.value)}
+                    placeholder="Your full name"
+                    style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                    className="w-full px-3 py-2 text-xs border rounded"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Email Address *</label>
+                  <input
+                    required
+                    type="email"
+                    value={qEmail}
+                    onChange={(e) => setQEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                    className="w-full px-3 py-2 text-xs border rounded"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">Your Question *</label>
+                <textarea
+                  required
+                  minLength={4}
+                  rows={3}
+                  value={qText}
+                  onChange={(e) => setQText(e.target.value)}
+                  placeholder="Ask about authenticity, dimensions, custom options, or shipping..."
+                  style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                  className="w-full px-3 py-2 text-xs border rounded"
+                />
+              </div>
+
+              {qMsg && (
+                <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 p-2.5 rounded font-medium">
+                  {qMsg}
+                </p>
+              )}
+              {qErr && (
+                <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 p-2.5 rounded font-medium">
+                  {qErr}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={qSubmitting}
+                className="store-btn-primary w-full py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{qSubmitting ? 'Posting Question...' : 'Submit Question'}</span>
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
 
       {/* Related Offerings */}
       {relatedProducts.length > 0 && (

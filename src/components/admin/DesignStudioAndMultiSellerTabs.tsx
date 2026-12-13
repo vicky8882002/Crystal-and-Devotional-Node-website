@@ -41,14 +41,20 @@ import {
   type FooterSocialItem,
   type FooterWidget,
   type FooterWidgetType,
+  type MarketplaceDispute,
   type MenuLinkType,
   type MultiSellerConfig,
+  type OrderVendorSplit,
+  type PayoutGatewayMethod,
   type Product,
+  type SellerReview,
   type SocialPlatform,
   type StoreSettings,
   type TopHeaderCmsConfig,
+  type VendorMembershipPlan,
   type VendorPayoutRecord,
   type VendorProfile,
+  type VendorWithdrawalRequest,
 } from '../../lib/storeTypes.ts';
 import {
   DEFAULT_FOOTER_BUILDER,
@@ -1756,11 +1762,22 @@ interface MultiSellerAdminTabProps {
   onCatalogUpdated: () => void;
 }
 
+interface AdminSubOrderRow extends OrderVendorSplit {
+  orderNumber: string;
+  customerName: string;
+  orderStatus: string;
+  createdAt: string;
+}
+
 interface AdminVendorsPayload {
   config: MultiSellerConfig;
   vendors: VendorProfile[];
   pendingProducts: Product[];
   payouts: VendorPayoutRecord[];
+  withdrawals?: VendorWithdrawalRequest[];
+  disputes?: MarketplaceDispute[];
+  sellerReviews?: SellerReview[];
+  subOrders?: AdminSubOrderRow[];
   summary: {
     totalVendors: number;
     activeVendors: number;
@@ -1769,6 +1786,14 @@ interface AdminVendorsPayload {
     totalPaidOut: number;
   };
 }
+
+const PAYOUT_GATEWAY_OPTIONS: Array<{id: PayoutGatewayMethod; label: string}> = [
+  {id: 'bank_transfer', label: 'Bank Transfer (NEFT/IMPS)'},
+  {id: 'razorpay_route', label: 'Razorpay Route'},
+  {id: 'stripe_connect', label: 'Stripe Connect'},
+  {id: 'paypal', label: 'PayPal Payouts'},
+  {id: 'upi', label: 'Direct UPI'},
+];
 
 export function MultiSellerAdminTab({
   token,
@@ -1780,12 +1805,16 @@ export function MultiSellerAdminTab({
   onError,
   onCatalogUpdated,
 }: MultiSellerAdminTabProps) {
+  const [subTab, setSubTab] = useState<'controls' | 'sellers' | 'catalog' | 'payouts' | 'disputes'>('controls');
+  const [sellerFilter, setSellerFilter] = useState<'all' | 'pending' | 'active' | 'suspended' | 'banned'>('all');
   const [data, setData] = useState<AdminVendorsPayload | null>(null);
   const [loading, setLoading] = useState(false);
-  const [commEdits, setCommEdits] = useState<Record<string, string>>({});
+  const [commEdits, setCommEdits] = useState<Record<string, {pct: string; flat: string}>>({});
   const [payoutForms, setPayoutForms] = useState<
-    Record<string, {amount: string; reference: string; note: string}>
+    Record<string, {amount: string; gatewayMethod: PayoutGatewayMethod; reference: string; note: string}>
   >({});
+  const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
+  const [withdrawalRefs, setWithdrawalRefs] = useState<Record<string, string>>({});
 
   const multiCfg: MultiSellerConfig = {
     ...DEFAULT_MULTI_SELLER_CONFIG,
@@ -1829,7 +1858,15 @@ export function MultiSellerAdminTab({
 
   async function updateVendor(
     vendorId: string,
-    payload: {status?: 'pending' | 'active' | 'suspended'; commissionPercent?: number | null},
+    payload: {
+      status?: 'pending' | 'active' | 'suspended' | 'banned';
+      kycStatus?: 'pending' | 'verified' | 'rejected';
+      kycNotes?: string;
+      membershipPlanId?: string;
+      commissionPercent?: number | null;
+      commissionFlatFeeInr?: number | null;
+      vacationMode?: boolean;
+    },
   ) {
     try {
       const res = await fetch(`/api/admin/vendors/${encodeURIComponent(vendorId)}`, {
@@ -1846,7 +1883,7 @@ export function MultiSellerAdminTab({
         onError(err.error || 'Could not update seller.');
         return;
       }
-      onFeedback('Seller status / commission updated.');
+      onFeedback('Seller status / KYC / plan updated.');
       await loadVendors();
     } catch {
       onError('Network error updating seller.');
@@ -1855,7 +1892,7 @@ export function MultiSellerAdminTab({
 
   async function submitPayout(e: FormEvent, vendorId: string) {
     e.preventDefault();
-    const f = payoutForms[vendorId] || {amount: '', reference: '', note: ''};
+    const f = payoutForms[vendorId] || {amount: '', gatewayMethod: 'bank_transfer' as PayoutGatewayMethod, reference: '', note: ''};
     try {
       const res = await fetch(`/api/admin/vendors/${encodeURIComponent(vendorId)}/payout`, {
         method: 'POST',
@@ -1866,6 +1903,7 @@ export function MultiSellerAdminTab({
         },
         body: JSON.stringify({
           amount: Number(f.amount),
+          gatewayMethod: f.gatewayMethod || 'bank_transfer',
           reference: f.reference,
           note: f.note,
         }),
@@ -1875,11 +1913,69 @@ export function MultiSellerAdminTab({
         onError(err.error || 'Payout recording failed.');
         return;
       }
-      setPayoutForms((prev) => ({...prev, [vendorId]: {amount: '', reference: '', note: ''}}));
-      onFeedback('Seller payout recorded.');
+      setPayoutForms((prev) => ({
+        ...prev,
+        [vendorId]: {amount: '', gatewayMethod: 'bank_transfer', reference: '', note: ''},
+      }));
+      onFeedback('Seller payout & commission invoice recorded.');
       await loadVendors();
     } catch {
       onError('Network error recording payout.');
+    }
+  }
+
+  async function processWithdrawal(id: string, action: 'approve' | 'reject') {
+    try {
+      const res = await fetch(`/api/admin/vendors/withdrawals/${encodeURIComponent(id)}/process`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token && token !== 'cookie' ? {Authorization: `Bearer ${token}`} : {}),
+        },
+        body: JSON.stringify({
+          action,
+          reference: withdrawalRefs[id] || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as {error?: string};
+        onError(err.error || 'Could not process withdrawal.');
+        return;
+      }
+      onFeedback(`Withdrawal request ${action === 'approve' ? 'approved & paid' : 'rejected'}.`);
+      await loadVendors();
+    } catch {
+      onError('Network error processing withdrawal.');
+    }
+  }
+
+  async function resolveDispute(
+    id: string,
+    status: 'resolved_refund' | 'resolved_rejected',
+  ) {
+    try {
+      const res = await fetch(`/api/admin/disputes/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token && token !== 'cookie' ? {Authorization: `Bearer ${token}`} : {}),
+        },
+        body: JSON.stringify({
+          status,
+          adminResolutionNote: disputeNotes[id] || '',
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as {error?: string};
+        onError(err.error || 'Could not update dispute.');
+        return;
+      }
+      onFeedback('Dispute resolution saved.');
+      await loadVendors();
+    } catch {
+      onError('Network error updating dispute.');
     }
   }
 
@@ -1907,16 +2003,26 @@ export function MultiSellerAdminTab({
     }
   }
 
+  const plans: VendorMembershipPlan[] = multiCfg.membershipPlans || DEFAULT_MULTI_SELLER_CONFIG.membershipPlans || [];
+  const enabledGateways = multiCfg.enabledPayoutGateways || ['bank_transfer', 'upi'];
+  const catRates = multiCfg.categoryCommissionRates || {};
+  const storeCategories = settings.homepage.categories || [];
+  const withdrawals = data?.withdrawals || [];
+  const disputes = data?.disputes || [];
+  const subOrders = data?.subOrders || [];
+  const filteredVendors = (data?.vendors || []).filter((v) =>
+    sellerFilter === 'all' ? true : v.status === sellerFilter,
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            Multi-Seller Marketplace &amp; Commission Ledger
+            Multi-Seller Marketplace, KYC, Commission &amp; Dispute Hub
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Switch Multi-Seller Marketplace ON or OFF anytime, configure platform commission %,
-            approve seller accounts &amp; products, and record payouts.
+            Manage seller KYC &amp; tiered plans, flexible/category commissions, shared multi-vendor catalogs, split sub-orders, payouts &amp; RMA disputes.
           </p>
         </div>
         <button
@@ -1929,381 +2035,889 @@ export function MultiSellerAdminTab({
         </button>
       </div>
 
-      {/* Master On/Off + Commission Controls */}
-      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F3ECE1] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
-              <Store className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                Multi-Seller Mode Status
-              </h2>
-              <p className="text-xs text-[#6B5E52]">
-                Turn ON to expose the Seller Portal on your storefront &amp; top header; turn OFF
-                anytime without losing seller history.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const nextEnabled = !multiCfg.enabled;
-              const nextSettings: StoreSettings = {
-                ...settings,
-                multiSeller: {...multiCfg, enabled: nextEnabled},
-              };
-              setSettings(nextSettings);
-              onSaveSettings(nextSettings);
-            }}
-            className={`px-4 py-2 rounded-md text-xs font-bold cursor-pointer transition-colors ${
-              multiCfg.enabled
-                ? 'bg-[#2E6F40] text-white'
-                : 'bg-[#F3ECE1] text-[#6B5E52] border border-[#CDBEAA]'
-            }`}
-          >
-            {multiCfg.enabled ? 'MULTI-SELLER: ON (Active)' : 'MULTI-SELLER: OFF (Single Store)'}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-              Marketplace Title
-            </label>
-            <input
-              type="text"
-              value={multiCfg.marketplaceTitle}
-              onChange={(e) => updateMultiSeller({marketplaceTitle: e.target.value})}
-              className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-              Default Platform Commission (%)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={90}
-              value={multiCfg.defaultCommissionPercent}
-              onChange={(e) =>
-                updateMultiSeller({defaultCommissionPercent: Number(e.target.value)})
-              }
-              className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-              Payout Schedule Note
-            </label>
-            <input
-              type="text"
-              value={multiCfg.payoutScheduleLabel}
-              onChange={(e) => updateMultiSeller({payoutScheduleLabel: e.target.value})}
-              className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-5 pt-2 text-xs font-medium text-[#1F1A16]">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={multiCfg.allowVendorRegistration}
-              onChange={(e) => updateMultiSeller({allowVendorRegistration: e.target.checked})}
-              className="accent-[#7A241D]"
-            />
-            <span>Allow New Sellers to Register</span>
-          </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={multiCfg.autoApproveSellers}
-              onChange={(e) => updateMultiSeller({autoApproveSellers: e.target.checked})}
-              className="accent-[#7A241D]"
-            />
-            <span>Auto-Approve New Seller Signups</span>
-          </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={multiCfg.requireProductApproval}
-              onChange={(e) => updateMultiSeller({requireProductApproval: e.target.checked})}
-              className="accent-[#7A241D]"
-            />
-            <span>Require Admin Approval Before Seller Products Go Live</span>
-          </label>
-        </div>
-      </div>
-
       {/* KPI Metrics */}
       {data && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="bg-white border border-[#E4D9C8] rounded-xl p-4">
-            <p className="text-xs text-[#6B5E52]">Registered / Active Sellers</p>
-            <p className="text-2xl font-bold text-[#1F1A16] tabular-nums mt-1">
+            <p className="text-[11px] text-[#6B5E52]">Active / Total Sellers</p>
+            <p className="text-xl font-bold text-[#1F1A16] tabular-nums mt-1">
               {data.summary.activeVendors} / {data.summary.totalVendors}
             </p>
           </div>
           <div className="bg-white border border-[#E4D9C8] rounded-xl p-4">
-            <p className="text-xs text-[#6B5E52]">Marketplace Seller Sales</p>
-            <p className="text-2xl font-bold text-[#1F1A16] tabular-nums mt-1">
+            <p className="text-[11px] text-[#6B5E52]">Marketplace GMV</p>
+            <p className="text-xl font-bold text-[#1F1A16] tabular-nums mt-1">
               {formatINR(data.summary.totalMarketplaceSales)}
             </p>
           </div>
           <div className="bg-white border border-[#E4D9C8] rounded-xl p-4">
-            <p className="text-xs text-[#6B5E52]">Platform Commission Earned</p>
-            <p className="text-2xl font-bold text-[#2E6F40] tabular-nums mt-1">
+            <p className="text-[11px] text-[#6B5E52]">Platform Commission</p>
+            <p className="text-xl font-bold text-[#2E6F40] tabular-nums mt-1">
               {formatINR(data.summary.totalCommissionEarned)}
             </p>
           </div>
           <div className="bg-white border border-[#E4D9C8] rounded-xl p-4">
-            <p className="text-xs text-[#6B5E52]">Disbursed Seller Payouts</p>
-            <p className="text-2xl font-bold text-[#1F1A16] tabular-nums mt-1">
-              {formatINR(data.summary.totalPaidOut)}
+            <p className="text-[11px] text-[#6B5E52]">Pending Withdrawals</p>
+            <p className="text-xl font-bold text-[#9A6F26] tabular-nums mt-1">
+              {withdrawals.filter((w) => w.status === 'pending').length}
+            </p>
+          </div>
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-4">
+            <p className="text-[11px] text-[#6B5E52]">Open RMA Disputes</p>
+            <p className="text-xl font-bold text-[#7A241D] tabular-nums mt-1">
+              {disputes.filter((d) => d.status === 'open' || d.status === 'vendor_responded').length}
             </p>
           </div>
         </div>
       )}
 
-      {/* Pending Product Approval Queue */}
-      {data && data.pendingProducts.length > 0 && (
-        <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 bg-[#FFF8EC] border-b border-[#DFC48C] flex items-center justify-between">
-            <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
-              Pending Seller Product Approvals ({data.pendingProducts.length})
-            </h3>
-          </div>
-          <div className="divide-y divide-[#F3ECE1]">
-            {data.pendingProducts.map((p) => (
-              <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <ResilientImage
-                    src={p.imageUrl}
-                    alt={p.name}
-                    className="w-12 h-12 rounded object-cover bg-[#F3ECE1]"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold text-[#1F1A16]">{p.name}</p>
-                    <p className="text-xs text-[#6B5E52]">
-                      Seller: <strong>{p.vendorName}</strong> · {p.category} · {formatINR(p.salePrice)} · Stock {p.stock}
-                    </p>
-                  </div>
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[#E4D9C8] pb-3">
+        {[
+          {id: 'controls' as const, label: 'Commission, Plans & Controls'},
+          {id: 'sellers' as const, label: `Sellers & KYC (${data?.vendors.length || 0})`},
+          {id: 'catalog' as const, label: `Product Approvals (${data?.pendingProducts.length || 0})`},
+          {id: 'payouts' as const, label: `Split Orders & Payouts (${subOrders.length})`},
+          {id: 'disputes' as const, label: `RMA & Dispute Center (${disputes.length})`},
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSubTab(t.id)}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-md border cursor-pointer ${
+              subTab === t.id
+                ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+                : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* SUBTAB 1: COMMISSION, MEMBERSHIP PLANS & RULES */}
+      {subTab === 'controls' && (
+        <div className="space-y-6 text-xs">
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F3ECE1] pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
+                  <Store className="w-5 h-5" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void moderateProduct(p.id, 'approve')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Approve &amp; Publish</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void moderateProduct(p.id, 'reject')}
-                    className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
-                  >
-                    Reject
-                  </button>
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                    Multi-Seller Mode Status
+                  </h2>
+                  <p className="text-[#6B5E52]">
+                    Enable the full Seller Portal, Vendor Registration, Vendor Storefronts, and Single Product Multi-Vendor offers.
+                  </p>
                 </div>
               </div>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextEnabled = !multiCfg.enabled;
+                  const nextSettings: StoreSettings = {
+                    ...settings,
+                    multiSeller: {...multiCfg, enabled: nextEnabled},
+                  };
+                  setSettings(nextSettings);
+                  onSaveSettings(nextSettings);
+                }}
+                className={`px-4 py-2 rounded-md font-bold cursor-pointer transition-colors ${
+                  multiCfg.enabled
+                    ? 'bg-[#2E6F40] text-white'
+                    : 'bg-[#F3ECE1] text-[#6B5E52] border border-[#CDBEAA]'
+                }`}
+              >
+                {multiCfg.enabled ? 'MULTI-SELLER: ON (Active)' : 'MULTI-SELLER: OFF (Single Store)'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Marketplace Title</label>
+                <input
+                  type="text"
+                  value={multiCfg.marketplaceTitle}
+                  onChange={(e) => updateMultiSeller({marketplaceTitle: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Commission Model</label>
+                <select
+                  value={multiCfg.commissionMode || 'percentage'}
+                  onChange={(e) =>
+                    updateMultiSeller({
+                      commissionMode: e.target.value as 'percentage' | 'flat' | 'both',
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  <option value="percentage">Percentage (% of Order)</option>
+                  <option value="flat">Flat Fee per Sub-Order (₹)</option>
+                  <option value="both">Both (% + Flat Fee)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Default Commission (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={multiCfg.defaultCommissionPercent}
+                  onChange={(e) => updateMultiSeller({defaultCommissionPercent: Number(e.target.value)})}
+                  className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Default Flat Fee (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={multiCfg.defaultFlatCommissionInr ?? 0}
+                  onChange={(e) => updateMultiSeller({defaultFlatCommissionInr: Number(e.target.value)})}
+                  className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Min Withdrawal Threshold (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={multiCfg.minWithdrawalAmountInr ?? 500}
+                  onChange={(e) => updateMultiSeller({minWithdrawalAmountInr: Number(e.target.value)})}
+                  className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Return-Window Fund Hold (Days)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={45}
+                  value={multiCfg.returnWindowHoldDays ?? 7}
+                  onChange={(e) => updateMultiSeller({returnWindowHoldDays: Number(e.target.value)})}
+                  className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Tax &amp; Invoice Split</label>
+                <select
+                  value={multiCfg.taxResponsibility || 'seller'}
+                  onChange={(e) =>
+                    updateMultiSeller({taxResponsibility: e.target.value as 'platform' | 'seller' | 'split'})
+                  }
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  <option value="seller">Seller Remits Product Tax (GST)</option>
+                  <option value="platform">Platform Collects &amp; Remits Tax</option>
+                  <option value="split">Split Tax Invoice (Platform + Seller)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Payout Schedule Note</label>
+                <input
+                  type="text"
+                  value={multiCfg.payoutScheduleLabel}
+                  onChange={(e) => updateMultiSeller({payoutScheduleLabel: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+              {[
+                {key: 'allowVendorRegistration' as const, label: 'Allow New Sellers to Register'},
+                {key: 'autoApproveSellers' as const, label: 'Auto-Approve Seller Signups'},
+                {key: 'requireProductApproval' as const, label: 'Require Approval Before Product Goes Live'},
+                {key: 'sharedCatalogEnabled' as const, label: 'Single Product Multi-Vendor (Shared Offers)'},
+              ].map((opt) => (
+                <label key={opt.key} className="inline-flex items-center gap-2 font-medium cursor-pointer p-2.5 rounded bg-[#FAF7F2] border border-[#E4D9C8]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(multiCfg[opt.key])}
+                    onChange={(e) => updateMultiSeller({[opt.key]: e.target.checked})}
+                    className="accent-[#7A241D]"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+
+            {/* Enabled Payout Gateways */}
+            <div className="pt-2 border-t border-[#F3ECE1] space-y-2">
+              <p className="font-semibold text-[#1F1A16]">Enabled Seller Payout Gateways</p>
+              <div className="flex flex-wrap gap-3">
+                {PAYOUT_GATEWAY_OPTIONS.map((gw) => {
+                  const checked = enabledGateways.includes(gw.id);
+                  return (
+                    <label key={gw.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#E4D9C8] bg-[#FAF7F2] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? Array.from(new Set([...enabledGateways, gw.id]))
+                            : enabledGateways.filter((g) => g !== gw.id);
+                          updateMultiSeller({enabledPayoutGateways: next.length ? next : ['bank_transfer']});
+                        }}
+                        className="accent-[#7A241D]"
+                      />
+                      <span>{gw.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Category-Specific Commission Rates */}
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+            <h3 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
+              Category-Specific Commission Overrides (%)
+            </h3>
+            <p className="text-[#6B5E52]">
+              Leave blank to use the global/plan rate, or enter a custom % rate for each product category.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {storeCategories.map((cat) => (
+                <div key={cat.id} className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#1F1A16] truncate">{cat.name}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      placeholder={String(multiCfg.defaultCommissionPercent)}
+                      value={catRates[cat.name] ?? ''}
+                      onChange={(e) => {
+                        const nextRates = {...catRates};
+                        if (e.target.value.trim() === '') delete nextRates[cat.name];
+                        else nextRates[cat.name] = Number(e.target.value);
+                        updateMultiSeller({categoryCommissionRates: nextRates});
+                      }}
+                      className="w-14 px-2 py-1 border border-[#E4D9C8] rounded bg-white text-right font-mono-tabular"
+                    />
+                    <span>%</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Tiered Membership Plans */}
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Tiered Vendor Membership Plans ({plans.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  updateMultiSeller({
+                    membershipPlans: [
+                      ...plans,
+                      {
+                        id: `plan-${Date.now().toString().slice(-4)}`,
+                        name: 'Enterprise Seller',
+                        monthlyFeeInr: 1999,
+                        maxProducts: 500,
+                        maxStorageMb: 2048,
+                        commissionPercentOverride: 8,
+                        description: 'High-volume warehouse catalog & priority support.',
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#1F1A16] text-white font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Tier Plan</span>
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              {plans.map((pl, idx) => (
+                <div key={pl.id} className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+                  <div className="md:col-span-3">
+                    <label className="block text-[10px] font-semibold text-[#6B5E52]">Plan Name</label>
+                    <input
+                      value={pl.name}
+                      onChange={(e) => {
+                        const next = [...plans];
+                        next[idx] = {...pl, name: e.target.value};
+                        updateMultiSeller({membershipPlans: next});
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] font-semibold text-[#6B5E52]">Fee ₹/mo</label>
+                    <input
+                      type="number"
+                      value={pl.monthlyFeeInr}
+                      onChange={(e) => {
+                        const next = [...plans];
+                        next[idx] = {...pl, monthlyFeeInr: Number(e.target.value || 0)};
+                        updateMultiSeller({membershipPlans: next});
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] font-semibold text-[#6B5E52]">Max Products</label>
+                    <input
+                      type="number"
+                      value={pl.maxProducts}
+                      onChange={(e) => {
+                        const next = [...plans];
+                        next[idx] = {...pl, maxProducts: Number(e.target.value || 10)};
+                        updateMultiSeller({membershipPlans: next});
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] font-semibold text-[#6B5E52]">Storage MB</label>
+                    <input
+                      type="number"
+                      value={pl.maxStorageMb}
+                      onChange={(e) => {
+                        const next = [...plans];
+                        next[idx] = {...pl, maxStorageMb: Number(e.target.value || 50)};
+                        updateMultiSeller({membershipPlans: next});
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] font-semibold text-[#6B5E52]">Commission %</label>
+                    <input
+                      type="number"
+                      placeholder="Default"
+                      value={pl.commissionPercentOverride ?? ''}
+                      onChange={(e) => {
+                        const next = [...plans];
+                        next[idx] = {
+                          ...pl,
+                          commissionPercentOverride:
+                            e.target.value.trim() === '' ? undefined : Number(e.target.value),
+                        };
+                        updateMultiSeller({membershipPlans: next});
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                    />
+                  </div>
+                  <div className="md:col-span-1 flex justify-end pt-3">
+                    {plans.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMultiSeller({membershipPlans: plans.filter((_, i) => i !== idx)})
+                        }
+                        className="text-[#7A241D] cursor-pointer p-1"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Sellers Table + Per-Seller Commission Override + Payout Form */}
-      <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E4D9C8] bg-[#FAF7F2] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#7A241D]" />
-            <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
-              Marketplace Sellers ({data?.vendors.length || 0})
-            </h3>
+      {/* SUBTAB 2: SELLERS, KYC VERIFICATION, PLANS & PAYOUTS */}
+      {subTab === 'sellers' && (
+        <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E4D9C8] bg-[#FAF7F2] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#7A241D]" />
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Registered Sellers &amp; KYC Verification ({filteredVendors.length})
+              </h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {(['all', 'pending', 'active', 'suspended', 'banned'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setSellerFilter(st)}
+                  className={`px-2.5 py-1 rounded border capitalize cursor-pointer ${
+                    sellerFilter === st
+                      ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+                      : 'bg-white border-[#E4D9C8]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => void loadVendors()}
+                className="font-semibold text-[#7A241D] hover:underline cursor-pointer ml-2"
+              >
+                {loading ? 'Refreshing...' : 'Refresh'}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadVendors()}
-            className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
-          >
-            {loading ? 'Refreshing...' : 'Refresh List'}
-          </button>
-        </div>
 
-        {!data || data.vendors.length === 0 ? (
-          <p className="p-6 text-xs text-[#6B5E52]">
-            No sellers registered yet. Once Multi-Seller is enabled, partners can apply from Sign In
-            → Seller / Vendor Portal.
-          </p>
-        ) : (
-          <div className="divide-y divide-[#F3ECE1]">
-            {data.vendors.map((v) => {
-              const effRate =
-                typeof v.commissionPercent === 'number'
-                  ? v.commissionPercent
-                  : multiCfg.defaultCommissionPercent;
-              const commVal = commEdits[v.id] ?? (v.commissionPercent !== undefined ? String(v.commissionPercent) : '');
-              const netEarned = Math.max(0, (v.totalSales || 0) - (v.totalCommissionEarned || 0));
-              const owed = Math.max(0, netEarned - (v.totalPaidOut || 0));
-              const pf = payoutForms[v.id] || {amount: '', reference: '', note: ''};
+          {filteredVendors.length === 0 ? (
+            <p className="p-6 text-xs text-[#6B5E52]">
+              No sellers in this status filter yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#F3ECE1]">
+              {filteredVendors.map((v) => {
+                const effRate =
+                  typeof v.commissionPercent === 'number'
+                    ? v.commissionPercent
+                    : multiCfg.defaultCommissionPercent;
+                const edit = commEdits[v.id] ?? {
+                  pct: v.commissionPercent !== undefined ? String(v.commissionPercent) : '',
+                  flat: v.commissionFlatFeeInr !== undefined ? String(v.commissionFlatFeeInr) : '',
+                };
+                const netEarned = Math.max(0, (v.totalSales || 0) - (v.totalCommissionEarned || 0));
+                const owed = Math.max(0, netEarned - (v.totalPaidOut || 0));
+                const pf = payoutForms[v.id] || {
+                  amount: '',
+                  gatewayMethod: 'bank_transfer' as PayoutGatewayMethod,
+                  reference: '',
+                  note: '',
+                };
 
-              return (
-                <div key={v.id} className="p-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="text-base font-semibold text-[#1F1A16]">
-                        {v.storeName}{' '}
-                        <span className="text-xs uppercase font-bold text-[#7A241D]">
-                          ({v.status})
-                        </span>
-                      </p>
-                      <p className="text-xs text-[#6B5E52] mt-0.5">
-                        Owner: {v.ownerName} · {v.email} {v.phone ? `· ${v.phone}` : ''}{' '}
-                        {v.payoutUpiOrBank ? `· Payout: ${v.payoutUpiOrBank}` : ''}
-                      </p>
-                      <p className="text-xs text-[#4A3F35] mt-1 tabular-nums">
-                        Sales: <strong>{formatINR(v.totalSales || 0)}</strong> · Commission ({effRate}%):{' '}
-                        <strong className="text-[#7A241D]">
-                          {formatINR(v.totalCommissionEarned || 0)}
-                        </strong>{' '}
-                        · Paid: <strong>{formatINR(v.totalPaidOut || 0)}</strong> · Balance Owed:{' '}
-                        <strong className="text-[#2E6F40]">{formatINR(owed)}</strong>
-                      </p>
+                return (
+                  <div key={v.id} className="p-5 space-y-4 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1">
+                        <p className="text-base font-semibold text-[#1F1A16]">
+                          {v.storeName} ·{' '}
+                          <span className="text-xs uppercase font-bold text-[#7A241D]">{v.status}</span>
+                          {v.vacationMode && (
+                            <span className="ml-2 text-xs font-semibold text-[#9A6F26]">(Vacation Mode ON)</span>
+                          )}
+                        </p>
+                        <p className="text-[#6B5E52]">
+                          Owner: {v.ownerName} · {v.email} {v.phone ? `· ${v.phone}` : ''}
+                        </p>
+                        <p className="text-[#4A3F35]">
+                          KYC Status: <strong className={v.kycStatus === 'verified' ? 'text-[#2E6F40]' : v.kycStatus === 'rejected' ? 'text-[#7A241D]' : 'text-[#9A6F26]'}>{v.kycStatus || 'pending'}</strong>
+                          {v.gstNumber ? ` · GSTIN: ${v.gstNumber}` : ''}
+                          {v.panNumber ? ` · PAN: ${v.panNumber}` : ''}
+                          {v.bankAccountNumber ? ` · A/C: ${v.bankAccountNumber} (${v.bankIfscCode || ''})` : ''}
+                          {v.payoutUpiOrBank ? ` · Payout: ${v.payoutUpiOrBank}` : ''}
+                        </p>
+                        <p className="text-[#4A3F35] tabular-nums">
+                          Sales: <strong>{formatINR(v.totalSales || 0)}</strong> · Commission ({effRate}%):{' '}
+                          <strong className="text-[#7A241D]">{formatINR(v.totalCommissionEarned || 0)}</strong> · Paid:{' '}
+                          <strong>{formatINR(v.totalPaidOut || 0)}</strong> · Net Balance Owed:{' '}
+                          <strong className="text-[#2E6F40]">{formatINR(owed)}</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {v.status !== 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateVendor(v.id, {status: 'active'})}
+                            className="px-2.5 py-1.5 font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
+                          >
+                            Approve Seller
+                          </button>
+                        )}
+                        {v.status !== 'suspended' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateVendor(v.id, {status: 'suspended'})}
+                            className="px-2.5 py-1.5 font-semibold text-[#9A6F26] border border-[#E4D9C8] rounded cursor-pointer"
+                          >
+                            Suspend
+                          </button>
+                        )}
+                        {v.status !== 'banned' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateVendor(v.id, {status: 'banned'})}
+                            className="px-2.5 py-1.5 font-semibold text-[#7A241D] border border-[#7A241D]/30 rounded cursor-pointer"
+                          >
+                            Ban
+                          </button>
+                        )}
+                        {v.kycStatus !== 'verified' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateVendor(v.id, {kycStatus: 'verified'})}
+                            className="px-2.5 py-1.5 font-semibold bg-[#FAF7F2] border border-[#2E6F40]/40 text-[#2E6F40] rounded cursor-pointer"
+                          >
+                            Verify KYC
+                          </button>
+                        )}
+                        {v.kycStatus !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => void updateVendor(v.id, {kycStatus: 'rejected'})}
+                            className="px-2.5 py-1.5 font-semibold bg-white border border-[#E4D9C8] text-[#7A241D] rounded cursor-pointer"
+                          >
+                            Reject KYC
+                          </button>
+                        )}
+                        <select
+                          value={v.membershipPlanId || plans[0]?.id || 'plan-free'}
+                          onChange={(e) => void updateVendor(v.id, {membershipPlanId: e.target.value})}
+                          className="px-2 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          {plans.map((pl) => (
+                            <option key={pl.id} value={pl.id}>
+                              Plan: {pl.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1 border border-[#E4D9C8] rounded px-2 py-1 bg-[#FAF7F2]">
+                          <Coins className="w-3.5 h-3.5 text-[#9A6F26]" />
+                          <input
+                            type="number"
+                            min={0}
+                            max={90}
+                            placeholder={`${multiCfg.defaultCommissionPercent}%`}
+                            value={edit.pct}
+                            onChange={(e) =>
+                              setCommEdits((prev) => ({...prev, [v.id]: {...edit, pct: e.target.value}}))
+                            }
+                            className="w-12 font-mono-tabular bg-transparent focus:outline-none"
+                          />
+                          <span>%</span>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={`₹${multiCfg.defaultFlatCommissionInr ?? 0}`}
+                            value={edit.flat}
+                            onChange={(e) =>
+                              setCommEdits((prev) => ({...prev, [v.id]: {...edit, flat: e.target.value}}))
+                            }
+                            className="w-14 font-mono-tabular bg-transparent focus:outline-none border-l border-[#E4D9C8] pl-1"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateVendor(v.id, {
+                                commissionPercent: edit.pct.trim() === '' ? null : Number(edit.pct),
+                                commissionFlatFeeInr: edit.flat.trim() === '' ? null : Number(edit.flat),
+                              })
+                            }
+                            className="font-semibold text-[#7A241D] hover:underline cursor-pointer pl-1"
+                          >
+                            Set
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {v.status !== 'active' && (
-                        <button
-                          type="button"
-                          onClick={() => void updateVendor(v.id, {status: 'active'})}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
-                        >
-                          Approve Seller
-                        </button>
-                      )}
-                      {v.status !== 'suspended' && (
-                        <button
-                          type="button"
-                          onClick={() => void updateVendor(v.id, {status: 'suspended'})}
-                          className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
-                        >
-                          Suspend
-                        </button>
-                      )}
-                      <div className="flex items-center gap-1 border border-[#E4D9C8] rounded px-2 py-1 bg-[#FAF7F2]">
-                        <Coins className="w-3.5 h-3.5 text-[#9A6F26]" />
+                    {/* Manual Payout Row */}
+                    <form
+                      onSubmit={(e) => void submitPayout(e, v.id)}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-[#F3ECE1]"
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        placeholder={`Payout INR (Owed: ${owed})`}
+                        value={pf.amount}
+                        onChange={(e) =>
+                          setPayoutForms((prev) => ({...prev, [v.id]: {...pf, amount: e.target.value}}))
+                        }
+                        className="sm:col-span-2 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                      <select
+                        value={pf.gatewayMethod}
+                        onChange={(e) =>
+                          setPayoutForms((prev) => ({
+                            ...prev,
+                            [v.id]: {...pf, gatewayMethod: e.target.value as PayoutGatewayMethod},
+                          }))
+                        }
+                        className="sm:col-span-3 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        {PAYOUT_GATEWAY_OPTIONS.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="UTR / Transfer Ref #"
+                        value={pf.reference}
+                        onChange={(e) =>
+                          setPayoutForms((prev) => ({...prev, [v.id]: {...pf, reference: e.target.value}}))
+                        }
+                        className="sm:col-span-2 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Settlement Note"
+                        value={pf.note}
+                        onChange={(e) =>
+                          setPayoutForms((prev) => ({...prev, [v.id]: {...pf, note: e.target.value}}))
+                        }
+                        className="sm:col-span-3 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                      <button
+                        type="submit"
+                        className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 font-semibold text-white bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Record Payout</span>
+                      </button>
+                    </form>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 3: CATALOG APPROVAL QUEUE */}
+      {subTab === 'catalog' && (
+        <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#FFF8EC] border-b border-[#DFC48C] flex items-center justify-between">
+            <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+              Pending Seller Product Approvals ({data?.pendingProducts.length || 0})
+            </h3>
+          </div>
+          {!data || data.pendingProducts.length === 0 ? (
+            <p className="p-8 text-center text-xs text-[#6B5E52]">
+              No pending vendor products awaiting approval right now.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#F3ECE1]">
+              {data.pendingProducts.map((p) => (
+                <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <ResilientImage
+                      src={p.imageUrl}
+                      alt={p.name}
+                      className="w-12 h-12 rounded object-cover bg-[#F3ECE1]"
+                    />
+                    <div>
+                      <p className="text-sm font-semibold text-[#1F1A16]">{p.name}</p>
+                      <p className="text-xs text-[#6B5E52]">
+                        Seller: <strong>{p.vendorName}</strong> · {p.category} · {formatINR(p.salePrice)} · Stock {p.stock}
+                        {p.sharedMasterProductId ? ` · Shared Offer On: ${p.sharedMasterProductId}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void moderateProduct(p.id, 'approve')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Approve &amp; Publish</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void moderateProduct(p.id, 'reject')}
+                      className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 4: SPLIT SUB-ORDERS, WITHDRAWAL REQUESTS & PAYOUT INVOICES */}
+      {subTab === 'payouts' && (
+        <div className="space-y-6 text-xs">
+          {/* Withdrawal Requests */}
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+            <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Seller Withdrawal Requests ({withdrawals.length})
+            </h3>
+            {withdrawals.length === 0 ? (
+              <p className="text-[#6B5E52]">No seller withdrawal requests submitted yet.</p>
+            ) : (
+              <div className="divide-y divide-[#F3ECE1]">
+                {withdrawals.map((w) => (
+                  <div key={w.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-[#1F1A16]">
+                        {w.vendorName} · {formatINR(w.amount)} via {w.gatewayMethod.replace('_', ' ')} ·{' '}
+                        <strong className={w.status === 'paid' ? 'text-[#2E6F40]' : w.status === 'rejected' ? 'text-[#7A241D]' : 'text-[#9A6F26]'}>
+                          {w.status.toUpperCase()}
+                        </strong>
+                      </p>
+                      <p className="text-[#6B5E52]">
+                        {w.accountDetails} · Requested {new Date(w.createdAt).toLocaleString()}
+                        {w.reference ? ` · Ref: ${w.reference}` : ''}
+                      </p>
+                    </div>
+                    {w.status === 'pending' && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
-                          type="number"
-                          min={0}
-                          max={90}
-                          placeholder={`${multiCfg.defaultCommissionPercent}%`}
-                          value={commVal}
+                          type="text"
+                          value={withdrawalRefs[w.id] || ''}
                           onChange={(e) =>
-                            setCommEdits((prev) => ({...prev, [v.id]: e.target.value}))
+                            setWithdrawalRefs((prev) => ({...prev, [w.id]: e.target.value}))
                           }
-                          className="w-14 text-xs font-mono-tabular bg-transparent focus:outline-none"
+                          placeholder="UTR / Payout Ref"
+                          className="px-2.5 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            void updateVendor(v.id, {
-                              commissionPercent:
-                                commVal.trim() === '' ? null : Number(commVal),
-                            })
-                          }
-                          className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                          onClick={() => void processWithdrawal(w.id, 'approve')}
+                          className="px-3 py-1.5 rounded bg-[#2E6F40] text-white font-semibold cursor-pointer"
                         >
-                          Set %
+                          Approve &amp; Mark Paid
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void processWithdrawal(w.id, 'reject')}
+                          className="px-3 py-1.5 rounded border border-[#E4D9C8] text-[#7A241D] font-semibold cursor-pointer"
+                        >
+                          Reject
                         </button>
                       </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Split Sub-Order Tracking */}
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+            <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Split Order Tracking Per Vendor ({subOrders.length})
+            </h3>
+            {subOrders.length === 0 ? (
+              <p className="text-[#6B5E52]">No multi-vendor split sub-orders recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-[#F3ECE1]">
+                {subOrders.map((so, i) => (
+                  <div key={`${so.orderNumber}-${so.vendorId}-${i}`} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-[#1F1A16]">
+                        Master Order <span className="font-mono-tabular">{so.orderNumber}</span>
+                        {so.subOrderId ? ` (${so.subOrderId})` : ''} · Seller: <strong>{so.vendorName}</strong>
+                      </p>
+                      <p className="text-[#6B5E52]">
+                        Buyer: {so.customerName} · Fulfillment: <strong>{so.fulfillmentStatus || 'pending'}</strong>
+                        {so.trackingNumber ? ` · Tracking: ${so.courierName || ''} ${so.trackingNumber}` : ''}
+                        {so.heldUntilAt ? ` · Hold Until: ${new Date(so.heldUntilAt).toLocaleDateString()}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <p className="font-semibold text-[#1F1A16]">Gross: {formatINR(so.grossAmount)}</p>
+                      <p className="text-[#7A241D]">Commission ({so.commissionPercent}%): -{formatINR(so.commissionAmount)}</p>
+                      <p className="font-bold text-[#2E6F40]">Net Seller: {formatINR(so.netSellerEarnings)}</p>
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
 
-                  {/* Record Seller Payout Row */}
-                  <form
-                    onSubmit={(e) => void submitPayout(e, v.id)}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-[#F3ECE1]"
-                  >
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      placeholder={`Payout INR (Owed: ${owed})`}
-                      value={pf.amount}
-                      onChange={(e) =>
-                        setPayoutForms((prev) => ({
-                          ...prev,
-                          [v.id]: {...pf, amount: e.target.value},
-                        }))
-                      }
-                      className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
+          {/* Payout Ledger */}
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
+            <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+              Commission Invoices &amp; Seller Payouts ({data?.payouts.length || 0})
+            </h3>
+            {!data || data.payouts.length === 0 ? (
+              <p className="text-[#6B5E52]">No payouts disbursed yet.</p>
+            ) : (
+              <div className="divide-y divide-[#F3ECE1]">
+                {data.payouts.map((pay) => (
+                  <div key={pay.id} className="py-2.5 flex items-center justify-between">
+                    <div>
+                      <p className="font-semibold text-[#1F1A16]">
+                        {pay.vendorName} · <span className="font-mono-tabular">{pay.reference}</span>
+                        {pay.invoiceNumber ? ` · Invoice ${pay.invoiceNumber}` : ''}
+                        {pay.gatewayMethod ? ` · ${pay.gatewayMethod}` : ''}
+                      </p>
+                      <p className="text-[11px] text-[#6B5E52]">
+                        {new Date(pay.createdAt).toLocaleString()} {pay.note ? `· ${pay.note}` : ''}
+                      </p>
+                    </div>
+                    <span className="font-bold text-[#2E6F40] tabular-nums">
+                      {formatINR(pay.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 5: RMA & DISPUTE RESOLUTION CENTER */}
+      {subTab === 'disputes' && (
+        <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs">
+          <h3 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
+            RMA &amp; Dispute Resolution Center ({disputes.length})
+          </h3>
+          {disputes.length === 0 ? (
+            <p className="text-[#6B5E52] py-6 text-center">
+              No buyer return requests or seller disputes open right now.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {disputes.map((dsp) => (
+                <div key={dsp.id} className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-sm text-[#1F1A16]">
+                      Order {dsp.orderNumber} · {dsp.type.replace(/_/g, ' ')} ({dsp.vendorName || 'Store'})
+                    </p>
+                    <span className="font-bold uppercase text-[#7A241D]">
+                      {dsp.status.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <p className="text-[#4A3F35]">
+                    <strong>Buyer Claim ({dsp.customerName} · {dsp.customerEmail}):</strong> {dsp.reason} (Requested ₹{dsp.requestedAmount})
+                  </p>
+                  {dsp.vendorResponse && (
+                    <p className="text-[#2E6F40]">
+                      <strong>Seller Response:</strong> {dsp.vendorResponse}
+                    </p>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[#E4D9C8]">
                     <input
                       type="text"
-                      placeholder="UTR / Bank Reference #"
-                      value={pf.reference}
+                      value={disputeNotes[dsp.id] ?? dsp.adminResolutionNote ?? ''}
                       onChange={(e) =>
-                        setPayoutForms((prev) => ({
-                          ...prev,
-                          [v.id]: {...pf, reference: e.target.value},
-                        }))
+                        setDisputeNotes((prev) => ({...prev, [dsp.id]: e.target.value}))
                       }
-                      className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Settlement Note (Optional)"
-                      value={pf.note}
-                      onChange={(e) =>
-                        setPayoutForms((prev) => ({
-                          ...prev,
-                          [v.id]: {...pf, note: e.target.value},
-                        }))
-                      }
-                      className="sm:col-span-4 px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      placeholder="Platform arbitration / refund decision note..."
+                      className="flex-1 px-3 py-1.5 border border-[#E4D9C8] rounded bg-white"
                     />
                     <button
-                      type="submit"
-                      className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                      type="button"
+                      onClick={() => void resolveDispute(dsp.id, 'resolved_refund')}
+                      className="px-3 py-1.5 rounded bg-[#2E6F40] text-white font-semibold cursor-pointer"
                     >
-                      <Wallet className="w-3.5 h-3.5" />
-                      <span>Record Payout</span>
+                      Resolve: Approve Refund
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      onClick={() => void resolveDispute(dsp.id, 'resolved_rejected')}
+                      className="px-3 py-1.5 rounded border border-[#7A241D]/30 text-[#7A241D] font-semibold cursor-pointer"
+                    >
+                      Resolve: Reject Claim
+                    </button>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Payout Ledger */}
-      {data && data.payouts.length > 0 && (
-        <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-3">
-          <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
-            Recent Seller Payouts ({data.payouts.length})
-          </h3>
-          <div className="divide-y divide-[#F3ECE1]">
-            {data.payouts.map((pay) => (
-              <div key={pay.id} className="py-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <p className="font-semibold text-[#1F1A16]">
-                    {pay.vendorName} · <span className="font-mono-tabular">{pay.reference}</span>
-                  </p>
-                  <p className="text-[11px] text-[#6B5E52]">
-                    {new Date(pay.createdAt).toLocaleString()} {pay.note ? `· ${pay.note}` : ''}
-                  </p>
-                </div>
-                <span className="font-bold text-[#2E6F40] tabular-nums">
-                  {formatINR(pay.amount)}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

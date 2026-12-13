@@ -17,8 +17,10 @@ import {SideMenuPanel} from './components/SideMenuPanel.tsx';
 import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {TrackOrderPage} from './components/TrackOrderPage.tsx';
+import {VendorStorefrontPage} from './components/VendorStorefrontPage.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
 import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
+import {DEFAULT_CONTACT_PAGE_CONFIG} from './lib/contactAndPagePresets100.ts';
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_CURRENCY_CONFIG,
@@ -31,6 +33,7 @@ import {
   type CartItem,
   type CartWidgetPlacement,
   type CategoryPageConfig,
+  type ContactPageConfig,
   type CurrencyCode,
   type CustomerProfile,
   type EcommerceMenuPresetId,
@@ -303,6 +306,18 @@ function resolveInitialUrlState(): {
   if (seg === 'seller-portal') {
     return {page: 'account', slug: '', accountMode: 'seller', reviewToken, orderNumber};
   }
+  if (seg === 'vendors' || seg === 'sellers') {
+    return {page: 'vendors', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+  }
+  if (path.startsWith('/vendor/') || path.startsWith('/store/')) {
+    return {
+      page: 'vendor_store',
+      slug: path.replace(/^\/(?:vendor|store)\//, ''),
+      accountMode: 'customer',
+      reviewToken,
+      orderNumber,
+    };
+  }
   if (seg === 'account') {
     return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
@@ -370,6 +385,12 @@ export default function App() {
   const [categoryPageConfig, setCategoryPageConfig] = useState<CategoryPageConfig>(
     DEFAULT_CATEGORY_PAGE_CONFIG,
   );
+  const [contactPageStyleId, setContactPageStyleId] = useState<number>(1);
+  const [contactPageConfig, setContactPageConfig] = useState<ContactPageConfig>(
+    DEFAULT_CONTACT_PAGE_CONFIG,
+  );
+  const [defaultPageStyleId, setDefaultPageStyleId] = useState<number>(1);
+  const [defaultPostStyleId, setDefaultPostStyleId] = useState<number>(2);
   const [storefrontShipping, setStorefrontShipping] = useState<StorefrontShippingDisplayConfig>(
     DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   );
@@ -377,6 +398,7 @@ export default function App() {
     enabled: true,
     verifiedBuyersOnly: false,
     requireAdminApproval: true,
+    questionsEnabled: true,
   });
   const [geolocationEnabled, setGeolocationEnabled] = useState<boolean>(true);
   const [geoInfo, setGeoInfo] = useState<{
@@ -414,6 +436,9 @@ export default function App() {
   const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
   const [activeProductSlug, setActiveProductSlug] = useState<string>('nirakar-zero-mukhi-rudraksha');
   const [activeCmsSlug, setActiveCmsSlug] = useState<string>(initialUrl.slug || 'journal');
+  const [activeVendorSlug, setActiveVendorSlug] = useState<string>(
+    initialUrl.page === 'vendor_store' ? initialUrl.slug : '',
+  );
   const [reviewToken] = useState<string>(initialUrl.reviewToken);
   const [reviewOrderNumber] = useState<string>(initialUrl.orderNumber);
 
@@ -461,6 +486,10 @@ export default function App() {
           frontPageDesign?: FrontPageDesignConfig;
           categoryPageStyleId?: number;
           categoryPageConfig?: CategoryPageConfig;
+          contactPageStyleId?: number;
+          contactPageConfig?: ContactPageConfig;
+          defaultPageStyleId?: number;
+          defaultPostStyleId?: number;
           storefrontShipping?: StorefrontShippingDisplayConfig;
           ajaxSearchStyleId?: number;
           ajaxSearchDesktopPlacement?: AjaxSearchPlacement;
@@ -575,6 +604,21 @@ export default function App() {
             ...DEFAULT_CATEGORY_PAGE_CONFIG,
             ...cfg.categoryPageConfig,
           });
+        }
+        if (typeof cfg.contactPageStyleId === 'number') {
+          setContactPageStyleId(cfg.contactPageStyleId);
+        }
+        if (cfg.contactPageConfig) {
+          setContactPageConfig({
+            ...DEFAULT_CONTACT_PAGE_CONFIG,
+            ...cfg.contactPageConfig,
+          });
+        }
+        if (typeof cfg.defaultPageStyleId === 'number') {
+          setDefaultPageStyleId(cfg.defaultPageStyleId);
+        }
+        if (typeof cfg.defaultPostStyleId === 'number') {
+          setDefaultPostStyleId(cfg.defaultPostStyleId);
         }
         if (cfg.storefrontShipping) {
           setStorefrontShipping({
@@ -702,6 +746,10 @@ export default function App() {
       setActiveProductSlug(next.slug);
     } else if (next.page === 'page') {
       setActiveCmsSlug(next.slug || 'journal');
+    } else if (next.page === 'vendor_store') {
+      setActiveVendorSlug(next.slug || '');
+    } else if (next.page === 'vendors') {
+      setActiveVendorSlug('');
     } else if (next.page === 'account') {
       setAccountPortalMode(next.mode === 'seller' ? 'seller' : 'customer');
     }
@@ -831,7 +879,9 @@ export default function App() {
         ? {page: 'product', slug: activeProductSlug}
         : activePage === 'page'
           ? {page: 'page', slug: activeCmsSlug}
-          : {page: activePage};
+          : activePage === 'vendor_store'
+            ? {page: 'vendor_store', slug: activeVendorSlug}
+            : {page: activePage};
 
   const activeBtnPreset = getButtonStylePreset(buttonStyleId);
   const usePresetBtnColors = buttonStyleId > 1;
@@ -1390,6 +1440,11 @@ export default function App() {
             theme={theme}
             productPageColors={productPageColors}
             storefrontShipping={storefrontShipping}
+            questionsEnabled={reviewsConfig.questionsEnabled !== false}
+            multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
+            onNavigateVendor={(vendorSlug) =>
+              handleNavigateRoute({page: 'vendor_store', slug: vendorSlug})
+            }
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
             onSelectProduct={handleSelectProduct}
@@ -1401,11 +1456,28 @@ export default function App() {
           <CmsPageView
             slug={activeCmsSlug}
             websiteName={websiteName}
+            defaultPageStyleId={defaultPageStyleId}
+            defaultPostStyleId={defaultPostStyleId}
             products={products}
             currency={currency}
             rates={rates}
             onSelectProduct={handleSelectProduct}
             onSelectCategory={handleOpenCategory}
+            onBackHome={() => handleNavigateRoute({page: 'home'})}
+          />
+        )}
+
+        {(activePage === 'vendors' || activePage === 'vendor_store') && (
+          <VendorStorefrontPage
+            vendorSlug={activePage === 'vendor_store' ? activeVendorSlug : undefined}
+            websiteName={websiteName}
+            currency={currency}
+            rates={rates}
+            onSelectProduct={handleSelectProduct}
+            onQuickAdd={(prod) => handleAddToCart(prod, undefined, 1, false)}
+            onSelectVendor={(slug) => handleNavigateRoute({page: 'vendor_store', slug})}
+            onOpenDirectory={() => handleNavigateRoute({page: 'vendors'})}
+            onBecomeSeller={() => handleNavigateRoute({page: 'account', mode: 'seller'})}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
           />
         )}
@@ -1454,6 +1526,8 @@ export default function App() {
             websiteName={websiteName}
             supportEmail={supportEmail}
             supportPhone={supportPhone}
+            contactPageStyleId={contactPageStyleId}
+            contactPageConfig={contactPageConfig}
           />
         )}
 

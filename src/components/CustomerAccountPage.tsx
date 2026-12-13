@@ -119,6 +119,15 @@ export function CustomerAccountPage({
   const [dashSecMsg, setDashSecMsg] = useState('');
   const [dashSecErr, setDashSecErr] = useState('');
 
+  // Buyer RMA / Dispute submission state per order
+  const [openRmaOrderNo, setOpenRmaOrderNo] = useState<string>('');
+  const [rmaType, setRmaType] = useState<'rma_return' | 'refund' | 'quality_complaint' | 'chargeback'>('rma_return');
+  const [rmaVendorId, setRmaVendorId] = useState<string>('');
+  const [rmaAmount, setRmaAmount] = useState<string>('');
+  const [rmaReason, setRmaReason] = useState<string>('');
+  const [rmaBusy, setRmaBusy] = useState(false);
+  const [rmaFeedback, setRmaFeedback] = useState<Record<string, {ok?: string; err?: string}>>({});
+
   const loadProviders = useCallback(async () => {
     try {
       const res = await fetch('/api/auth/oauth/providers');
@@ -567,6 +576,48 @@ export function CustomerAccountPage({
     }
   }
 
+  async function handleSubmitOrderRma(e: FormEvent, ord: Order) {
+    e.preventDefault();
+    setRmaBusy(true);
+    setRmaFeedback((prev) => ({...prev, [ord.orderNumber]: {}}));
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(ord.orderNumber)}/disputes`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          customerEmail: ord.email || user?.email || '',
+          vendorId: rmaVendorId || undefined,
+          type: rmaType,
+          reason: rmaReason,
+          requestedAmount: Number(rmaAmount || ord.totalAmount),
+        }),
+      });
+      const data = (await res.json()) as {dispute?: {id: string}; error?: string};
+      if (!res.ok || !data.dispute) {
+        setRmaFeedback((prev) => ({
+          ...prev,
+          [ord.orderNumber]: {err: data.error || 'Could not submit RMA / dispute ticket.'},
+        }));
+        return;
+      }
+      setRmaReason('');
+      setOpenRmaOrderNo('');
+      setRmaFeedback((prev) => ({
+        ...prev,
+        [ord.orderNumber]: {
+          ok: `RMA / Dispute Ticket ${data.dispute!.id} submitted to seller & marketplace resolution center.`,
+        },
+      }));
+    } catch {
+      setRmaFeedback((prev) => ({
+        ...prev,
+        [ord.orderNumber]: {err: 'Network error submitting RMA ticket.'},
+      }));
+    } finally {
+      setRmaBusy(false);
+    }
+  }
+
   const portalSwitcher = multiSellerEnabled ? (
     <div className="max-w-md mx-auto mb-6 flex border border-[#E4D9C8] rounded-lg p-1 bg-white">
       <button
@@ -921,6 +972,120 @@ export function CustomerAccountPage({
                           <p key={n.id}>Note: {n.message}</p>
                         ))}
                     </div>
+                  )}
+
+                  <div className="pt-2 border-t border-[#F3ECE1] flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (openRmaOrderNo === ord.orderNumber) {
+                          setOpenRmaOrderNo('');
+                        } else {
+                          setOpenRmaOrderNo(ord.orderNumber);
+                          setRmaVendorId(ord.vendorSplits?.[0]?.vendorId || '');
+                          setRmaAmount(String(ord.totalAmount));
+                          setRmaReason('');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>
+                        {openRmaOrderNo === ord.orderNumber
+                          ? 'Cancel Return / Dispute'
+                          : 'Request Return / Dispute (RMA)'}
+                      </span>
+                    </button>
+                    {rmaFeedback[ord.orderNumber]?.ok && (
+                      <span className="text-xs font-medium text-[#2E6F40]">
+                        {rmaFeedback[ord.orderNumber].ok}
+                      </span>
+                    )}
+                  </div>
+
+                  {openRmaOrderNo === ord.orderNumber && (
+                    <form
+                      onSubmit={(e) => void handleSubmitOrderRma(e, ord)}
+                      className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                            Ticket Type
+                          </label>
+                          <select
+                            value={rmaType}
+                            onChange={(e) =>
+                              setRmaType(
+                                e.target.value as
+                                  | 'rma_return'
+                                  | 'refund'
+                                  | 'quality_complaint'
+                                  | 'chargeback',
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                          >
+                            <option value="rma_return">RMA Return Request</option>
+                            <option value="refund">Full / Partial Refund</option>
+                            <option value="quality_complaint">Damaged / Not As Described</option>
+                            <option value="chargeback">Payment / Chargeback Dispute</option>
+                          </select>
+                        </div>
+                        {ord.vendorSplits && ord.vendorSplits.length > 0 && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              Seller Store
+                            </label>
+                            <select
+                              value={rmaVendorId}
+                              onChange={(e) => setRmaVendorId(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+                            >
+                              {ord.vendorSplits.map((sp) => (
+                                <option key={sp.vendorId} value={sp.vendorId}>
+                                  {sp.vendorName} (₹{sp.grossAmount})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                            Requested Refund (INR)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={ord.totalAmount}
+                            value={rmaAmount}
+                            onChange={(e) => setRmaAmount(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                          />
+                        </div>
+                      </div>
+                      <textarea
+                        required
+                        minLength={6}
+                        rows={2}
+                        value={rmaReason}
+                        onChange={(e) => setRmaReason(e.target.value)}
+                        placeholder="Describe issue (damage, missing item, or return details)..."
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-white"
+                      />
+                      {rmaFeedback[ord.orderNumber]?.err && (
+                        <p className="text-xs text-[#7A241D] font-medium">
+                          {rmaFeedback[ord.orderNumber].err}
+                        </p>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={rmaBusy}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                      >
+                        {rmaBusy ? 'Submitting Ticket...' : 'Submit RMA / Dispute Ticket'}
+                      </button>
+                    </form>
                   )}
                 </div>
               ))}

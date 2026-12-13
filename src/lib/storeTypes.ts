@@ -957,14 +957,52 @@ export interface FooterBuilderConfig {
   rows: FooterRowConfig[];
 }
 
+export type CommissionCalculationMode = 'percentage' | 'flat' | 'both';
+export type MarketplaceTaxResponsibility = 'platform' | 'seller' | 'split';
+export type PayoutGatewayMethod = 'bank_transfer' | 'stripe_connect' | 'razorpay_route' | 'paypal' | 'upi';
+
+export interface VendorMembershipPlan {
+  id: string;
+  name: string;
+  maxProducts: number;
+  maxStorageMb: number;
+  monthlyFeeInr: number;
+  commissionPercentOverride?: number;
+  description: string;
+}
+
 export interface MultiSellerConfig {
   enabled: boolean;
   marketplaceTitle: string;
   defaultCommissionPercent: number;
+  commissionMode?: CommissionCalculationMode;
+  defaultFlatCommissionInr?: number;
+  categoryCommissionRates?: Record<string, number>;
   allowVendorRegistration: boolean;
   autoApproveSellers: boolean;
   requireProductApproval: boolean;
+  sharedCatalogEnabled?: boolean;
   payoutScheduleLabel: string;
+  minWithdrawalAmountInr?: number;
+  returnWindowHoldDays?: number;
+  taxResponsibility?: MarketplaceTaxResponsibility;
+  enabledPayoutGateways?: PayoutGatewayMethod[];
+  membershipPlans?: VendorMembershipPlan[];
+}
+
+export interface VendorShippingSettings {
+  zonesLabel: string;
+  flatRateInr: number;
+  perKgRateInr: number;
+  freeShippingThresholdInr: number;
+  estimatedDays: string;
+}
+
+export interface VendorSocialLinks {
+  instagram?: string;
+  facebook?: string;
+  youtube?: string;
+  website?: string;
 }
 
 export interface VendorProfile {
@@ -975,13 +1013,32 @@ export interface VendorProfile {
   email: string;
   phone: string;
   description: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  returnPolicy?: string;
+  responseTimeLabel?: string;
+  socialLinks?: VendorSocialLinks;
   gstNumber?: string;
+  panNumber?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
+  kycDocumentUrl?: string;
+  kycStatus?: 'pending' | 'verified' | 'rejected';
+  kycNotes?: string;
   payoutUpiOrBank?: string;
   commissionPercent?: number;
-  status: 'pending' | 'active' | 'suspended';
+  commissionFlatFeeInr?: number;
+  membershipPlanId?: string;
+  vacationMode?: boolean;
+  vacationMessage?: string;
+  shippingSettings?: VendorShippingSettings;
+  status: 'pending' | 'active' | 'suspended' | 'banned';
   totalSales: number;
   totalCommissionEarned: number;
   totalPaidOut: number;
+  avgShippingRating?: number;
+  avgServiceRating?: number;
+  sellerReviewCount?: number;
   lastLoginAt?: string;
   createdAt: string;
 }
@@ -991,18 +1048,88 @@ export interface VendorPayoutRecord {
   vendorId: string;
   vendorName: string;
   amount: number;
+  gatewayMethod?: PayoutGatewayMethod;
   reference: string;
+  invoiceNumber?: string;
   note?: string;
   createdAt: string;
 }
 
+export interface VendorWithdrawalRequest {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  amount: number;
+  gatewayMethod: PayoutGatewayMethod;
+  accountDetails: string;
+  status: 'pending' | 'paid' | 'rejected';
+  reference?: string;
+  adminNote?: string;
+  createdAt: string;
+  processedAt?: string;
+}
+
+export interface MarketplaceDispute {
+  id: string;
+  orderNumber: string;
+  vendorId?: string;
+  vendorName?: string;
+  customerName: string;
+  customerEmail: string;
+  type: 'rma_return' | 'refund' | 'chargeback' | 'quality_complaint';
+  reason: string;
+  requestedAmount: number;
+  status: 'open' | 'vendor_responded' | 'resolved_refund' | 'resolved_rejected';
+  vendorResponse?: string;
+  adminResolutionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SellerReview {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  orderNumber?: string;
+  customerName: string;
+  customerEmail: string;
+  shippingRating: number;
+  serviceRating: number;
+  comment: string;
+  verifiedBuyer: boolean;
+  status: 'published' | 'pending';
+  createdAt: string;
+}
+
+export interface VendorInquiryMessage {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  productId?: string;
+  productName?: string;
+  orderNumber?: string;
+  customerName: string;
+  customerEmail: string;
+  subject: string;
+  message: string;
+  reply?: string;
+  repliedAt?: string;
+  status: 'open' | 'replied';
+  createdAt: string;
+}
+
 export interface OrderVendorSplit {
+  subOrderId?: string;
   vendorId: string;
   vendorName: string;
   grossAmount: number;
   commissionPercent: number;
   commissionAmount: number;
   netSellerEarnings: number;
+  fulfillmentStatus?: 'pending' | 'packed' | 'shipped' | 'delivered';
+  trackingNumber?: string;
+  courierName?: string;
+  heldUntilAt?: string;
   payoutStatus: 'pending' | 'paid';
 }
 
@@ -1130,6 +1257,8 @@ export interface ReviewsSettingsConfig {
   enabled: boolean;
   verifiedBuyersOnly: boolean;
   requireAdminApproval: boolean;
+  questionsEnabled?: boolean;
+  autoPublishQuestions?: boolean;
 }
 
 export interface ProductReview {
@@ -1143,6 +1272,21 @@ export interface ProductReview {
   title: string;
   comment: string;
   verifiedBuyer: boolean;
+  status: 'pending' | 'published';
+  createdAt: string;
+}
+
+export interface ProductQuestion {
+  id: string;
+  productId: string;
+  productName: string;
+  customerName: string;
+  customerEmail: string;
+  question: string;
+  answer?: string;
+  answeredBy?: string;
+  answeredByRole?: 'admin' | 'vendor';
+  answeredAt?: string;
   status: 'pending' | 'published';
   createdAt: string;
 }
@@ -1163,6 +1307,8 @@ export interface Coupon {
   minSpend: number;
   freeShipping: boolean;
   applicableProductIds: string[];
+  vendorId?: string;
+  vendorName?: string;
   expiresAt: string;
   enabled: boolean;
   createdAt: string;
@@ -1277,12 +1423,44 @@ export interface CmsContentBlock {
   caption?: string;
 }
 
+export interface ContactFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface ContactPageConfig {
+  eyebrow: string;
+  heading: string;
+  subtitle: string;
+  officeTitle?: string;
+  officeAddress: string;
+  workingHours: string;
+  whatsappNumber?: string;
+  mapEmbedNote?: string;
+  showMapCard?: boolean;
+  showFaqSection?: boolean;
+  showDirectChannels?: boolean;
+  formHeading: string;
+  submitButtonText: string;
+  subjectOptions: string[];
+  faqs: ContactFaqItem[];
+  customColorsEnabled?: boolean;
+  bgColor?: string;
+  surfaceBgColor?: string;
+  textColor?: string;
+  mutedTextColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+}
+
 export interface CmsPostPage {
   id: string;
   title: string;
   slug: string;
   type: 'post' | 'page';
   status: 'published' | 'draft';
+  stylePresetId?: number; // 1..100
   excerpt: string;
   content: string;
   featuredImageUrl: string;
@@ -1565,6 +1743,10 @@ export interface StoreSettings {
   productReviewStyleId?: number; // 1..100
   productDescriptionStyleId?: number; // 1..100
   productPageColors?: ProductPageColorOverrideConfig;
+  contactPageStyleId?: number; // 1..100
+  contactPageConfig?: ContactPageConfig;
+  defaultPageStyleId?: number; // 1..100
+  defaultPostStyleId?: number; // 1..100
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;
@@ -1695,6 +1877,7 @@ export interface Product {
   vendorId?: string;
   vendorName?: string;
   vendorApprovalStatus?: 'approved' | 'pending' | 'rejected';
+  sharedMasterProductId?: string;
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;

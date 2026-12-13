@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   FileText,
   Globe2,
+  HelpCircle,
   KeyRound,
   Mail,
   MessageSquarePlus,
@@ -37,6 +38,7 @@ import {
   type OrderStatus,
   type PaymentMethod,
   type Product,
+  type ProductQuestion,
   type ProductReview,
   type ShippingClassRule,
   type ShippingMethodOption,
@@ -1285,6 +1287,7 @@ export function OrdersExtendedManager({
 interface ReviewsManagerTabProps {
   token: string;
   reviews: ProductReview[];
+  questions?: ProductQuestion[];
   products?: Product[];
   settings: StoreSettings;
   onSaveSettings: (next: StoreSettings) => Promise<void>;
@@ -1296,6 +1299,7 @@ interface ReviewsManagerTabProps {
 export function ReviewsManagerTab({
   token,
   reviews,
+  questions = [],
   products = [],
   settings,
   onSaveSettings,
@@ -1303,7 +1307,16 @@ export function ReviewsManagerTab({
   onFeedback,
   onError,
 }: ReviewsManagerTabProps) {
+  const [sectionTab, setSectionTab] = useState<'reviews' | 'questions'>('reviews');
   const [filter, setFilter] = useState<'all' | 'pending' | 'published'>('all');
+  const [qFilter, setQFilter] = useState<'all' | 'unanswered' | 'pending' | 'published'>('all');
+  const [qSearch, setQSearch] = useState('');
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [newQProdId, setNewQProdId] = useState(products[0]?.id || '');
+  const [newQAuthor, setNewQAuthor] = useState('');
+  const [newQText, setNewQText] = useState('');
+  const [newQAnswer, setNewQAnswer] = useState('');
+  const [creatingQ, setCreatingQ] = useState(false);
   const [busyId, setBusyId] = useState('');
 
   // Manual Fake / Verified Review Creator state
@@ -1330,7 +1343,10 @@ export function ReviewsManagerTab({
     if (!newProdId && products[0]?.id) {
       setNewProdId(products[0].id);
     }
-  }, [newProdId, products]);
+    if (!newQProdId && products[0]?.id) {
+      setNewQProdId(products[0].id);
+    }
+  }, [newProdId, newQProdId, products]);
 
   async function handleCreateManualReview(e: FormEvent) {
     e.preventDefault();
@@ -1487,17 +1503,112 @@ export function ReviewsManagerTab({
     reader.readAsText(file);
   }
 
+  async function handleSaveQuestionReply(q: ProductQuestion, statusOverride?: 'published' | 'pending') {
+    const answerText = (answerDrafts[q.id] ?? q.answer ?? '').trim();
+    setBusyId(q.id);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/questions/${encodeURIComponent(q.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          answer: answerText,
+          status: statusOverride || (answerText ? 'published' : q.status),
+        }),
+      });
+      if (!res.ok) {
+        onError('Could not save answer to question.');
+        return;
+      }
+      await onRefreshReviews();
+      onFeedback(`Saved Q&A update for "${q.productName}".`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleCreateFaqQuestion(e: FormEvent) {
+    e.preventDefault();
+    if (!newQText.trim()) return;
+    setCreatingQ(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/questions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productId: newQProdId || products[0]?.id,
+          customerName: newQAuthor.trim() || 'Store Customer',
+          question: newQText.trim(),
+          answer: newQAnswer.trim(),
+          status: 'published',
+        }),
+      });
+      if (!res.ok) {
+        onError('Could not create product FAQ question.');
+        return;
+      }
+      setNewQAuthor('');
+      setNewQText('');
+      setNewQAnswer('');
+      await onRefreshReviews();
+      onFeedback('Added product FAQ question & answer.');
+    } finally {
+      setCreatingQ(false);
+    }
+  }
+
+  async function handleDeleteQuestion(q: ProductQuestion) {
+    setBusyId(q.id);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/questions/${encodeURIComponent(q.id)}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (!res.ok) {
+        onError('Could not delete question.');
+        return;
+      }
+      await onRefreshReviews();
+      onFeedback('Product question deleted.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   const filtered = reviews.filter((r) => (filter === 'all' ? true : r.status === filter));
+  const filteredQuestions = questions.filter((q) => {
+    const matchesStatus =
+      qFilter === 'all'
+        ? true
+        : qFilter === 'unanswered'
+          ? !q.answer?.trim()
+          : q.status === qFilter;
+    const term = qSearch.trim().toLowerCase();
+    const matchesSearch =
+      !term ||
+      q.question.toLowerCase().includes(term) ||
+      q.productName.toLowerCase().includes(term) ||
+      q.customerName.toLowerCase().includes(term);
+    return matchesStatus && matchesSearch;
+  });
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            Product Ratings, Verified Reviews &amp; Bulk Import / Export
+            Reviews &amp; Ask a Question (Q&amp;A Moderation &amp; Replies)
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Add verified-purchase customer reviews manually, toggle verification badges, bulk export CSV/JSON, and bulk import reviews.
+            Switch Reviews and Customer Q&amp;A ON/OFF independently, moderate verified reviews, and answer customer product questions from one place.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1544,9 +1655,126 @@ export function ReviewsManagerTab({
             onClick={() => void onSaveSettings(settings)}
             className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
           >
-            Save Review Settings
+            Save Settings
           </button>
         </div>
+      </div>
+
+      {/* Review & Q&A ON/OFF Policy Toggle Card */}
+      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+        <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={settings.reviews.enabled}
+            onChange={(e) => {
+              const next = {...settings, reviews: {...settings.reviews, enabled: e.target.checked}};
+              void onSaveSettings(next);
+            }}
+            className="mt-0.5 accent-[#7A241D]"
+          />
+          <span>
+            <strong className="block text-[#1F1A16]">Product Reviews (ON/OFF)</strong>
+            <span className="text-[#6B5E52]">Show/hide ratings &amp; reviews on product pages.</span>
+          </span>
+        </label>
+
+        <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={settings.reviews.questionsEnabled !== false}
+            onChange={(e) => {
+              const next = {
+                ...settings,
+                reviews: {...settings.reviews, questionsEnabled: e.target.checked},
+              };
+              void onSaveSettings(next);
+            }}
+            className="mt-0.5 accent-[#7A241D]"
+          />
+          <span>
+            <strong className="block text-[#1F1A16]">Ask a Question Q&amp;A (ON/OFF)</strong>
+            <span className="text-[#6B5E52]">Show/hide Ask a Question &amp; Q&amp;A answers on products.</span>
+          </span>
+        </label>
+
+        <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={Boolean(settings.reviews.autoPublishQuestions)}
+            onChange={(e) => {
+              const next = {
+                ...settings,
+                reviews: {...settings.reviews, autoPublishQuestions: e.target.checked},
+              };
+              void onSaveSettings(next);
+            }}
+            className="mt-0.5 accent-[#7A241D]"
+          />
+          <span>
+            <strong className="block text-[#1F1A16]">Auto-Publish Questions</strong>
+            <span className="text-[#6B5E52]">Publish customer questions immediately before reply.</span>
+          </span>
+        </label>
+
+        <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={settings.reviews.verifiedBuyersOnly}
+            onChange={(e) => {
+              const next = {...settings, reviews: {...settings.reviews, verifiedBuyersOnly: e.target.checked}};
+              void onSaveSettings(next);
+            }}
+            className="mt-0.5 accent-[#7A241D]"
+          />
+          <span>
+            <strong className="block text-[#1F1A16]">Verified Buyers Only</strong>
+            <span className="text-[#6B5E52]">Require matching purchase email/order on reviews.</span>
+          </span>
+        </label>
+
+        <label className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={settings.reviews.requireAdminApproval}
+            onChange={(e) => {
+              const next = {...settings, reviews: {...settings.reviews, requireAdminApproval: e.target.checked}};
+              void onSaveSettings(next);
+            }}
+            className="mt-0.5 accent-[#7A241D]"
+          />
+          <span>
+            <strong className="block text-[#1F1A16]">Require Review Approval</strong>
+            <span className="text-[#6B5E52]">Hold new buyer reviews as Pending until approved.</span>
+          </span>
+        </label>
+      </div>
+
+      {/* Sub-Tabs: Reviews vs Customer Questions & Replies */}
+      <div className="flex flex-wrap gap-2 border-b border-[#E4D9C8] pb-3">
+        <button
+          type="button"
+          onClick={() => setSectionTab('reviews')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md border cursor-pointer ${
+            sectionTab === 'reviews'
+              ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+              : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
+          }`}
+        >
+          <Star className="w-3.5 h-3.5" />
+          <span>Product Reviews ({reviews.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionTab('questions')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md border cursor-pointer ${
+            sectionTab === 'questions'
+              ? 'bg-[#7A241D] text-white border-[#7A241D]'
+              : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
+          }`}
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+          <span>Ask a Question &amp; Replies ({questions.length})</span>
+        </button>
       </div>
 
       {/* Bulk Import Drawer */}
@@ -1759,58 +1987,183 @@ export function ReviewsManagerTab({
         </div>
       </form>
 
-      {/* Review Policy Toggle Card */}
-      <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <label className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={settings.reviews.enabled}
-            onChange={(e) => {
-              const next = {...settings, reviews: {...settings.reviews, enabled: e.target.checked}};
-              void onSaveSettings(next);
-            }}
-            className="mt-0.5 accent-[#7A241D]"
-          />
-          <span>
-            <strong className="block text-[#1F1A16]">Enable Product Ratings &amp; Reviews (ON/OFF)</strong>
-            <span className="text-[#6B5E52]">Instantly shows or hides star ratings and review sections on product pages.</span>
-          </span>
-        </label>
+      {/* Q&A Section */}
+      {sectionTab === 'questions' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleCreateFaqQuestion}
+            className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4 text-xs"
+          >
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
+              Add Official Product Q&amp;A / FAQ Entry
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Target Product</label>
+                <select
+                  value={newQProdId}
+                  onChange={(e) => setNewQProdId(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Asked By (Name)</label>
+                <input
+                  type="text"
+                  value={newQAuthor}
+                  onChange={(e) => setNewQAuthor(e.target.value)}
+                  placeholder="e.g. Meenakshi Rao"
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Question *</label>
+                <input
+                  required
+                  type="text"
+                  value={newQText}
+                  onChange={(e) => setNewQText(e.target.value)}
+                  placeholder="e.g. Is an X-ray lab certificate included?"
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+              <div className="flex-1">
+                <label className="block font-semibold mb-1">Official Answer</label>
+                <textarea
+                  rows={2}
+                  value={newQAnswer}
+                  onChange={(e) => setNewQAnswer(e.target.value)}
+                  placeholder="Type your clear store response..."
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingQ}
+                className="px-5 py-2.5 rounded bg-[#7A241D] hover:bg-[#621B15] text-white font-semibold whitespace-nowrap cursor-pointer"
+              >
+                {creatingQ ? 'Saving...' : '+ Add Q&A'}
+              </button>
+            </div>
+          </form>
 
-        <label className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={settings.reviews.verifiedBuyersOnly}
-            onChange={(e) => {
-              const next = {...settings, reviews: {...settings.reviews, verifiedBuyersOnly: e.target.checked}};
-              void onSaveSettings(next);
-            }}
-            className="mt-0.5 accent-[#7A241D]"
-          />
-          <span>
-            <strong className="block text-[#1F1A16]">Verified Buyers Only</strong>
-            <span className="text-[#6B5E52]">Require matching purchase email/order number or delivery verification link.</span>
-          </span>
-        </label>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {(['all', 'unanswered', 'pending', 'published'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setQFilter(f)}
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded border capitalize cursor-pointer ${
+                    qFilter === f
+                      ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+                      : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={qSearch}
+              onChange={(e) => setQSearch(e.target.value)}
+              placeholder="Search questions or product..."
+              className="px-3 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
+            />
+          </div>
 
-        <label className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] flex items-start gap-2.5 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={settings.reviews.requireAdminApproval}
-            onChange={(e) => {
-              const next = {...settings, reviews: {...settings.reviews, requireAdminApproval: e.target.checked}};
-              void onSaveSettings(next);
-            }}
-            className="mt-0.5 accent-[#7A241D]"
-          />
-          <span>
-            <strong className="block text-[#1F1A16]">Require Admin Approval to Publish</strong>
-            <span className="text-[#6B5E52]">New buyer reviews stay Pending until you click Publish below.</span>
-          </span>
-        </label>
-      </div>
+          {filteredQuestions.length === 0 ? (
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-10 text-center text-sm text-[#6B5E52]">
+              No customer product questions match this filter yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredQuestions.map((q) => {
+                const draft = answerDrafts[q.id] ?? q.answer ?? '';
+                return (
+                  <div key={q.id} className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <p className="font-semibold text-sm text-[#1F1A16]">Q: {q.question}</p>
+                        <p className="text-[#6B5E52]">
+                          Product: <strong>{q.productName}</strong> · Asked by {q.customerName}{' '}
+                          {q.customerEmail ? `(${q.customerEmail})` : ''} ·{' '}
+                          {new Date(q.createdAt).toLocaleDateString()} · Status:{' '}
+                          <strong className={q.status === 'published' ? 'text-[#2E6F40]' : 'text-[#9A6F26]'}>
+                            {q.status === 'published' ? 'Published' : 'Pending'}
+                          </strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === q.id}
+                          onClick={() =>
+                            void handleSaveQuestionReply(
+                              q,
+                              q.status === 'published' ? 'pending' : 'published',
+                            )
+                          }
+                          className="px-3 py-1.5 border border-[#CDBEAA] rounded font-semibold cursor-pointer"
+                        >
+                          {q.status === 'published' ? 'Hide' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === q.id}
+                          onClick={() => void handleDeleteQuestion(q)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-[#7A241D] border border-[#7A241D]/30 rounded font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
 
-      {/* Filter Tabs */}
+                    <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end pt-2 border-t border-[#F3ECE1]">
+                      <div className="flex-1">
+                        <label className="block font-semibold text-[#4A3F35] mb-1">
+                          Backend Reply {q.answeredBy ? `(Answered by ${q.answeredBy})` : ''}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={draft}
+                          onChange={(e) =>
+                            setAnswerDrafts((prev) => ({...prev, [q.id]: e.target.value}))
+                          }
+                          placeholder="Write reply to publish on the product page..."
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busyId === q.id}
+                        onClick={() => void handleSaveQuestionReply(q, 'published')}
+                        className="px-4 py-2 rounded bg-[#2E6F40] text-white font-semibold whitespace-nowrap cursor-pointer"
+                      >
+                        {busyId === q.id ? 'Saving...' : 'Save & Publish Reply'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Filter Tabs (Reviews) */}
+      {sectionTab === 'reviews' && (
+      <>
       <div className="flex gap-2">
         {(['all', 'pending', 'published'] as const).map((f) => (
           <button
@@ -1904,6 +2257,8 @@ export function ReviewsManagerTab({
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
     </div>
   );
@@ -3663,62 +4018,84 @@ export function ShippingAndTaxTab({
             <span>Add Shipping Class</span>
           </button>
         </div>
+        <div className="hidden md:grid md:grid-cols-12 gap-2 px-3 text-[11px] font-bold uppercase tracking-wider text-[#6B5E52]">
+          <span className="md:col-span-3">Class Name</span>
+          <span className="md:col-span-2">Slug</span>
+          <span className="md:col-span-2">Surcharge (₹)</span>
+          <span className="md:col-span-4">Description</span>
+          <span className="md:col-span-1 text-right">Action</span>
+        </div>
         <div className="space-y-2.5">
           {settings.shippingClasses.map((sc, idx) => (
             <div key={sc.id} className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
-              <input
-                value={sc.name}
-                onChange={(e) => {
-                  const next = [...settings.shippingClasses];
-                  next[idx] = {...sc, name: e.target.value};
-                  setSettings({...settings, shippingClasses: next});
-                }}
-                placeholder="Class Name"
-                className="md:col-span-3 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
-              />
-              <input
-                value={sc.slug}
-                onChange={(e) => {
-                  const next = [...settings.shippingClasses];
-                  next[idx] = {...sc, slug: e.target.value};
-                  setSettings({...settings, shippingClasses: next});
-                }}
-                placeholder="slug"
-                className="md:col-span-2 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
-              />
-              <input
-                type="number"
-                value={sc.surcharge}
-                onChange={(e) => {
-                  const next = [...settings.shippingClasses];
-                  next[idx] = {...sc, surcharge: Number(e.target.value || 0)};
-                  setSettings({...settings, shippingClasses: next});
-                }}
-                placeholder="Surcharge ₹"
-                className="md:col-span-2 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
-              />
-              <input
-                value={sc.description}
-                onChange={(e) => {
-                  const next = [...settings.shippingClasses];
-                  next[idx] = {...sc, description: e.target.value};
-                  setSettings({...settings, shippingClasses: next});
-                }}
-                placeholder="Description"
-                className="md:col-span-4 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setSettings({
-                    ...settings,
-                    shippingClasses: settings.shippingClasses.filter((_, i) => i !== idx),
-                  })
-                }
-                className="md:col-span-1 text-[#7A241D] cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="md:col-span-3">
+                <span className="md:hidden block text-[10px] font-semibold text-[#6B5E52] mb-0.5">Class Name</span>
+                <input
+                  value={sc.name}
+                  onChange={(e) => {
+                    const next = [...settings.shippingClasses];
+                    next[idx] = {...sc, name: e.target.value};
+                    setSettings({...settings, shippingClasses: next});
+                  }}
+                  placeholder="Class Name"
+                  className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <span className="md:hidden block text-[10px] font-semibold text-[#6B5E52] mb-0.5">Slug</span>
+                <input
+                  value={sc.slug}
+                  onChange={(e) => {
+                    const next = [...settings.shippingClasses];
+                    next[idx] = {...sc, slug: e.target.value};
+                    setSettings({...settings, shippingClasses: next});
+                  }}
+                  placeholder="slug"
+                  className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-mono-tabular"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <span className="md:hidden block text-[10px] font-semibold text-[#6B5E52] mb-0.5">Surcharge (₹)</span>
+                <input
+                  type="number"
+                  value={sc.surcharge}
+                  onChange={(e) => {
+                    const next = [...settings.shippingClasses];
+                    next[idx] = {...sc, surcharge: Number(e.target.value || 0)};
+                    setSettings({...settings, shippingClasses: next});
+                  }}
+                  placeholder="Surcharge ₹"
+                  className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white tabular-nums"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <span className="md:hidden block text-[10px] font-semibold text-[#6B5E52] mb-0.5">Description</span>
+                <input
+                  value={sc.description}
+                  onChange={(e) => {
+                    const next = [...settings.shippingClasses];
+                    next[idx] = {...sc, description: e.target.value};
+                    setSettings({...settings, shippingClasses: next});
+                  }}
+                  placeholder="Description"
+                  className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                />
+              </div>
+              <div className="md:col-span-1 flex md:justify-end">
+                <button
+                  type="button"
+                  aria-label="Delete shipping class"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      shippingClasses: settings.shippingClasses.filter((_, i) => i !== idx),
+                    })
+                  }
+                  className="text-[#7A241D] cursor-pointer p-1"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           ))}
         </div>

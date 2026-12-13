@@ -14,19 +14,27 @@ import {
   UploadCloud,
   Webhook,
 } from 'lucide-react';
-import {useState, type ChangeEvent, type FormEvent} from 'react';
+import {useState, type ChangeEvent, type Dispatch, type FormEvent, type SetStateAction} from 'react';
 import {
   formatINR,
   slugify,
   type CategoryHighlight,
   type CmsContentBlock,
   type CmsPostPage,
+  type ContactPageConfig,
   type InvoicePdfFontFamily,
   type Order,
   type StoreSettings,
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../../lib/storeTypes.ts';
+import {
+  CONTACT_PAGE_100_STYLES,
+  CONTACT_PAGE_ARCHETYPES_10,
+  DEFAULT_CONTACT_PAGE_CONFIG,
+  PAGE_POST_100_STYLES,
+  PAGE_POST_ARCHETYPES_10,
+} from '../../lib/contactAndPagePresets100.ts';
 import {ResilientImage} from '../ResilientImage.tsx';
 import {downloadAuthenticatedBlob} from './AdminOperationsTabs.tsx';
 import {
@@ -39,6 +47,10 @@ interface CmsPagesAndPostsTabProps {
   token: string;
   pages: CmsPostPage[];
   categories?: CategoryHighlight[];
+  settings?: StoreSettings | null;
+  setSettings?: Dispatch<SetStateAction<StoreSettings | null>>;
+  savingSettings?: boolean;
+  onSaveSettings?: (next: StoreSettings) => void;
   uploadImage: (file: File) => Promise<string | null>;
   onRefreshPages: () => Promise<void>;
   onFeedback: (msg: string) => void;
@@ -55,6 +67,7 @@ const EMPTY_PAGE: Partial<CmsPostPage> = {
   content: '',
   featuredImageUrl: '',
   videoUrl: '',
+  stylePresetId: undefined,
   blocks: [],
   elementorSections: [],
   showSideIcons: true,
@@ -71,13 +84,35 @@ export function CmsPagesAndPostsTab({
   token,
   pages,
   categories = [],
+  settings,
+  setSettings,
+  savingSettings,
+  onSaveSettings,
   uploadImage,
   onRefreshPages,
   onFeedback,
   onError,
 }: CmsPagesAndPostsTabProps) {
+  const [cmsSubTab, setCmsSubTab] = useState<'pages' | 'contact_100' | 'page_post_100'>('pages');
+  const [contactArchFilter, setContactArchFilter] = useState('all');
+  const [contactSearch, setContactSearch] = useState('');
+  const [pageArchFilter, setPageArchFilter] = useState('all');
+  const [pageSearch, setPageSearch] = useState('');
   const [form, setForm] = useState<Partial<CmsPostPage>>(EMPTY_PAGE);
   const [saving, setSaving] = useState(false);
+
+  const contactCfg: ContactPageConfig = {
+    ...DEFAULT_CONTACT_PAGE_CONFIG,
+    ...(settings?.contactPageConfig || {}),
+  };
+
+  function updateContactCfg(patch: Partial<ContactPageConfig>) {
+    if (!settings || !setSettings) return;
+    setSettings({
+      ...settings,
+      contactPageConfig: {...contactCfg, ...patch},
+    });
+  }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>, onUrl: (url: string) => void) {
     const f = e.target.files?.[0];
@@ -141,26 +176,385 @@ export function CmsPagesAndPostsTab({
     setForm((prev) => ({...prev, blocks: [...(prev.blocks || []), blk]}));
   }
 
+  const filteredContactStyles = CONTACT_PAGE_100_STYLES.filter(
+    (s) =>
+      (contactArchFilter === 'all' || s.archetype.key === contactArchFilter) &&
+      (!contactSearch.trim() ||
+        s.name.toLowerCase().includes(contactSearch.trim().toLowerCase()) ||
+        s.code.toLowerCase().includes(contactSearch.trim().toLowerCase())),
+  );
+
+  const filteredPagePostStyles = PAGE_POST_100_STYLES.filter(
+    (s) =>
+      (pageArchFilter === 'all' || s.archetype.key === pageArchFilter) &&
+      (!pageSearch.trim() ||
+        s.name.toLowerCase().includes(pageSearch.trim().toLowerCase()) ||
+        s.code.toLowerCase().includes(pageSearch.trim().toLowerCase())),
+  );
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            CMS Posts &amp; Pages (Text, Images, Video + App Sync)
+            CMS Pages, Blog Posts, Contact (100 Styles) &amp; Layout Studio
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Create rich content pages or journal posts, link them in Header Menu Builder, and sync live via REST API to Android/iOS Mobile Apps.
+            Create rich content pages or blog posts with per-page 100-style templates, customize 100 Contact Page designs &amp; FAQs, and sync live to mobile apps.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setForm(EMPTY_PAGE)}
-          className="px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] rounded-md cursor-pointer"
-        >
-          + New Blank Page / Post
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {settings && onSaveSettings && (
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => onSaveSettings(settings)}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+            >
+              {savingSettings ? 'Saving Styles...' : 'Save Contact & Style Settings'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCmsSubTab('pages');
+              setForm(EMPTY_PAGE);
+            }}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] rounded-md cursor-pointer"
+          >
+            + New Blank Page / Post
+          </button>
+        </div>
       </div>
 
+      {/* Sub-Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[#E4D9C8] pb-3">
+        {[
+          {id: 'pages' as const, label: `Pages & Blog Posts (${pages.length})`},
+          {id: 'contact_100' as const, label: 'Contact Page (100 Styles & Content)'},
+          {id: 'page_post_100' as const, label: 'Default Page & Post Styles (100×)'},
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setCmsSubTab(t.id)}
+            className={`px-4 py-2 text-xs font-semibold rounded-md border cursor-pointer ${
+              cmsSubTab === t.id
+                ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
+                : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* CONTACT PAGE 100 STYLES & CONTENT STUDIO */}
+      {cmsSubTab === 'contact_100' && settings && setSettings && (
+        <div className="space-y-6 text-xs">
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  100 Contact Page Design Styles (Active: #{settings.contactPageStyleId || 1})
+                </h2>
+                <p className="text-[#6B5E52]">
+                  Select any layout architecture + color palette combination for the live Contact Us page.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={contactSearch}
+                  onChange={(e) => setContactSearch(e.target.value)}
+                  placeholder="Search 100 Contact styles..."
+                  className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+                <select
+                  value={contactArchFilter}
+                  onChange={(e) => setContactArchFilter(e.target.value)}
+                  className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  <option value="all">All 10 Layouts</option>
+                  {CONTACT_PAGE_ARCHETYPES_10.map((a) => (
+                    <option key={a.key} value={a.key}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto pr-1">
+              {filteredContactStyles.map((st) => {
+                const isSel = Number(settings.contactPageStyleId || 1) === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSettings({...settings, contactPageStyleId: st.id})}
+                    className={`p-3 rounded-lg border text-left cursor-pointer space-y-1.5 ${
+                      isSel
+                        ? 'border-[#7A241D] ring-2 ring-[#7A241D]/25 bg-[#FFFDF8]'
+                        : 'border-[#E4D9C8] bg-[#FAF7F2] hover:border-[#B58938]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-tabular font-bold text-[10px] text-[#6B5E52]">{st.code}</span>
+                      <span className="w-3 h-3 rounded-full border border-black/15" style={{backgroundColor: st.palette.accent}} />
+                    </div>
+                    <p className="font-semibold text-[#1F1A16]">{st.name}</p>
+                    <p className="text-[10px] text-[#6B5E52]">{st.archetype.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+            <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2">
+              Contact Page Content, Office Details, Colors &amp; FAQ Accordion
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Eyebrow Label</label>
+                <input
+                  value={contactCfg.eyebrow}
+                  onChange={(e) => updateContactCfg({eyebrow: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Main Headline</label>
+                <input
+                  value={contactCfg.heading}
+                  onChange={(e) => updateContactCfg({heading: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block font-semibold mb-1">Subtitle</label>
+                <input
+                  value={contactCfg.subtitle}
+                  onChange={(e) => updateContactCfg({subtitle: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Office / Studio Name</label>
+                <input
+                  value={contactCfg.officeTitle}
+                  onChange={(e) => updateContactCfg({officeTitle: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Working Hours</label>
+                <input
+                  value={contactCfg.workingHours}
+                  onChange={(e) => updateContactCfg({workingHours: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">WhatsApp / Helpline</label>
+                <input
+                  value={contactCfg.whatsappNumber}
+                  onChange={(e) => updateContactCfg({whatsappNumber: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Office Address</label>
+                <input
+                  value={contactCfg.officeAddress}
+                  onChange={(e) => updateContactCfg({officeAddress: e.target.value})}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Subject Dropdown Options (comma-separated)</label>
+                <input
+                  value={contactCfg.subjectOptions.join(', ')}
+                  onChange={(e) =>
+                    updateContactCfg({
+                      subjectOptions: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-5 pt-2">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={contactCfg.showDirectChannels}
+                  onChange={(e) => updateContactCfg({showDirectChannels: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+                <span>Show Direct Helpline / Email Cards</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={contactCfg.showMapCard}
+                  onChange={(e) => updateContactCfg({showMapCard: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+                <span>Show Office Location Note Card</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={contactCfg.showFaqSection}
+                  onChange={(e) => updateContactCfg({showFaqSection: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+                <span>Show Quick Answers FAQ Block</span>
+              </label>
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-[#F3ECE1]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#1F1A16]">Contact Page Quick FAQs ({contactCfg.faqs.length})</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateContactCfg({
+                      faqs: [
+                        ...contactCfg.faqs,
+                        {id: `cfaq-${Date.now()}`, question: 'New Customer FAQ?', answer: 'Provide answer details here.'},
+                      ],
+                    })
+                  }
+                  className="px-2.5 py-1 rounded bg-[#1F1A16] text-white font-semibold cursor-pointer"
+                >
+                  + Add FAQ
+                </button>
+              </div>
+              {contactCfg.faqs.map((fq, idx) => (
+                <div key={fq.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded bg-[#FAF7F2] border border-[#E4D9C8]">
+                  <input
+                    value={fq.question}
+                    onChange={(e) => {
+                      const next = [...contactCfg.faqs];
+                      next[idx] = {...fq, question: e.target.value};
+                      updateContactCfg({faqs: next});
+                    }}
+                    placeholder="Question"
+                    className="sm:col-span-5 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  />
+                  <input
+                    value={fq.answer}
+                    onChange={(e) => {
+                      const next = [...contactCfg.faqs];
+                      next[idx] = {...fq, answer: e.target.value};
+                      updateContactCfg({faqs: next});
+                    }}
+                    placeholder="Answer"
+                    className="sm:col-span-6 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateContactCfg({faqs: contactCfg.faqs.filter((_, i) => i !== idx)})
+                    }
+                    className="sm:col-span-1 text-[#7A241D] cursor-pointer flex items-center justify-center"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DEFAULT PAGE & POST 100 STYLES STUDIO */}
+      {cmsSubTab === 'page_post_100' && settings && setSettings && (
+        <div className="space-y-6 text-xs">
+          <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
+                  100 Page &amp; Blog Post Layout Templates
+                </h2>
+                <p className="text-[#6B5E52]">
+                  Active Default Page Style: <strong>#{settings.defaultPageStyleId || 1}</strong> · Active Default Blog Post Style: <strong>#{settings.defaultPostStyleId || 2}</strong> (individual pages/posts can override in the editor).
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={pageSearch}
+                  onChange={(e) => setPageSearch(e.target.value)}
+                  placeholder="Search 100 Page/Post styles..."
+                  className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+                <select
+                  value={pageArchFilter}
+                  onChange={(e) => setPageArchFilter(e.target.value)}
+                  className="px-3 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  <option value="all">All 10 Layouts</option>
+                  {PAGE_POST_ARCHETYPES_10.map((a) => (
+                    <option key={a.key} value={a.key}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
+              {filteredPagePostStyles.map((st) => {
+                const isPageDef = Number(settings.defaultPageStyleId || 1) === st.id;
+                const isPostDef = Number(settings.defaultPostStyleId || 2) === st.id;
+                return (
+                  <div
+                    key={st.id}
+                    className={`p-3 rounded-lg border space-y-2 ${
+                      isPageDef || isPostDef
+                        ? 'border-[#7A241D] bg-[#FFFDF8]'
+                        : 'border-[#E4D9C8] bg-[#FAF7F2]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-tabular font-bold text-[10px] text-[#6B5E52]">{st.code}</span>
+                      <span className="w-3 h-3 rounded-full border border-black/15" style={{backgroundColor: st.palette.accent}} />
+                    </div>
+                    <p className="font-semibold text-[#1F1A16]">{st.name}</p>
+                    <p className="text-[10px] text-[#6B5E52]">{st.archetype.description}</p>
+                    <div className="flex gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSettings({...settings, defaultPageStyleId: st.id})}
+                        className={`flex-1 py-1 rounded text-[10px] font-semibold cursor-pointer ${
+                          isPageDef ? 'bg-[#1F1A16] text-white' : 'bg-white border border-[#CDBEAA]'
+                        }`}
+                      >
+                        {isPageDef ? '✓ Default Page' : 'Set Page'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettings({...settings, defaultPostStyleId: st.id})}
+                        className={`flex-1 py-1 rounded text-[10px] font-semibold cursor-pointer ${
+                          isPostDef ? 'bg-[#7A241D] text-white' : 'bg-white border border-[#CDBEAA]'
+                        }`}
+                      >
+                        {isPostDef ? '✓ Default Post' : 'Set Post'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cmsSubTab === 'pages' && (
+      <>
       {/* Mobile App Sync Banner */}
       <div className="bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5">
@@ -267,6 +661,29 @@ export function CmsPagesAndPostsTab({
                 </select>
               </div>
             </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold mb-1">Page / Post Design Template (100 Styles)</label>
+            <select
+              value={form.stylePresetId ?? ''}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  stylePresetId: e.target.value ? Number(e.target.value) : undefined,
+                }))
+              }
+              className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+            >
+              <option value="">
+                Inherit Global Default ({form.type === 'post' ? `Post Style #${settings?.defaultPostStyleId || 2}` : `Page Style #${settings?.defaultPageStyleId || 1}`})
+              </option>
+              {PAGE_POST_100_STYLES.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.code} — {st.name} ({st.archetype.name})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -534,6 +951,8 @@ export function CmsPagesAndPostsTab({
           </div>
         </form>
       </div>
+      </>
+      )}
     </div>
   );
 }

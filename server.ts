@@ -29,7 +29,9 @@ import {
   type CategoryPageMobileFilterLayout,
   type CategoryShippingOverride,
   type CmsPostPage,
+  type ContactFaqItem,
   type ContactInquiry,
+  type ContactPageConfig,
   type Coupon,
   type CourierEstimate,
   type CourierPartnerConfig,
@@ -65,21 +67,25 @@ import {
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
   type ProductPageColorOverrideConfig,
+  type ProductQuestion,
   type ProductReview,
   type ProductStatus,
   type ProductVariant,
   type ProductCtaOverride,
   type ProductSizeChart,
+  type SellerReview,
   type SizeChartPresetKey,
   type ShippingMethodOption,
   type StoreSettings,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
+  type VendorProfile,
   type WebhookConfig,
   type WebhookDeliveryLog,
   type AjaxSearchPlacement,
   type CartWidgetPlacement,
 } from './src/lib/storeTypes.ts';
+import {DEFAULT_CONTACT_PAGE_CONFIG} from './src/lib/contactAndPagePresets100.ts';
 import {
   calculateCartTotals,
   validateAntiSpamPhone,
@@ -718,6 +724,10 @@ const DEFAULT_SETTINGS: StoreSettings = {
   frontPageDesign: DEFAULT_FRONT_PAGE_DESIGN,
   categoryPageStyleId: 71,
   categoryPageConfig: DEFAULT_CATEGORY_PAGE_CONFIG,
+  contactPageStyleId: 1,
+  contactPageConfig: DEFAULT_CONTACT_PAGE_CONFIG,
+  defaultPageStyleId: 1,
+  defaultPostStyleId: 2,
   ajaxSearchStyleId: 1,
   ajaxSearchDesktopPlacement: 'header_inline',
   ajaxSearchMobilePlacement: 'below_header',
@@ -811,6 +821,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
     enabled: true,
     verifiedBuyersOnly: true,
     requireAdminApproval: true,
+    questionsEnabled: true,
+    autoPublishQuestions: false,
   },
   shippingZones: [
     {
@@ -1477,6 +1489,48 @@ function sanitizeCategoryPageConfig(raw?: Partial<CategoryPageConfig>): Category
   };
 }
 
+function sanitizeContactPageConfig(raw?: Partial<ContactPageConfig>): ContactPageConfig {
+  const s = (v: unknown, def: string, max = 300) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : def;
+  const faqs: ContactFaqItem[] = Array.isArray(raw?.faqs)
+    ? raw!.faqs
+        .slice(0, 16)
+        .map((f, idx) => ({
+          id: typeof f?.id === 'string' && f.id.trim() ? f.id.trim().slice(0, 64) : `cfaq-${idx + 1}`,
+          question: String(f?.question || '').trim().slice(0, 220),
+          answer: String(f?.answer || '').trim().slice(0, 800),
+        }))
+        .filter((f) => f.question && f.answer)
+    : DEFAULT_CONTACT_PAGE_CONFIG.faqs;
+  const subjectOptions: string[] = Array.isArray(raw?.subjectOptions)
+    ? raw!.subjectOptions.map((o) => String(o || '').trim().slice(0, 100)).filter(Boolean).slice(0, 12)
+    : DEFAULT_CONTACT_PAGE_CONFIG.subjectOptions;
+  return {
+    eyebrow: s(raw?.eyebrow, DEFAULT_CONTACT_PAGE_CONFIG.eyebrow, 120),
+    heading: s(raw?.heading, DEFAULT_CONTACT_PAGE_CONFIG.heading, 180),
+    subtitle: s(raw?.subtitle, DEFAULT_CONTACT_PAGE_CONFIG.subtitle, 420),
+    officeTitle: s(raw?.officeTitle, DEFAULT_CONTACT_PAGE_CONFIG.officeTitle || 'Sanctum Studio & Dispatch Desk', 140),
+    officeAddress: s(raw?.officeAddress, DEFAULT_CONTACT_PAGE_CONFIG.officeAddress, 320),
+    workingHours: s(raw?.workingHours, DEFAULT_CONTACT_PAGE_CONFIG.workingHours, 160),
+    whatsappNumber: s(raw?.whatsappNumber, DEFAULT_CONTACT_PAGE_CONFIG.whatsappNumber || '', 40),
+    mapEmbedNote: s(raw?.mapEmbedNote, DEFAULT_CONTACT_PAGE_CONFIG.mapEmbedNote || '', 240),
+    showMapCard: typeof raw?.showMapCard === 'boolean' ? raw.showMapCard : DEFAULT_CONTACT_PAGE_CONFIG.showMapCard,
+    showFaqSection: typeof raw?.showFaqSection === 'boolean' ? raw.showFaqSection : DEFAULT_CONTACT_PAGE_CONFIG.showFaqSection,
+    showDirectChannels: typeof raw?.showDirectChannels === 'boolean' ? raw.showDirectChannels : DEFAULT_CONTACT_PAGE_CONFIG.showDirectChannels,
+    formHeading: s(raw?.formHeading, DEFAULT_CONTACT_PAGE_CONFIG.formHeading, 120),
+    submitButtonText: s(raw?.submitButtonText, DEFAULT_CONTACT_PAGE_CONFIG.submitButtonText, 60),
+    subjectOptions: subjectOptions.length > 0 ? subjectOptions : DEFAULT_CONTACT_PAGE_CONFIG.subjectOptions,
+    faqs,
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    bgColor: isSafeThemeColor(raw?.bgColor) ? raw!.bgColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.bgColor,
+    surfaceBgColor: isSafeThemeColor(raw?.surfaceBgColor) ? raw!.surfaceBgColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.surfaceBgColor,
+    accentColor: isSafeThemeColor(raw?.accentColor) ? raw!.accentColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.accentColor,
+    textColor: isSafeThemeColor(raw?.textColor) ? raw!.textColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.textColor,
+    mutedTextColor: isSafeThemeColor(raw?.mutedTextColor) ? raw!.mutedTextColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.mutedTextColor,
+    borderColor: isSafeThemeColor(raw?.borderColor) ? raw!.borderColor!.trim() : DEFAULT_CONTACT_PAGE_CONFIG.borderColor,
+  };
+}
+
 function sanitizeStorefrontShipping(
   raw?: Partial<StorefrontShippingDisplayConfig>,
 ): StorefrontShippingDisplayConfig {
@@ -1702,6 +1756,10 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       Math.min(200, Number(saved?.categoryPageStyleId || 71)),
     ),
     categoryPageConfig: sanitizeCategoryPageConfig(saved?.categoryPageConfig),
+    contactPageStyleId: Math.max(1, Math.min(100, Number(saved?.contactPageStyleId || 1))),
+    contactPageConfig: sanitizeContactPageConfig(saved?.contactPageConfig),
+    defaultPageStyleId: Math.max(1, Math.min(100, Number(saved?.defaultPageStyleId || 1))),
+    defaultPostStyleId: Math.max(1, Math.min(100, Number(saved?.defaultPostStyleId || 2))),
     ajaxSearchStyleId: Math.max(1, Math.min(100, Number(saved?.ajaxSearchStyleId || 1))),
     ajaxSearchDesktopPlacement:
       saved?.ajaxSearchDesktopPlacement === 'inside_menu' ||
@@ -1930,6 +1988,11 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     reviews: {
       ...DEFAULT_SETTINGS.reviews,
       ...(saved?.reviews || {}),
+      questionsEnabled:
+        typeof saved?.reviews?.questionsEnabled === 'boolean'
+          ? saved.reviews.questionsEnabled
+          : true,
+      autoPublishQuestions: Boolean(saved?.reviews?.autoPublishQuestions),
     },
     shippingZones:
       Array.isArray(saved?.shippingZones) && saved.shippingZones.length > 0
@@ -1958,6 +2021,20 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     multiSeller: {
       ...DEFAULT_MULTI_SELLER_CONFIG,
       ...(saved?.multiSeller || {}),
+      categoryCommissionRates: {
+        ...(DEFAULT_MULTI_SELLER_CONFIG.categoryCommissionRates || {}),
+        ...(saved?.multiSeller?.categoryCommissionRates || {}),
+      },
+      membershipPlans:
+        Array.isArray(saved?.multiSeller?.membershipPlans) &&
+        saved!.multiSeller!.membershipPlans.length > 0
+          ? saved!.multiSeller!.membershipPlans
+          : DEFAULT_MULTI_SELLER_CONFIG.membershipPlans,
+      enabledPayoutGateways:
+        Array.isArray(saved?.multiSeller?.enabledPayoutGateways) &&
+        saved!.multiSeller!.enabledPayoutGateways.length > 0
+          ? saved!.multiSeller!.enabledPayoutGateways
+          : DEFAULT_MULTI_SELLER_CONFIG.enabledPayoutGateways,
     },
   };
 }
@@ -2035,6 +2112,11 @@ function loadDatabase(): StoreDatabase {
           : [],
         vendors: [],
         vendorPayouts: [],
+        vendorWithdrawals: [],
+        disputes: [],
+        sellerReviews: [],
+        vendorInquiries: [],
+        questions: [],
         newsletterEmails: [],
         resetCodes: [],
         inquiries: [],
@@ -2068,6 +2150,11 @@ function loadDatabase(): StoreDatabase {
       customers: [],
       vendors: [],
       vendorPayouts: [],
+      vendorWithdrawals: [],
+      disputes: [],
+      sellerReviews: [],
+      vendorInquiries: [],
+      questions: [],
       newsletterEmails: [],
       resetCodes: [],
       inquiries: [],
@@ -2094,6 +2181,11 @@ function loadDatabase(): StoreDatabase {
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
     vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
     vendorPayouts: Array.isArray(parsed.vendorPayouts) ? parsed.vendorPayouts : [],
+    vendorWithdrawals: Array.isArray(parsed.vendorWithdrawals) ? parsed.vendorWithdrawals : [],
+    disputes: Array.isArray(parsed.disputes) ? parsed.disputes : [],
+    sellerReviews: Array.isArray(parsed.sellerReviews) ? parsed.sellerReviews : [],
+    vendorInquiries: Array.isArray(parsed.vendorInquiries) ? parsed.vendorInquiries : [],
+    questions: Array.isArray(parsed.questions) ? parsed.questions : [],
     newsletterEmails: Array.isArray(parsed.newsletterEmails) ? parsed.newsletterEmails : [],
     resetCodes: Array.isArray(parsed.resetCodes) ? parsed.resetCodes : [],
     inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
@@ -3920,6 +4012,10 @@ async function startServer() {
       frontPageDesign: db.settings.frontPageDesign || DEFAULT_FRONT_PAGE_DESIGN,
       categoryPageStyleId: db.settings.categoryPageStyleId || 71,
       categoryPageConfig: db.settings.categoryPageConfig || DEFAULT_CATEGORY_PAGE_CONFIG,
+      contactPageStyleId: db.settings.contactPageStyleId || 1,
+      contactPageConfig: db.settings.contactPageConfig || DEFAULT_CONTACT_PAGE_CONFIG,
+      defaultPageStyleId: db.settings.defaultPageStyleId || 1,
+      defaultPostStyleId: db.settings.defaultPostStyleId || 2,
       storefrontShipping: db.settings.storefrontShipping || DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
       ajaxSearchStyleId: db.settings.ajaxSearchStyleId || 1,
       ajaxSearchDesktopPlacement: db.settings.ajaxSearchDesktopPlacement || 'header_inline',
@@ -3982,6 +4078,7 @@ async function startServer() {
           type: p.type,
           excerpt: p.excerpt,
           featuredImageUrl: p.featuredImageUrl,
+          stylePresetId: p.stylePresetId,
         })),
       supportEmail: db.settings.invoice.supportEmail || db.settings.email.fromEmail,
       supportPhone: db.settings.invoice.supportPhone || '',
@@ -4053,7 +4150,11 @@ async function startServer() {
     const db = loadDatabase();
     const key = req.params.slugOrId;
     const product = db.products.find(
-      (p) => p.status === 'published' && (p.slug === key || p.id === key),
+      (p) =>
+        p.status === 'published' &&
+        p.vendorApprovalStatus !== 'pending' &&
+        p.vendorApprovalStatus !== 'rejected' &&
+        (p.slug === key || p.id === key),
     );
     if (!product) {
       res.status(404).json({error: 'Product not found.'});
@@ -4062,7 +4163,80 @@ async function startServer() {
     const publishedReviews = db.settings.reviews.enabled
       ? db.reviews.filter((r) => r.productId === product.id && r.status === 'published')
       : [];
-    res.json({product, reviews: publishedReviews});
+    const questionsEnabled = db.settings.reviews.questionsEnabled !== false;
+    const publishedQuestions: ProductQuestion[] = questionsEnabled
+      ? (db.questions || [])
+          .filter((q) => q.productId === product.id && q.status === 'published')
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      : [];
+
+    const vendors = db.vendors || [];
+    const serializePublicVendor = (v?: typeof vendors[number]): Partial<VendorProfile> | null => {
+      if (!v) return null;
+      return {
+        id: v.id,
+        storeName: v.storeName,
+        slug: v.slug,
+        description: v.description,
+        returnPolicy: v.returnPolicy,
+        responseTimeLabel: v.responseTimeLabel || 'Replies within 2–4 hrs',
+        logoUrl: v.logoUrl,
+        bannerUrl: v.bannerUrl,
+        status: v.status,
+        vacationMode: v.vacationMode,
+        vacationMessage: v.vacationMessage,
+        kycStatus: v.kycStatus,
+        avgServiceRating: v.avgServiceRating ?? 4.8,
+        avgShippingRating: v.avgShippingRating ?? 4.9,
+        sellerReviewCount: v.sellerReviewCount ?? 0,
+        socialLinks: v.socialLinks,
+        shippingSettings: v.shippingSettings,
+      };
+    };
+
+    const vendor = product.vendorId
+      ? serializePublicVendor(vendors.find((v) => v.id === product.vendorId))
+      : null;
+
+    const sellerReviews: SellerReview[] = product.vendorId
+      ? (db.sellerReviews || [])
+          .filter((r) => r.vendorId === product.vendorId && r.status === 'published')
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      : [];
+
+    const sharedMasterKey = product.sharedMasterProductId || product.id;
+    const sellerOffers =
+      db.settings.multiSeller?.enabled && db.settings.multiSeller?.sharedCatalogEnabled !== false
+        ? db.products
+            .filter(
+              (p) =>
+                p.id !== product.id &&
+                p.status === 'published' &&
+                p.vendorApprovalStatus !== 'pending' &&
+                p.vendorApprovalStatus !== 'rejected' &&
+                (p.sharedMasterProductId === sharedMasterKey || p.id === sharedMasterKey),
+            )
+            .map((offerProd) => {
+              const offerVendor = offerProd.vendorId
+                ? vendors.find((v) => v.id === offerProd.vendorId)
+                : undefined;
+              if (offerVendor && offerVendor.status !== 'active') return null;
+              return {
+                product: offerProd,
+                vendor: serializePublicVendor(offerVendor),
+              };
+            })
+            .filter(Boolean)
+        : [];
+
+    res.json({
+      product,
+      reviews: publishedReviews,
+      questions: publishedQuestions,
+      vendor,
+      sellerOffers,
+      sellerReviews,
+    });
   });
 
   // Customer / Vendor / Admin SSO Auth (Google, Microsoft, Facebook, WordPress, GitHub, Discord, LinkedIn, X)
@@ -6234,6 +6408,9 @@ async function startServer() {
         Number(body.productDescriptionStyleId) >= 1 && Number(body.productDescriptionStyleId) <= 100
           ? Number(body.productDescriptionStyleId)
           : undefined,
+      sharedMasterProductId: body.sharedMasterProductId
+        ? String(body.sharedMasterProductId).trim().slice(0, 80)
+        : undefined,
       status: (body.status === 'draft' ? 'draft' : 'published') as ProductStatus,
       createdAt: now,
       updatedAt: now,
@@ -6413,6 +6590,10 @@ async function startServer() {
             ? Number(body.productDescriptionStyleId)
             : undefined
           : existing.productDescriptionStyleId,
+      sharedMasterProductId:
+        body.sharedMasterProductId !== undefined
+          ? String(body.sharedMasterProductId || '').trim().slice(0, 80) || undefined
+          : existing.sharedMasterProductId,
       status:
         body.status === 'draft' || body.status === 'published' ? body.status : existing.status,
       updatedAt: new Date().toISOString(),
@@ -7291,6 +7472,22 @@ async function startServer() {
         body.categoryPageConfig && typeof body.categoryPageConfig === 'object'
           ? sanitizeCategoryPageConfig(body.categoryPageConfig as Partial<CategoryPageConfig>)
           : db.settings.categoryPageConfig,
+      contactPageStyleId:
+        typeof body.contactPageStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.contactPageStyleId))
+          : db.settings.contactPageStyleId,
+      contactPageConfig:
+        body.contactPageConfig && typeof body.contactPageConfig === 'object'
+          ? sanitizeContactPageConfig(body.contactPageConfig as Partial<ContactPageConfig>)
+          : db.settings.contactPageConfig,
+      defaultPageStyleId:
+        typeof body.defaultPageStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.defaultPageStyleId))
+          : db.settings.defaultPageStyleId,
+      defaultPostStyleId:
+        typeof body.defaultPostStyleId === 'number'
+          ? Math.max(1, Math.min(100, body.defaultPostStyleId))
+          : db.settings.defaultPostStyleId,
       ajaxSearchStyleId:
         typeof body.ajaxSearchStyleId === 'number'
           ? Math.max(1, Math.min(100, body.ajaxSearchStyleId))

@@ -13,17 +13,22 @@ import {
   type CustomerProfile,
   type EmailDispatchLog,
   type IndianGatewayId,
+  type MarketplaceDispute,
   type Order,
   type OrderNote,
   type OrderRefund,
   type OrderStatus,
   type PaymentMethod,
   type Product,
+  type ProductQuestion,
   type ProductReview,
   type ProductStatus,
+  type SellerReview,
   type StoreSettings,
+  type VendorInquiryMessage,
   type VendorPayoutRecord,
   type VendorProfile,
+  type VendorWithdrawalRequest,
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../src/lib/storeTypes.ts';
@@ -71,6 +76,11 @@ export interface ExtendedStoreDatabase {
   customers: ExtendedCustomerRecord[];
   vendors?: VendorAccountRecord[];
   vendorPayouts?: VendorPayoutRecord[];
+  vendorWithdrawals?: VendorWithdrawalRequest[];
+  disputes?: MarketplaceDispute[];
+  sellerReviews?: SellerReview[];
+  vendorInquiries?: VendorInquiryMessage[];
+  questions?: ProductQuestion[];
   newsletterEmails?: Array<{id: string; email: string; source: string; createdAt: string}>;
   resetCodes: Array<{
     email: string;
@@ -259,6 +269,17 @@ export function validateCouponForOrder(
     !productIds.some((id) => coupon.applicableProductIds.includes(id))
   ) {
     return {valid: false, error: 'Coupon does not apply to the items in your bag.'};
+  }
+  if (coupon.vendorId) {
+    const vendorProductIds = new Set(
+      db.products.filter((p) => p.vendorId === coupon.vendorId).map((p) => p.id),
+    );
+    if (!productIds.some((id) => vendorProductIds.has(id))) {
+      return {
+        valid: false,
+        error: `Coupon ${coupon.code} applies strictly to items from ${coupon.vendorName || 'this seller'}.`,
+      };
+    }
   }
 
   const emailLower = customerEmail.trim().toLowerCase();
@@ -1059,6 +1080,179 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       return;
     }
     db.reviews = next;
+    saveDatabase(db);
+    res.json({deleted: true});
+  });
+
+  // 6B. Product Questions & Answers (Public Ask a Question + Admin Moderation & Reply)
+  app.get('/api/products/:productId/questions', (req, res) => {
+    const db = loadDatabase();
+    const enabled = db.settings.reviews?.questionsEnabled !== false;
+    if (!enabled) {
+      res.json({enabled: false, questions: []});
+      return;
+    }
+    const key = String(req.params.productId || '').trim();
+    const prod = db.products.find((p) => p.id === key || p.slug === key);
+    const targetId = prod ? prod.id : key;
+    const questions = (db.questions || []).filter(
+      (q) => q.productId === targetId && q.status === 'published',
+    );
+    res.json({enabled: true, questions});
+  });
+
+  app.post('/api/questions', (req, res) => {
+    const db = loadDatabase();
+    if (db.settings.reviews?.questionsEnabled === false) {
+      res.status(403).json({error: 'Product Questions (Q&A) are currently disabled.'});
+      return;
+    }
+    const body = req.body as {
+      productId?: unknown;
+      customerName?: unknown;
+      customerEmail?: unknown;
+      question?: unknown;
+    };
+    const key = String(body.productId || '').trim();
+    const prod = db.products.find((p) => p.id === key || p.slug === key);
+    if (!prod) {
+      res.status(404).json({error: 'Product not found.'});
+      return;
+    }
+    const customerName = String(body.customerName || '').trim().slice(0, 80);
+    const customerEmail = String(body.customerEmail || '').trim().toLowerCase();
+    const questionText = String(body.question || '').trim().slice(0, 800);
+    if (!customerName || !isValidEmail(customerEmail) || questionText.length < 4) {
+      res.status(400).json({
+        error: 'Name, valid email address, and question (minimum 4 characters) are required.',
+      });
+      return;
+    }
+    const autoPub = Boolean(db.settings.reviews?.autoPublishQuestions);
+    const created: ProductQuestion = {
+      id: `qst-${crypto.randomUUID().slice(0, 8)}`,
+      productId: prod.id,
+      productName: prod.name,
+      customerName,
+      customerEmail,
+      question: questionText,
+      status: autoPub ? 'published' : 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    db.questions = db.questions || [];
+    db.questions.unshift(created);
+    saveDatabase(db);
+    res.status(201).json({
+      question: created,
+      message:
+        created.status === 'published'
+          ? 'Your question has been posted and sent to our team & seller for reply.'
+          : 'Your question has been submitted! Once answered or approved by our team, it will appear below.',
+    });
+  });
+
+  app.get('/api/admin/questions', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({questions: db.questions || []});
+  });
+
+  app.post('/api/admin/questions', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const body = req.body as {
+      productId?: unknown;
+      customerName?: unknown;
+      customerEmail?: unknown;
+      question?: unknown;
+      answer?: unknown;
+      status?: unknown;
+    };
+    const key = String(body.productId || '').trim().toLowerCase();
+    const prod =
+      db.products.find(
+        (p) =>
+          p.id.toLowerCase() === key ||
+          p.slug.toLowerCase() === key ||
+          p.sku.toLowerCase() === key ||
+          p.name.toLowerCase() === key,
+      ) || db.products[0];
+    if (!prod) {
+      res.status(404).json({error: 'Target product not found.'});
+      return;
+    }
+    const questionText = String(body.question || '').trim().slice(0, 800);
+    if (!questionText) {
+      res.status(400).json({error: 'Question text is required.'});
+      return;
+    }
+    const answerText = String(body.answer || '').trim().slice(0, 2000);
+    const rawEmail = String(body.customerEmail || '').trim().toLowerCase();
+    const now = new Date().toISOString();
+    const qst: ProductQuestion = {
+      id: `qst-${crypto.randomUUID().slice(0, 8)}`,
+      productId: prod.id,
+      productName: prod.name,
+      customerName: String(body.customerName || 'Store Visitor').trim().slice(0, 80),
+      customerEmail: isValidEmail(rawEmail) ? rawEmail : `faq.${crypto.randomUUID().slice(0, 5)}@customer.local`,
+      question: questionText,
+      answer: answerText || undefined,
+      answeredBy: answerText ? db.settings.websiteName || 'Store Concierge' : undefined,
+      answeredByRole: answerText ? 'admin' : undefined,
+      answeredAt: answerText ? now : undefined,
+      status: body.status === 'pending' ? 'pending' : 'published',
+      createdAt: now,
+    };
+    db.questions = db.questions || [];
+    db.questions.unshift(qst);
+    saveDatabase(db);
+    res.status(201).json({question: qst});
+  });
+
+  app.patch('/api/admin/questions/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    db.questions = db.questions || [];
+    const qst = db.questions.find((q) => q.id === req.params.id);
+    if (!qst) {
+      res.status(404).json({error: 'Question not found.'});
+      return;
+    }
+    const body = req.body as {
+      answer?: unknown;
+      answeredBy?: unknown;
+      question?: unknown;
+      status?: unknown;
+    };
+    if (typeof body.question === 'string' && body.question.trim()) {
+      qst.question = body.question.trim().slice(0, 800);
+    }
+    if (typeof body.answer === 'string') {
+      const trimmed = body.answer.trim().slice(0, 2000);
+      qst.answer = trimmed || undefined;
+      if (trimmed) {
+        qst.answeredBy =
+          typeof body.answeredBy === 'string' && body.answeredBy.trim()
+            ? body.answeredBy.trim().slice(0, 80)
+            : db.settings.websiteName || 'Store Specialist';
+        qst.answeredByRole = 'admin';
+        qst.answeredAt = new Date().toISOString();
+        if (body.status !== 'pending') qst.status = 'published';
+      }
+    }
+    if (body.status === 'published' || body.status === 'pending') {
+      qst.status = body.status;
+    }
+    saveDatabase(db);
+    res.json({question: qst});
+  });
+
+  app.delete('/api/admin/questions/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const list = db.questions || [];
+    const next = list.filter((q) => q.id !== req.params.id);
+    if (next.length === list.length) {
+      res.status(404).json({error: 'Question not found.'});
+      return;
+    }
+    db.questions = next;
     saveDatabase(db);
     res.json({deleted: true});
   });
@@ -2490,6 +2684,10 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       slug,
       type: body.type === 'post' ? 'post' : 'page',
       status: body.status === 'draft' ? 'draft' : 'published',
+      stylePresetId:
+        typeof body.stylePresetId === 'number'
+          ? Math.max(1, Math.min(100, Math.round(body.stylePresetId)))
+          : undefined,
       excerpt: String(body.excerpt || '').trim(),
       content: String(body.content || '').trim(),
       featuredImageUrl: String(body.featuredImageUrl || '').trim(),
@@ -2529,6 +2727,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       ...existing,
       ...body,
       id: existing.id,
+      stylePresetId:
+        typeof body.stylePresetId === 'number'
+          ? Math.max(1, Math.min(100, Math.round(body.stylePresetId)))
+          : body.stylePresetId === undefined
+            ? existing.stylePresetId
+            : undefined,
       slug: body.slug ? sanitizeSlug(body.slug) : existing.slug,
       updatedAt: new Date().toISOString(),
     };

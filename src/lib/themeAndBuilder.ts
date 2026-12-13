@@ -924,10 +924,37 @@ export const DEFAULT_MULTI_SELLER_CONFIG: MultiSellerConfig = {
   enabled: false,
   marketplaceTitle: 'Verified Artisan & Sanctum Sellers',
   defaultCommissionPercent: 12,
+  commissionMode: 'percentage',
+  defaultFlatCommissionInr: 0,
+  categoryCommissionRates: {},
   allowVendorRegistration: true,
   autoApproveSellers: false,
   requireProductApproval: true,
+  sharedCatalogEnabled: true,
   payoutScheduleLabel: 'Weekly Bank / UPI Settlement',
+  minWithdrawalAmountInr: 500,
+  returnWindowHoldDays: 7,
+  taxResponsibility: 'seller',
+  enabledPayoutGateways: ['bank_transfer', 'razorpay_route', 'stripe_connect', 'paypal', 'upi'],
+  membershipPlans: [
+    {
+      id: 'plan-free',
+      name: 'Free Starter Seller',
+      maxProducts: 25,
+      maxStorageMb: 250,
+      monthlyFeeInr: 0,
+      description: 'Standard marketplace access up to 25 SKUs',
+    },
+    {
+      id: 'plan-pro',
+      name: 'Pro Artisan Seller',
+      maxProducts: 500,
+      maxStorageMb: 5000,
+      monthlyFeeInr: 999,
+      commissionPercentOverride: 8,
+      description: 'Reduced 8% commission, 500 SKUs & priority verification badge',
+    },
+  ],
 };
 
 export function createDefaultFooterWidget(type: FooterWidgetType): FooterWidget {
