@@ -264,6 +264,61 @@
   }
 }
 
+#storefront-shell .store-product-title {
+  font-size: var(--typo-product-title-size, inherit);
+}
+
+#storefront-shell .store-product-price {
+  font-size: var(--typo-product-price-size, inherit);
+}
+
+/* Isolated Cart Colors (Never Overridden by Theme Preset) */
+#storefront-shell[data-cart-custom="true"] .store-cart-surface {
+  background-color: var(--cart-surface-bg, #FFFFFF) !important;
+  color: var(--cart-text, #1F1A16) !important;
+  border-color: var(--cart-border, #E4D9C8) !important;
+}
+
+#storefront-shell[data-cart-custom="true"] .store-cart-bg {
+  background-color: var(--cart-bg, #FAF7F2) !important;
+  color: var(--cart-text, #1F1A16) !important;
+  border-color: var(--cart-border, #E4D9C8) !important;
+}
+
+#storefront-shell[data-cart-custom="true"] .store-cart-muted {
+  color: var(--cart-muted, #6B5E52) !important;
+}
+
+#storefront-shell[data-cart-custom="true"] .store-cart-accent {
+  color: var(--cart-accent, #7A241D) !important;
+}
+
+#storefront-shell[data-cart-custom="true"] .store-cart-btn {
+  background-color: var(--cart-btn-bg, #7A241D) !important;
+  color: var(--cart-btn-fg, #FAF7F2) !important;
+  border-color: var(--cart-btn-bg, #7A241D) !important;
+}
+
+#storefront-shell[data-cart-custom="true"] .store-cart-badge {
+  background-color: var(--cart-badge-bg, #7A241D) !important;
+  color: var(--cart-badge-fg, #FAF7F2) !important;
+}
+
+/* Uncropped Adaptive Frame Utility for Product Cards & Galleries */
+.store-fit-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 6px;
+}
+
+.store-fit-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 @keyframes festivalSnowFall {
   0% {
     transform: translate3d(0, -10vh, 0) rotate(0deg);

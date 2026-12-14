@@ -17,6 +17,7 @@ import {
   Gift,
   Globe,
   GripVertical,
+  Image as ImageIcon,
   ImagePlus,
   LayoutDashboard,
   LayoutGrid,
@@ -32,6 +33,7 @@ import {
   Plus,
   QrCode,
   Receipt,
+  Ruler,
   Search,
   Send,
   Shield,
@@ -57,6 +59,7 @@ import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from
 import {
   CURRENCY_META,
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_UPI_DIRECT_CONFIG,
   formatCurrency,
   formatDirectCurrency,
   formatINR,
@@ -89,6 +92,7 @@ import {
   type GoogleReviewItem,
   type HomepageSectionItem,
   type LayoutSpacingConfig,
+  type MediaAssetItem,
   type MenuItemKind,
   type MenuLinkType,
   type MenuSubItemConfig,
@@ -109,12 +113,15 @@ import {
   type ProductType,
   type ProductVariant,
   type StoreSettings,
+  type StoryBannerItem,
   type SummerBannerSlide,
   type TaxMode,
   type ThemeTypographyAndColorConfig,
+  type UpiDirectConfig,
   type WebhookConfig,
   type WebhookDeliveryLog,
 } from '../lib/storeTypes.ts';
+import {readFileAsDataUrlSafe, readFileAsTextSafe} from '../lib/safeFileRead.ts';
 import {
   DEFAULT_PORTAL_PATHS,
   OAUTH_PROVIDER_META,
@@ -140,6 +147,7 @@ import {
   createDefaultBannerCardForCategory,
   createDefaultElementorSection,
   createDefaultElementorWidget,
+  getEffectiveAllOfferingsRows,
   getEffectiveCategoryBannerRows,
   isThemeFieldOverridden,
 } from '../lib/themeAndBuilder.ts';
@@ -207,6 +215,8 @@ import {
 } from './admin/ElementorAndShortcodeEditors.tsx';
 import {CategoryPage200Tab} from './admin/CategoryPage200Tab.tsx';
 import {FrontPageTheme500Tab} from './admin/FrontPageTheme500Tab.tsx';
+import {MediaLibraryTab, MediaPickerModal} from './admin/MediaLibraryTab.tsx';
+import {SizeChartsLibraryTab} from './admin/SizeChartsLibraryTab.tsx';
 
 interface AdminPanelProps {
   language?: string;
@@ -224,7 +234,10 @@ type AdminTab =
   | 'front_page_theme'
   | 'category_page_studio'
   | 'homepage'
+  | 'colors'
   | 'footer_studio'
+  | 'media'
+  | 'size_charts'
   | 'orders'
   | 'reviews'
   | 'coupons'
@@ -249,7 +262,10 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'front_page_theme',
     'category_page_studio',
     'homepage',
+    'colors',
     'footer_studio',
+    'media',
+    'size_charts',
     'orders',
     'reviews',
     'coupons',
@@ -273,7 +289,10 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'front_page_theme',
     'category_page_studio',
     'homepage',
+    'colors',
     'footer_studio',
+    'media',
+    'size_charts',
     'reviews',
     'coupons',
     'cms',
@@ -371,6 +390,7 @@ const EMPTY_FORM = {
   id: '',
   name: '',
   slug: '',
+  customPermalink: '',
   sku: '',
   category: 'Rudraksha',
   productType: 'simple' as ProductType,
@@ -421,6 +441,7 @@ const EMPTY_FORM = {
     lastSyncedAt: '',
     syncStatus: 'not_synced' as 'not_synced' | 'synced' | 'queued',
   },
+  sizeChartId: '',
   sizeChart: undefined as ProductSizeChart | undefined,
   showAddToCartOverride: 'inherit' as ProductCtaOverride,
   showBuyNowOverride: 'inherit' as ProductCtaOverride,
@@ -576,6 +597,24 @@ export function AdminPanel({
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [focusColorSectionId, setFocusColorSectionId] = useState<string | null>(null);
+  const [mediaPickerState, setMediaPickerState] = useState<{
+    filter: 'all' | 'image' | 'video';
+    onSelect: (url: string, mediaType?: 'image' | 'video') => void;
+  } | null>(null);
+
+  const jumpToColorSection = (sectionId: string) => {
+    setFocusColorSectionId(sectionId);
+    setActiveTab('colors');
+    setMobileSidebarOpen(false);
+  };
+
+  const openMediaPicker = (
+    filter: 'all' | 'image' | 'video',
+    onSelect: (url: string, mediaType?: 'image' | 'video') => void,
+  ) => {
+    setMediaPickerState({filter, onSelect});
+  };
   const [adminBarLocked, setAdminBarLocked] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('advitya_admin_bar_locked');
@@ -1071,12 +1110,10 @@ export function AdminPanel({
   async function uploadServerMedia(
     file: File,
   ): Promise<{url: string; mediaType: BannerMediaType} | null> {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read media file'));
-      reader.readAsDataURL(file);
-    });
+    const dataUrl = await readFileAsDataUrlSafe(
+      file,
+      file.type.startsWith('video/') ? 20 : 12,
+    );
     const res = await fetch('/api/admin/upload', {
       method: 'POST',
       headers: {
@@ -1185,6 +1222,7 @@ export function AdminPanel({
       id: product.id,
       name: product.name,
       slug: product.slug,
+      customPermalink: product.customPermalink || '',
       sku: product.sku,
       category: product.category,
       productType: product.productType || 'simple',
@@ -1240,6 +1278,7 @@ export function AdminPanel({
         lastSyncedAt: product.shiprocketSync?.lastSyncedAt || '',
         syncStatus: product.shiprocketSync?.syncStatus || 'not_synced',
       },
+      sizeChartId: product.sizeChartId || '',
       sizeChart: product.sizeChart,
       showAddToCartOverride: product.showAddToCartOverride || 'inherit',
       showBuyNowOverride: product.showBuyNowOverride || 'inherit',
@@ -1286,6 +1325,7 @@ export function AdminPanel({
       const payload = {
         name: form.name,
         slug: form.slug || slugify(form.name),
+        customPermalink: form.customPermalink.trim() || undefined,
         sku: form.sku,
         category: form.category,
         productType: form.productType,
@@ -1330,6 +1370,7 @@ export function AdminPanel({
         countdownLabel: form.countdownLabel,
         countdownEndsAt: form.countdownEndsAt,
         shiprocketSync: form.shiprocketSync,
+        sizeChartId: form.sizeChartId || undefined,
         sizeChart: form.sizeChart,
         showAddToCartOverride: form.showAddToCartOverride,
         showBuyNowOverride: form.showBuyNowOverride,
@@ -1475,7 +1516,7 @@ export function AdminPanel({
     if (!file) return;
     setErrorMsg('');
     try {
-      const csvText = await file.text();
+      const csvText = await readFileAsTextSafe(file, 15);
       const res = await fetch('/api/admin/products/import.csv', {
         method: 'POST',
         headers: {
@@ -1492,8 +1533,31 @@ export function AdminPanel({
       await fetchAdminData(token);
       onCatalogUpdated();
       setFeedbackMsg(`Products CSV imported: ${data.created || 0} created, ${data.updated || 0} updated.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to read product CSV file.');
     } finally {
       e.target.value = '';
+    }
+  }
+
+  async function handleDuplicateProduct(product: Product) {
+    setErrorMsg('');
+    setFeedbackMsg('');
+    try {
+      const res = await fetch(`/api/admin/products/${product.id}/duplicate`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {product?: Product; error?: string};
+      if (!res.ok || !data.product) {
+        setErrorMsg(data.error || 'Could not duplicate product.');
+        return;
+      }
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Duplicated "${product.name}" as "${data.product.name}".`);
+    } catch {
+      setErrorMsg('Network error duplicating product.');
     }
   }
 
@@ -1695,6 +1759,54 @@ export function AdminPanel({
     await fetchAdminData(token);
     onCatalogUpdated();
     setFeedbackMsg(`Deleted category "${cat.name}".`);
+  }
+
+  async function handleDuplicateCategory(cat: CategoryHighlight) {
+    setSavingCategory(true);
+    setErrorMsg('');
+    try {
+      const suffix = Date.now().toString().slice(-4);
+      const copyName = `${cat.name} (Copy)`;
+      const copySlug = `${cat.slug}-copy-${suffix}`;
+      const createRes = await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: copyName,
+          slug: copySlug,
+          subtitle: cat.subtitle,
+          imageUrl: cat.imageUrl,
+          showOnHome: cat.showOnHome,
+        }),
+      });
+      const createData = (await createRes.json()) as {category?: CategoryHighlight; error?: string};
+      if (!createRes.ok || !createData.category) {
+        setErrorMsg(createData.error || 'Could not duplicate category.');
+        return;
+      }
+      await fetch(`/api/admin/categories/${createData.category.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...cat,
+          id: createData.category.id,
+          name: copyName,
+          slug: copySlug,
+          customPermalink: cat.customPermalink ? `${cat.customPermalink}-copy-${suffix}` : '',
+        }),
+      });
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(`Duplicated category "${cat.name}" as "${copyName}".`);
+    } finally {
+      setSavingCategory(false);
+    }
   }
 
   function moveMenuItem(index: number, delta: -1 | 1) {
@@ -2443,10 +2555,13 @@ export function AdminPanel({
       {id: 'menu', label: 'Menu Builder', icon: ListTree},
       {id: 'front_page_theme', label: 'Front Page Theme (500)', icon: LayoutGrid},
       {id: 'category_page_studio', label: 'Category Page (200)', icon: SlidersHorizontal},
-      {id: 'homepage', label: 'Homepage & Top Header CMS', icon: LayoutTemplate},
-      {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: Palette},
+      {id: 'homepage', label: 'Home Page Edit', icon: LayoutTemplate},
+      {id: 'colors', label: 'Color & Size Studio', icon: Palette},
+      {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: LayoutTemplate},
+      {id: 'media', label: 'Media Library', icon: ImageIcon},
+      {id: 'size_charts', label: 'Size Charts', icon: Ruler},
       {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
-      {id: 'reviews', label: `Reviews & Questions (${reviews.length} / ${questions.length})`, icon: Star},
+      {id: 'reviews', label: `Review & Question (${reviews.length} / ${questions.length})`, icon: Star},
       {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
       {id: 'shipping_tax', label: 'Shipping & Tax Rules', icon: Calculator},
       {id: 'payments', label: 'Payment Name', icon: CreditCard},
@@ -3024,6 +3139,15 @@ export function AdminPanel({
                           <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
+                              onClick={() => void handleDuplicateProduct(product)}
+                              title={`Duplicate ${product.name}`}
+                              aria-label={`Duplicate ${product.name}`}
+                              className="p-1.5 text-[#6B5E52] hover:text-[#7A241D] border border-[#E4D9C8] rounded cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => startEditProduct(product)}
                               aria-label={`Edit ${product.name}`}
                               className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] border border-[#E4D9C8] rounded cursor-pointer"
@@ -3137,6 +3261,21 @@ export function AdminPanel({
                         <option value="downloadable">Downloadable Digital File</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                      Custom Permalink (Optional SEO / Sitemap URL Path, e.g. /p/rare-1-mukhi-rudraksha)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.customPermalink}
+                      onChange={(e) =>
+                        setForm((prev) => ({...prev, customPermalink: e.target.value}))
+                      }
+                      placeholder="/p/custom-product-link (leave blank to use default /product/... URL)"
+                      className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                    />
                   </div>
 
                   {form.productType === 'external' && (
@@ -4514,16 +4653,29 @@ export function AdminPanel({
                     />
                   </div>
 
-                  <label className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md cursor-pointer transition-colors">
-                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
-                    <span>{uploadingImage ? 'Uploading...' : 'Upload Main Product Photo (PNG/JPG)'}</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleImageUpload}
-                      className="sr-only"
-                    />
-                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md cursor-pointer transition-colors">
+                      <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                      <span>{uploadingImage ? 'Uploading...' : 'Upload Main Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleImageUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openMediaPicker('image', (url) =>
+                          setForm((prev) => ({...prev, imageUrl: url})),
+                        )
+                      }
+                      className="px-3 py-2.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] hover:bg-[#F3ECE1] border border-[#DFC99B] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Select from Media Library
+                    </button>
+                  </div>
 
                   <div>
                     <label className="block text-xs font-medium text-[#6B5E52] mb-1">
@@ -4538,26 +4690,44 @@ export function AdminPanel({
                   </div>
 
                   <div className="pt-2 border-t border-[#F3ECE1] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#4A3F35]">
                         Extra Gallery Images ({form.galleryUrls.length})
                       </span>
-                      <label className="text-[#7A241D] font-semibold cursor-pointer">
-                        + Upload Photo
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={(e) =>
-                            void handleCmsImageUpload('prod-gal', e, (url) =>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openMediaPicker('image', (url) =>
                               setForm((prev) => ({
                                 ...prev,
-                                galleryUrls: [...prev.galleryUrls, url],
+                                galleryUrls: prev.galleryUrls.includes(url)
+                                  ? prev.galleryUrls
+                                  : [...prev.galleryUrls, url],
                               })),
                             )
                           }
-                          className="sr-only"
-                        />
-                      </label>
+                          className="text-[#4A3F35] hover:text-[#7A241D] font-semibold cursor-pointer"
+                        >
+                          Media Library
+                        </button>
+                        <label className="text-[#7A241D] font-semibold cursor-pointer">
+                          + Upload Photo
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) =>
+                              void handleCmsImageUpload('prod-gal', e, (url) =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  galleryUrls: [...prev.galleryUrls, url],
+                                })),
+                              )
+                            }
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
                     </div>
                     {form.galleryUrls.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -5170,6 +5340,46 @@ export function AdminPanel({
                 </div>
 
                 {/* Single-Product Dedicated Size Chart (Inside Product) */}
+                {(settings?.savedSizeCharts || []).length > 0 && (
+                  <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="font-semibold text-[#1F1A16]">
+                        Load from Saved Size Charts Library
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('size_charts')}
+                        className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                      >
+                        Manage Size Charts →
+                      </button>
+                    </div>
+                    <select
+                      value={form.sizeChartId}
+                      onChange={(e) => {
+                        const chosenId = e.target.value;
+                        const entry = (settings?.savedSizeCharts || []).find(
+                          (c) => c.id === chosenId,
+                        );
+                        setForm((prev) => ({
+                          ...prev,
+                          sizeChartId: chosenId,
+                          sizeChart: entry ? structuredClone(entry.chart) : prev.sizeChart,
+                        }));
+                      }}
+                      className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      <option value="">-- Custom / Product Specific Size Chart --</option>
+                      {(settings?.savedSizeCharts || []).map((sc) => (
+                        <option key={sc.id} value={sc.id}>
+                          {sc.name}
+                          {sc.categoryHint ? ` (${sc.categoryHint})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <SizeChartEditorPanel
                   heading="Single Size Chart Inside Product"
                   subtitle="Create a dedicated size guide for shoes, shirts, t-shirts, kurtas, rings, or custom dimensions."
@@ -5264,27 +5474,36 @@ export function AdminPanel({
           />
         )}
 
-        {/* TAB 3B: Homepage Banners, Categories, Story & Testimonials CMS */}
+        {/* TAB 3B: Home Page Edit (Banners, Categories, Story & Testimonials CMS) */}
         {activeTab === 'homepage' && settings && (
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                  Homepage Banners, Categories &amp; Testimonials
+                  Home Page Edit · Banners, Categories &amp; Testimonials
                 </h1>
                 <p className="text-sm text-[#6B5E52]">
-                  Upload or change the Summer Banner, Category Showcase, Heritage Story Banner image,
-                  and Customer Testimonials directly on your storefront.
+                  Manage every Home Page section, upload media, and jump straight to any section&apos;s
+                  dedicated color palette in the Color &amp; Size Studio.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={() => handleSaveSettings(settings)}
-                className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
-              >
-                {savingSettings ? 'Saving...' : 'Save Homepage Changes'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => jumpToColorSection('home_colors')}
+                  className="px-4 py-2.5 text-xs font-semibold text-[#7A241D] bg-white border border-[#DFC99B] hover:bg-[#FAF7F2] rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  Open Color &amp; Size Studio →
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => handleSaveSettings(settings)}
+                  className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+                >
+                  {savingSettings ? 'Saving...' : 'Save Home Page Changes'}
+                </button>
+              </div>
             </div>
 
             <TopHeaderCmsEditorCard
@@ -5292,18 +5511,37 @@ export function AdminPanel({
               setSettings={setSettings}
               onSaveSettings={handleSaveSettings}
               savingSettings={savingSettings}
+              onJumpToColorSection={jumpToColorSection}
             />
 
             {/* 0. Store Identity, Brand Logo & Server-Month Festival Backdrop */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
-              <div className="border-b border-[#F3ECE1] pb-3">
-                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                  Store Identity, Brand Logo &amp; Server-Month Festival Backdrop
-                </h2>
-                <p className="text-xs text-[#6B5E52]">
-                  Manage your Website Name, Website Tagline, Header Image/Emblem Logo with 4-side
-                  padding, and seasonal ambient effects.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                    Store Identity, Brand Logo &amp; Server-Month Festival Backdrop
+                  </h2>
+                  <p className="text-xs text-[#6B5E52]">
+                    Manage your Website Name, Website Tagline, Header Image/Emblem Logo with 4-side
+                    padding, and seasonal ambient effects.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => jumpToColorSection('logo_colors')}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Change / Set Logo Color →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jumpToColorSection('header_footer')}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Change Header Color →
+                  </button>
+                </div>
               </div>
 
               {/* Website Name & Website Tagline (Moved here from Store Settings) */}
@@ -6795,15 +7033,24 @@ export function AdminPanel({
                     );
                   })()}
 
-                  {/* Theme Colors, Overrides & Typography Customizer (Header, Footer, H1, H2, Paragraph, Products, Hyperlinks, Category Icons, Banners) */}
-                  <ThemeColorsAdminEditor
-                    activeTheme={activeTheme}
-                    saving={savingSettings}
-                    onUpdateTheme={(nextTheme) =>
-                      setSettings({...settings, theme: nextTheme})
-                    }
-                    onSaveNow={() => void handleSaveSettings(settings)}
-                  />
+                  {/* Link card to Dedicated Color & Size Studio Tab */}
+                  <div className="p-5 rounded-xl border border-[#DFC99B] bg-[#FFFDF8] flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                        Separate Colors, Hyperlinks, Cart Colors, Logo Colors &amp; Font Size Studio
+                      </h3>
+                      <p className="text-xs text-[#6B5E52]">
+                        All custom colors, Cart drawer palette, Logo framing, Product Description colors, Category colors, and H1/H2/Paragraph pixel sizes are saved in database and protected from theme or GitHub resets.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => jumpToColorSection('header_footer')}
+                      className="px-4 py-2 rounded-lg bg-[#7A241D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Open Color &amp; Size Studio →
+                    </button>
+                  </div>
                 </>
               );
             })()}
@@ -6820,38 +7067,47 @@ export function AdminPanel({
                     Cart &amp; Checkout, Track Order, About Us, Contact Us, and Policies pages.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.homepage.pageCountdown?.enabled)}
-                    onChange={(e) => {
-                      const curr = settings.homepage.pageCountdown || {
-                        enabled: true,
-                        label: 'Sacred Sanctum & Free 5 Mukhi Prepaid Gift Offer Ends In',
-                        endsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
-                        pages: ['home', 'category', 'product', 'cart', 'track', 'about', 'contact', 'policies'] as CountdownPageKey[],
-                      };
-                      setSettings({
-                        ...settings,
-                        homepage: {
-                          ...settings.homepage,
-                          pageCountdown: {
-                            ...curr,
-                            enabled: e.target.checked,
-                            endsAt:
-                              e.target.checked && !curr.endsAt
-                                ? new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
-                                : curr.endsAt,
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => jumpToColorSection('buttons_countdown')}
+                    className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Change Countdown Color →
+                  </button>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.homepage.pageCountdown?.enabled)}
+                      onChange={(e) => {
+                        const curr = settings.homepage.pageCountdown || {
+                          enabled: true,
+                          label: 'Sacred Sanctum & Free 5 Mukhi Prepaid Gift Offer Ends In',
+                          endsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+                          pages: ['home', 'category', 'product', 'cart', 'track', 'about', 'contact', 'policies'] as CountdownPageKey[],
+                        };
+                        setSettings({
+                          ...settings,
+                          homepage: {
+                            ...settings.homepage,
+                            pageCountdown: {
+                              ...curr,
+                              enabled: e.target.checked,
+                              endsAt:
+                                e.target.checked && !curr.endsAt
+                                  ? new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
+                                  : curr.endsAt,
+                            },
                           },
-                        },
-                      });
-                    }}
-                    className="accent-[#7A241D]"
-                  />
-                  <span>
-                    Page Countdowns ({settings.homepage.pageCountdown?.enabled ? 'ON' : 'OFF'})
-                  </span>
-                </label>
+                        });
+                      }}
+                      className="accent-[#7A241D]"
+                    />
+                    <span>
+                      Page Countdowns ({settings.homepage.pageCountdown?.enabled ? 'ON' : 'OFF'})
+                    </span>
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -7282,7 +7538,14 @@ export function AdminPanel({
                         per-slide photos/videos and Full-Screen or Custom px side width.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => jumpToColorSection('home_colors')}
+                        className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                      >
+                        Change Hero Banner Color →
+                      </button>
                       <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
                         <input
                           type="checkbox"
@@ -7707,229 +7970,423 @@ export function AdminPanel({
               );
             })()}
 
-            {/* 1B. All Offerings Section: 1/2 + 1/2 Split Banners (Image OR Video) */}
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
-                <div>
-                  <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                    First &ldquo;All Offerings&rdquo; 1/2 + 1/2 Split Banners
-                  </h2>
-                  <p className="text-xs text-[#6B5E52]">
-                    Displayed directly below the top &ldquo;All Categories&rdquo; shelf before
-                    Rudraksha. Supports image or video upload.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('categories')}
-                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
-                >
-                  Edit Category 1/2 + Full Banners →
-                </button>
-              </div>
+            {/* 1B. All Offerings Section: Multi-Layout Rows (1/1, 1/2, 1/3, 1/4, Custom) */}
+            {(() => {
+              const allRows = getEffectiveAllOfferingsRows(settings.homepage);
+              const commitAllRows = (nextRows: CategoryBannerRow[]) => {
+                const firstRow = nextRows[0];
+                setSettings({
+                  ...settings,
+                  homepage: {
+                    ...settings.homepage,
+                    allSplitRows: nextRows,
+                    allSplitLeftBanner:
+                      firstRow?.banners[0] || settings.homepage.allSplitLeftBanner,
+                    allSplitRightBanner:
+                      firstRow?.banners[1] || settings.homepage.allSplitRightBanner,
+                  },
+                });
+              };
+              const makeDefaultOfferBanner = (index: number): BannerBlock => ({
+                eyebrow: 'Curated Sanctum Showcase',
+                title: `All Offerings Spotlight ${index}`,
+                subtitle: 'Authentic lab-certified creations with insured express delivery.',
+                ctaLabel: 'Explore Collection',
+                targetCategory: 'All',
+                mediaType: 'image',
+                imageUrl:
+                  settings.homepage.allSplitLeftBanner?.imageUrl ||
+                  '/src/assets/images/banner_summer_sanctum_1796473100604.jpg',
+              });
+              const addAllOfferRow = (layout: CategoryBannerLayout) => {
+                const count =
+                  layout === '1/1'
+                    ? 1
+                    : layout === '1/2'
+                      ? 2
+                      : layout === '1/3'
+                        ? 3
+                        : layout === '1/4'
+                          ? 4
+                          : 5;
+                commitAllRows([
+                  ...allRows,
+                  {
+                    id: `all-row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    layout,
+                    fullScreen: layout === '1/1',
+                    enabled: true,
+                    banners: Array.from({length: count}).map((_, i) => makeDefaultOfferBanner(i + 1)),
+                  },
+                ]);
+              };
+              const changeAllRowLayout = (rIdx: number, nextLayout: CategoryBannerLayout) => {
+                const row = allRows[rIdx];
+                if (!row) return;
+                const desired =
+                  nextLayout === '1/1'
+                    ? 1
+                    : nextLayout === '1/2'
+                      ? 2
+                      : nextLayout === '1/3'
+                        ? 3
+                        : nextLayout === '1/4'
+                          ? 4
+                          : Math.max(2, row.banners.length);
+                const nextBanners = [...row.banners];
+                while (nextBanners.length < desired) {
+                  nextBanners.push(makeDefaultOfferBanner(nextBanners.length + 1));
+                }
+                commitAllRows(
+                  allRows.map((r, i) =>
+                    i === rIdx
+                      ? {
+                          ...r,
+                          layout: nextLayout,
+                          banners:
+                            nextLayout === 'custom' ? nextBanners : nextBanners.slice(0, desired),
+                        }
+                      : r,
+                  ),
+                );
+              };
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {(['allSplitLeftBanner', 'allSplitRightBanner'] as const).map((slotKey) => {
-                  const banner = settings.homepage[slotKey];
-                  const slotLabel = slotKey === 'allSplitLeftBanner' ? 'Left 1/2 Banner' : 'Right 1/2 Banner';
-                  return (
-                    <div
-                      key={slotKey}
-                      className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#7A241D]">
-                          {slotLabel}
-                        </p>
-                        <div className="flex gap-1">
-                          {(['image', 'video'] as BannerMediaType[]).map((mode) => (
-                            <button
-                              key={mode}
-                              type="button"
-                              onClick={() =>
-                                setSettings({
-                                  ...settings,
-                                  homepage: {
-                                    ...settings.homepage,
-                                    [slotKey]: {...banner, mediaType: mode},
-                                  },
-                                })
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                        First &ldquo;All Offerings&rdquo; Multi-Column Banners (1/1, 1/2, 1/3, 1/4, Custom)
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Build flexible 1/1 Full, 1/2 + 1/2, 1/3 × 3, 1/4 × 4, or custom column rows directly matching the Category Banner Builder.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => jumpToColorSection('home_colors')}
+                        className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                      >
+                        Change / Set Banner Color →
+                      </button>
+                      {(
+                        [
+                          ['1/1', '+ 1/1 Full'],
+                          ['1/2', '+ 1/2 + 1/2'],
+                          ['1/3', '+ 1/3 × 3'],
+                          ['1/4', '+ 1/4 × 4'],
+                        ] as Array<[CategoryBannerLayout, string]>
+                      ).map(([layoutKey, label]) => (
+                        <button
+                          key={layoutKey}
+                          type="button"
+                          onClick={() => addAllOfferRow(layoutKey)}
+                          className="px-2.5 py-1 text-[11px] font-semibold bg-white text-[#7A241D] border border-[#DFC99B] hover:bg-[#7A241D] hover:text-white rounded cursor-pointer"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {allRows.map((row, rIdx) => {
+                    const gridClass =
+                      row.layout === '1/1'
+                        ? 'grid-cols-1'
+                        : row.layout === '1/2'
+                          ? 'grid-cols-1 lg:grid-cols-2'
+                          : row.layout === '1/3'
+                            ? 'grid-cols-1 md:grid-cols-3'
+                            : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4';
+                    return (
+                      <div
+                        key={row.id}
+                        className="p-4 rounded-xl border border-[#DFC99B] bg-[#FAF7F2] space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4D9C8] pb-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7A241D]">
+                              Row {rIdx + 1}
+                            </span>
+                            <select
+                              value={row.layout}
+                              onChange={(e) =>
+                                changeAllRowLayout(rIdx, e.target.value as CategoryBannerLayout)
                               }
-                              className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
-                                (banner.mediaType || 'image') === mode
-                                  ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                                  : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
-                              }`}
+                              className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-white"
                             >
-                              {mode}
+                              <option value="1/1">1/1 Full Screen</option>
+                              <option value="1/2">1/2 + 1/2 (2 Columns)</option>
+                              <option value="1/3">1/3 × 3 (3 Columns)</option>
+                              <option value="1/4">1/4 × 4 (4 Columns)</option>
+                              <option value="custom">Custom ({row.banners.length} Columns)</option>
+                            </select>
+                            <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1F1A16] px-2 py-1 rounded border border-[#E4D9C8] bg-white cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={row.enabled !== false}
+                                onChange={(e) =>
+                                  commitAllRows(
+                                    allRows.map((r, i) =>
+                                      i === rIdx ? {...r, enabled: e.target.checked} : r,
+                                    ),
+                                  )
+                                }
+                                className="accent-[#7A241D]"
+                              />
+                              <span>Active</span>
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextBanners = [
+                                  ...row.banners,
+                                  makeDefaultOfferBanner(row.banners.length + 1),
+                                ];
+                                const nextLayout: CategoryBannerLayout =
+                                  nextBanners.length === 1
+                                    ? '1/1'
+                                    : nextBanners.length === 2
+                                      ? '1/2'
+                                      : nextBanners.length === 3
+                                        ? '1/3'
+                                        : nextBanners.length === 4
+                                          ? '1/4'
+                                          : 'custom';
+                                commitAllRows(
+                                  allRows.map((r, i) =>
+                                    i === rIdx
+                                      ? {...r, layout: nextLayout, banners: nextBanners}
+                                      : r,
+                                  ),
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white text-[#7A241D] border border-[#DFC99B] rounded cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add Slot</span>
                             </button>
-                          ))}
+                            {allRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  commitAllRows(allRows.filter((_, i) => i !== rIdx))
+                                }
+                                className="p-1.5 border border-[#E4D9C8] rounded bg-white text-[#7A241D] cursor-pointer"
+                                aria-label="Remove banner row"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="aspect-[16/9] rounded-md overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
-                        <BannerMedia
-                          mediaType={banner.mediaType}
-                          imageUrl={banner.imageUrl}
-                          videoUrl={banner.videoUrl}
-                          alt={banner.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <label className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#1F1A16] bg-white hover:bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
-                        <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
-                        <span>
-                          {uploadingTarget === slotKey
-                            ? 'Uploading...'
-                            : `Upload ${slotLabel} Photo or Video`}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                          onChange={(e) =>
-                            handleCmsMediaUpload(slotKey, e, (url, mediaType) =>
-                              setSettings((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      homepage: {
-                                        ...prev.homepage,
-                                        [slotKey]: {
-                                          ...prev.homepage[slotKey],
-                                          mediaType,
+
+                        <div className={`grid ${gridClass} gap-3`}>
+                          {row.banners.map((banner, bIdx) => {
+                            const patchSlot = (patch: Partial<BannerBlock>) => {
+                              commitAllRows(
+                                allRows.map((r, i) =>
+                                  i === rIdx
+                                    ? {
+                                        ...r,
+                                        banners: r.banners.map((b, bi) =>
+                                          bi === bIdx ? {...b, ...patch} : b,
+                                        ),
+                                      }
+                                    : r,
+                                ),
+                              );
+                            };
+                            return (
+                              <div
+                                key={`${row.id}-slot-${bIdx}`}
+                                className="p-3 bg-white border border-[#E4D9C8] rounded-lg space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#7A241D]">
+                                    Slot {bIdx + 1} / {row.banners.length}
+                                  </p>
+                                  <div className="flex items-center gap-1">
+                                    {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                                      <button
+                                        key={mode}
+                                        type="button"
+                                        onClick={() => patchSlot({mediaType: mode})}
+                                        className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded border cursor-pointer ${
+                                          (banner.mediaType || 'image') === mode
+                                            ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                            : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
+                                        }`}
+                                      >
+                                        {mode}
+                                      </button>
+                                    ))}
+                                    {row.banners.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const nextBanners = row.banners.filter(
+                                            (_, bi) => bi !== bIdx,
+                                          );
+                                          commitAllRows(
+                                            allRows.map((r, i) =>
+                                              i === rIdx ? {...r, banners: nextBanners} : r,
+                                            ),
+                                          );
+                                        }}
+                                        className="p-1 text-[#7A241D] hover:bg-[#FCEEEB] rounded cursor-pointer"
+                                        aria-label="Remove banner slot"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="aspect-[16/9] rounded overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                                  <BannerMedia
+                                    mediaType={banner.mediaType}
+                                    imageUrl={banner.imageUrl}
+                                    videoUrl={banner.videoUrl}
+                                    alt={banner.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="flex gap-1.5">
+                                  <label className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-[#FAF7F2] border border-[#CDBEAA] rounded cursor-pointer">
+                                    <UploadCloud className="w-3.5 h-3.5 text-[#7A241D]" />
+                                    <span>
+                                      {uploadingTarget === `${row.id}-${bIdx}`
+                                        ? 'Uploading...'
+                                        : 'Upload Media'}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                                      onChange={(e) =>
+                                        handleCmsMediaUpload(`${row.id}-${bIdx}`, e, (url, mediaType) =>
+                                          patchSlot({
+                                            mediaType,
+                                            ...(mediaType === 'video'
+                                              ? {videoUrl: url}
+                                              : {imageUrl: url}),
+                                          }),
+                                        )
+                                      }
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openMediaPicker('all', (url, mediaType) =>
+                                        patchSlot({
+                                          mediaType: mediaType || banner.mediaType || 'image',
                                           ...(mediaType === 'video'
                                             ? {videoUrl: url}
                                             : {imageUrl: url}),
-                                        },
-                                      },
+                                        }),
+                                      )
                                     }
-                                  : prev,
-                              ),
-                            )
-                          }
-                          className="sr-only"
-                        />
-                      </label>
-                      <input
-                        type="text"
-                        value={banner.mediaType === 'video' ? banner.videoUrl || '' : banner.imageUrl}
-                        placeholder="Image or MP4/WebM URL"
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              [slotKey]: {
-                                ...banner,
-                                ...(banner.mediaType === 'video'
-                                  ? {videoUrl: e.target.value}
-                                  : {imageUrl: e.target.value}),
-                              },
-                            },
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
-                      />
-                      <input
-                        type="text"
-                        value={banner.eyebrow}
-                        placeholder="Eyebrow"
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              [slotKey]: {...banner, eyebrow: e.target.value},
-                            },
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                      />
-                      <input
-                        type="text"
-                        value={banner.title}
-                        placeholder="Headline"
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              [slotKey]: {...banner, title: e.target.value},
-                            },
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
-                      />
-                      <input
-                        type="text"
-                        value={banner.subtitle}
-                        placeholder="Subtitle"
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              [slotKey]: {...banner, subtitle: e.target.value},
-                            },
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={banner.ctaLabel}
-                          placeholder="CTA Label"
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              homepage: {
-                                ...settings.homepage,
-                                [slotKey]: {...banner, ctaLabel: e.target.value},
-                              },
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                        />
-                        <select
-                          value={banner.targetCategory}
-                          onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              homepage: {
-                                ...settings.homepage,
-                                [slotKey]: {...banner, targetCategory: e.target.value},
-                              },
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-white"
-                        >
-                          <option value="All">All Offerings</option>
-                          {settings.homepage.categories.map((cat) => (
-                            <option key={cat.id} value={cat.name}>
-                              {cat.name}
-                            </option>
-                          ))}
-                        </select>
+                                    className="px-2.5 py-1.5 text-[11px] font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] rounded cursor-pointer"
+                                  >
+                                    Library
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={
+                                    banner.mediaType === 'video'
+                                      ? banner.videoUrl || ''
+                                      : banner.imageUrl
+                                  }
+                                  placeholder="Image or MP4/WebM URL"
+                                  onChange={(e) =>
+                                    patchSlot(
+                                      banner.mediaType === 'video'
+                                        ? {videoUrl: e.target.value}
+                                        : {imageUrl: e.target.value},
+                                    )
+                                  }
+                                  className="w-full px-2.5 py-1 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                <input
+                                  type="text"
+                                  value={banner.eyebrow}
+                                  placeholder="Eyebrow"
+                                  onChange={(e) => patchSlot({eyebrow: e.target.value})}
+                                  className="w-full px-2.5 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                <input
+                                  type="text"
+                                  value={banner.title}
+                                  placeholder="Headline"
+                                  onChange={(e) => patchSlot({title: e.target.value})}
+                                  className="w-full px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                <input
+                                  type="text"
+                                  value={banner.subtitle}
+                                  placeholder="Subtitle"
+                                  onChange={(e) => patchSlot({subtitle: e.target.value})}
+                                  className="w-full px-2.5 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={banner.ctaLabel}
+                                    placeholder="CTA Label"
+                                    onChange={(e) => patchSlot({ctaLabel: e.target.value})}
+                                    className="w-full px-2 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  />
+                                  <select
+                                    value={banner.targetCategory}
+                                    onChange={(e) => patchSlot({targetCategory: e.target.value})}
+                                    className="w-full px-2 py-1 text-[11px] border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                  >
+                                    <option value="All">All Offerings</option>
+                                    {settings.homepage.categories.map((cat) => (
+                                      <option key={cat.id} value={cat.name}>
+                                        {cat.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* 2. Quick Category Cards Overview */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
                 <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
                   Product Categories ({settings.homepage.categories.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('categories')}
-                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
-                >
-                  Open Full Category &amp; Banner Manager →
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => jumpToColorSection('category_colors')}
+                    className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Change / Set Category Color →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('categories')}
+                    className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                  >
+                    Open Full Category &amp; Banner Manager →
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {settings.homepage.categories.map((cat, idx) => (
@@ -7969,253 +8426,347 @@ export function AdminPanel({
               </div>
             </div>
 
-            {/* 3. Story / Heritage Banner CMS */}
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
-              <h2 className="font-display text-2xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-3">
-                Heritage Story Banner
-              </h2>
+            {/* 3. Multi-Story / Heritage Banners CMS */}
+            {(() => {
+              const storyList: StoryBannerItem[] =
+                Array.isArray(settings.homepage.storyBanners) &&
+                settings.homepage.storyBanners.length > 0
+                  ? settings.homepage.storyBanners
+                  : [
+                      {
+                        id: 'story-primary',
+                        enabled: true,
+                        ...settings.homepage.storyBanner,
+                      },
+                    ];
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-7 space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Eyebrow Label
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.homepage.storyBanner.eyebrow}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            storyBanner: {
-                              ...settings.homepage.storyBanner,
-                              eyebrow: e.target.value,
-                            },
+              const commitStories = (nextList: StoryBannerItem[]) => {
+                const primary = nextList[0];
+                setSettings({
+                  ...settings,
+                  homepage: {
+                    ...settings.homepage,
+                    storyBanners: nextList,
+                    ...(primary
+                      ? {
+                          storyBanner: {
+                            eyebrow: primary.eyebrow,
+                            title: primary.title,
+                            body: primary.body,
+                            secondaryBody: primary.secondaryBody,
+                            founderNote: primary.founderNote,
+                            mediaType: primary.mediaType,
+                            imageUrl: primary.imageUrl,
+                            videoUrl: primary.videoUrl,
                           },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
+                        }
+                      : {}),
+                  },
+                });
+              };
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Story Heading
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.homepage.storyBanner.title}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            storyBanner: {
-                              ...settings.homepage.storyBanner,
-                              title: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Primary Story Paragraph
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={settings.homepage.storyBanner.body}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            storyBanner: {
-                              ...settings.homepage.storyBanner,
-                              body: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Secondary Story Paragraph
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={settings.homepage.storyBanner.secondaryBody}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            storyBanner: {
-                              ...settings.homepage.storyBanner,
-                              secondaryBody: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Artisan / Sanctum Caption
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.homepage.storyBanner.founderNote}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          homepage: {
-                            ...settings.homepage,
-                            storyBanner: {
-                              ...settings.homepage.storyBanner,
-                              founderNote: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 space-y-3">
-                  <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
-                    <BannerMedia
-                      mediaType={settings.homepage.storyBanner.mediaType}
-                      imageUrl={settings.homepage.storyBanner.imageUrl}
-                      videoUrl={settings.homepage.storyBanner.videoUrl}
-                      alt="Story Banner Preview"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                        Heritage Story Banners ({storyList.length})
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Showcase one or multiple editorial heritage story banners with photos or videos on the homepage.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
-                        key={mode}
+                        type="button"
+                        onClick={() => jumpToColorSection('home_colors')}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                      >
+                        Change / Set Story Banner Color →
+                      </button>
+                      <button
                         type="button"
                         onClick={() =>
-                          setSettings({
-                            ...settings,
-                            homepage: {
-                              ...settings.homepage,
-                              storyBanner: {...settings.homepage.storyBanner, mediaType: mode},
+                          commitStories([
+                            ...storyList,
+                            {
+                              id: `story-${Date.now().toString(36)}`,
+                              enabled: true,
+                              eyebrow: 'Artisan Heritage',
+                              title: `Sacred Craft Chapter ${storyList.length + 1}`,
+                              body: 'Rooted in generations of Himalayan & Varanasi artisan lineage, each creation undergoes authentic quality verification.',
+                              secondaryBody:
+                                'Packaged with love and delivered safely across India and worldwide.',
+                              founderNote: 'Crafted in India · Global Dispatch',
+                              mediaType: 'image',
+                              imageUrl:
+                                settings.homepage.storyBanner.imageUrl ||
+                                '/src/assets/images/banner_summer_sanctum_1796473100604.jpg',
+                              videoUrl: '',
                             },
-                          })
+                          ])
                         }
-                        className={`px-2.5 py-1 text-[11px] font-semibold uppercase rounded border cursor-pointer ${
-                          (settings.homepage.storyBanner.mediaType || 'image') === mode
-                            ? 'bg-[#7A241D] text-white border-[#7A241D]'
-                            : 'bg-[#FAF7F2] text-[#1F1A16] border-[#E4D9C8]'
-                        }`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer whitespace-nowrap"
                       >
-                        {mode}
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add More Story Banner</span>
                       </button>
-                    ))}
+                    </div>
                   </div>
-                  <label className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
-                    <UploadCloud className="w-4 h-4 text-[#7A241D]" />
-                    <span>
-                      {uploadingTarget === 'story'
-                        ? 'Uploading...'
-                        : 'Upload Story Photo or Video (MP4/WebM)'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                      onChange={(e) =>
-                        handleCmsMediaUpload('story', e, (url, mediaType) =>
-                          setSettings((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  homepage: {
-                                    ...prev.homepage,
-                                    storyBanner: {
-                                      ...prev.homepage.storyBanner,
-                                      mediaType,
-                                      ...(mediaType === 'video' ? {videoUrl: url} : {imageUrl: url}),
-                                    },
-                                  },
-                                }
-                              : prev,
+
+                  <div className="space-y-6">
+                    {storyList.map((story, sIdx) => {
+                      const patchStory = (patch: Partial<StoryBannerItem>) =>
+                        commitStories(
+                          storyList.map((item, idx) =>
+                            idx === sIdx ? {...item, ...patch} : item,
                           ),
-                        )
-                      }
-                      className="sr-only"
-                    />
-                  </label>
-                  <input
-                    type="text"
-                    value={
-                      settings.homepage.storyBanner.mediaType === 'video'
-                        ? settings.homepage.storyBanner.videoUrl || ''
-                        : settings.homepage.storyBanner.imageUrl
-                    }
-                    onChange={(e) =>
+                        );
+
+                      return (
+                        <div
+                          key={story.id}
+                          className="p-4 rounded-xl border border-[#E4D9C8] bg-[#FAF7F2] space-y-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4D9C8] pb-2">
+                            <span className="text-xs font-bold uppercase tracking-[0.08em] text-[#7A241D]">
+                              Story Banner {sIdx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={story.enabled !== false}
+                                  onChange={(e) => patchStory({enabled: e.target.checked})}
+                                  className="accent-[#7A241D]"
+                                />
+                                <span>Active</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  commitStories([
+                                    ...storyList,
+                                    {
+                                      ...story,
+                                      id: `story-copy-${Date.now().toString(36)}`,
+                                      title: `${story.title} (Copy)`,
+                                    },
+                                  ])
+                                }
+                                title="Duplicate Story Banner"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                <span>Duplicate</span>
+                              </button>
+                              {storyList.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    commitStories(storyList.filter((_, idx) => idx !== sIdx))
+                                  }
+                                  className="p-1.5 text-[#7A241D] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                                  aria-label="Remove story banner"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                            <div className="lg:col-span-7 space-y-3">
+                              <div>
+                                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                  Eyebrow Label
+                                </label>
+                                <input
+                                  type="text"
+                                  value={story.eyebrow}
+                                  onChange={(e) => patchStory({eyebrow: e.target.value})}
+                                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                  Story Heading
+                                </label>
+                                <input
+                                  type="text"
+                                  value={story.title}
+                                  onChange={(e) => patchStory({title: e.target.value})}
+                                  className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                  Primary Story Paragraph
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={story.body}
+                                  onChange={(e) => patchStory({body: e.target.value})}
+                                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                  Secondary Story Paragraph
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={story.secondaryBody}
+                                  onChange={(e) => patchStory({secondaryBody: e.target.value})}
+                                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                                  Artisan / Sanctum Caption
+                                </label>
+                                <input
+                                  type="text"
+                                  value={story.founderNote}
+                                  onChange={(e) => patchStory({founderNote: e.target.value})}
+                                  className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-white"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="lg:col-span-5 space-y-3">
+                              <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                                <BannerMedia
+                                  mediaType={story.mediaType}
+                                  imageUrl={story.imageUrl}
+                                  videoUrl={story.videoUrl}
+                                  alt={story.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                              <div className="flex gap-2">
+                                {(['image', 'video'] as BannerMediaType[]).map((mode) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() => patchStory({mediaType: mode})}
+                                    className={`px-2.5 py-1 text-[11px] font-semibold uppercase rounded border cursor-pointer ${
+                                      (story.mediaType || 'image') === mode
+                                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                        : 'bg-white text-[#1F1A16] border-[#E4D9C8]'
+                                    }`}
+                                  >
+                                    {mode}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex gap-2">
+                                <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#1F1A16] bg-white hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded cursor-pointer">
+                                  <UploadCloud className="w-4 h-4 text-[#7A241D]" />
+                                  <span>
+                                    {uploadingTarget === `story-${sIdx}`
+                                      ? 'Uploading...'
+                                      : 'Upload Photo / Video'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                                    onChange={(e) =>
+                                      handleCmsMediaUpload(`story-${sIdx}`, e, (url, mediaType) =>
+                                        patchStory({
+                                          mediaType,
+                                          ...(mediaType === 'video'
+                                            ? {videoUrl: url}
+                                            : {imageUrl: url}),
+                                        }),
+                                      )
+                                    }
+                                    className="sr-only"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openMediaPicker('all', (url, mediaType) =>
+                                      patchStory({
+                                        mediaType: mediaType || story.mediaType || 'image',
+                                        ...(mediaType === 'video'
+                                          ? {videoUrl: url}
+                                          : {imageUrl: url}),
+                                      }),
+                                    )
+                                  }
+                                  className="px-3 py-2 text-xs font-semibold text-[#7A241D] bg-white border border-[#DFC99B] rounded cursor-pointer"
+                                >
+                                  Media Library
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                value={
+                                  story.mediaType === 'video'
+                                    ? story.videoUrl || ''
+                                    : story.imageUrl
+                                }
+                                placeholder="Image or Video URL"
+                                onChange={(e) =>
+                                  patchStory(
+                                    story.mediaType === 'video'
+                                      ? {videoUrl: e.target.value}
+                                      : {imageUrl: e.target.value},
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-white"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 4. Devotee Testimonials CMS */}
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Customer Testimonials ({settings.homepage.testimonials.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => jumpToColorSection('testimonials_colors')}
+                    className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                  >
+                    Change / Set Testimonial Color →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
                       setSettings({
                         ...settings,
                         homepage: {
                           ...settings.homepage,
-                          storyBanner: {
-                            ...settings.homepage.storyBanner,
-                            ...(settings.homepage.storyBanner.mediaType === 'video'
-                              ? {videoUrl: e.target.value}
-                              : {imageUrl: e.target.value}),
-                          },
+                          testimonials: [
+                            ...settings.homepage.testimonials,
+                            {
+                              id: `test-${Date.now().toString().slice(-4)}`,
+                              customerName: 'New Devotee',
+                              locationRole: 'India · Verified Buyer',
+                              productPurchased: 'Nirakar Rudraksha',
+                              quote: 'Exceptional quality, timely delivery, and peaceful energy.',
+                            },
+                          ],
                         },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
+                    className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                  >
+                    + Add Testimonial
+                  </button>
                 </div>
-              </div>
-            </div>
-
-            {/* 4. Devotee Testimonials CMS */}
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
-                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                  Customer Testimonials ({settings.homepage.testimonials.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettings({
-                      ...settings,
-                      homepage: {
-                        ...settings.homepage,
-                        testimonials: [
-                          ...settings.homepage.testimonials,
-                          {
-                            id: `test-${Date.now().toString().slice(-4)}`,
-                            customerName: 'New Devotee',
-                            locationRole: 'India · Verified Buyer',
-                            productPurchased: 'Nirakar Rudraksha',
-                            quote: 'Exceptional quality, timely delivery, and peaceful energy.',
-                          },
-                        ],
-                      },
-                    })
-                  }
-                  className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
-                >
-                  + Add Testimonial
-                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -8224,7 +8775,7 @@ export function AdminPanel({
                     key={t.id}
                     className="p-4 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1.5">
                       <input
                         type="text"
                         value={t.customerName}
@@ -8237,8 +8788,32 @@ export function AdminPanel({
                             homepage: {...settings.homepage, testimonials: next},
                           });
                         }}
-                        className="flex-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-white"
                       />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            homepage: {
+                              ...settings.homepage,
+                              testimonials: [
+                                ...settings.homepage.testimonials,
+                                {
+                                  ...t,
+                                  id: `test-copy-${Date.now().toString(36).slice(-4)}`,
+                                  customerName: `${t.customerName} (Copy)`,
+                                },
+                              ],
+                            },
+                          })
+                        }
+                        className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer shrink-0"
+                        title="Duplicate testimonial"
+                        aria-label="Duplicate testimonial"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
                       {settings.homepage.testimonials.length > 1 && (
                         <button
                           type="button"
@@ -8253,7 +8828,7 @@ export function AdminPanel({
                               },
                             })
                           }
-                          className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer"
+                          className="p-1.5 text-[#8C7E70] hover:text-[#7A241D] cursor-pointer shrink-0"
                           aria-label="Remove testimonial"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -8319,7 +8894,14 @@ export function AdminPanel({
                       review cards shown on the storefront.
                     </p>
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => jumpToColorSection('google_reviews_colors')}
+                      className="px-2.5 py-1 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer whitespace-nowrap"
+                    >
+                      Change / Set Google Reviews Color →
+                    </button>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F1A16] cursor-pointer">
                       <input
                         type="checkbox"
@@ -8597,6 +9179,7 @@ export function AdminPanel({
               setSettings={setSettings}
               onSaveSettings={handleSaveSettings}
               savingSettings={savingSettings}
+              onJumpToColorSection={jumpToColorSection}
             />
 
             <ProductDesignAndCtaStudio
@@ -8604,6 +9187,7 @@ export function AdminPanel({
               setSettings={setSettings}
               onSaveSettings={handleSaveSettings}
               savingSettings={savingSettings}
+              onJumpToColorSection={jumpToColorSection}
             />
           </div>
         )}
@@ -8611,14 +9195,23 @@ export function AdminPanel({
         {/* TAB 3C: Category Manager + Per-Category 1/2 Split & 1 Whole Banner CMS */}
         {activeTab === 'categories' && settings && (
           <div className="space-y-8">
-            <div>
-              <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-                Categories &amp; Alternating Section Banners
-              </h1>
-              <p className="text-sm text-[#6B5E52]">
-                Create or rename product categories and build flexible alternating section banner
-                rows (Full Screen 1/1, 1/2 + 1/2, 1/3 × 3, 1/4 × 4, or custom multi-column rows).
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Categories &amp; Alternating Section Banners
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Create or rename product categories and build flexible alternating section banner
+                  rows shown inside each dedicated category page link.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToColorSection('category_colors')}
+                className="px-4 py-2 text-xs font-semibold text-[#7A241D] bg-white border border-[#DFC99B] hover:bg-[#FAF7F2] rounded-md cursor-pointer whitespace-nowrap"
+              >
+                Change / Set Category Colors →
+              </button>
             </div>
 
             {/* Create New Category Card */}
@@ -8784,6 +9377,16 @@ export function AdminPanel({
                         <button
                           type="button"
                           disabled={savingCategory}
+                          onClick={() => void handleDuplicateCategory(cat)}
+                          title="Duplicate Category"
+                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#1F1A16] border border-[#E4D9C8] hover:bg-[#FAF7F2] rounded cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Duplicate</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingCategory}
                           onClick={() => handleUpdateCategory(cat)}
                           className="px-4 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
                         >
@@ -8821,6 +9424,18 @@ export function AdminPanel({
                           type="text"
                           value={cat.slug}
                           onChange={(e) => updateCatField({slug: slugify(e.target.value)})}
+                          className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                      <div className="md:col-span-3">
+                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                          Custom Permalink (SEO / Sitemap)
+                        </label>
+                        <input
+                          type="text"
+                          value={cat.customPermalink || ''}
+                          onChange={(e) => updateCatField({customPermalink: e.target.value})}
+                          placeholder={`/category/${cat.slug}`}
                           className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                         />
                       </div>
@@ -10769,7 +11384,7 @@ export function AdminPanel({
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-2.5">
                 <h2 className="font-display text-xl font-semibold text-[#1F1A16]">
-                  Global Catalog &amp; Geo Behavior
+                  Global Catalog, Site URL (Sitemap.xml) &amp; Geo Behavior
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-[#6B5E52]">
@@ -10783,8 +11398,33 @@ export function AdminPanel({
                     onClick={() => setActiveTab('homepage')}
                     className="px-3 py-1.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded cursor-pointer"
                   >
-                    Edit Site Name &amp; Tagline in Homepage CMS
+                    Edit Site Name &amp; Tagline in Home Page Edit
                   </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-[#4A3F35] mb-1">
+                    Canonical Website Base URL (for /sitemap.xml &amp; Google Search Console)
+                  </label>
+                  <input
+                    type="url"
+                    value={settings.siteUrl || ''}
+                    onChange={(e) => setSettings({...settings, siteUrl: e.target.value})}
+                    placeholder="https://yourdomain.com"
+                    className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <a
+                    href="/sitemap.xml"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] rounded hover:bg-[#F3ECE1]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Preview Live /sitemap.xml</span>
+                  </a>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
@@ -11131,6 +11771,153 @@ export function AdminPanel({
                 ))}
               </div>
             </div>
+
+            {/* BHIM UPI Direct QR & UPI ID Auto-Barcode Configuration */}
+            {(() => {
+              const upiCfg: UpiDirectConfig = {
+                ...DEFAULT_UPI_DIRECT_CONFIG,
+                ...(settings.upiDirectConfig || {}),
+              };
+              const updateUpi = (patch: Partial<UpiDirectConfig>) =>
+                setSettings({
+                  ...settings,
+                  upiDirectConfig: {...upiCfg, ...patch},
+                });
+              return (
+                <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-3">
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                        <QrCode className="w-4 h-4 text-[#7A241D]" />
+                        <span>BHIM UPI Direct QR &amp; Auto-Generated Amount Barcode Setup</span>
+                      </h2>
+                      <p className="text-xs text-[#6B5E52]">
+                        Enter your UPI ID &amp; Payee Name to auto-generate a dynamic UPI QR code pre-filled with each order&apos;s exact total amount, or upload a custom QR image. Buyers pay via Paytm, GPay, PhonePe, BHIM or any UPI app and submit their Transaction ID for 24-hour verification.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={() => void handleSaveSettings(settings)}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                    >
+                      Save UPI Setup
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        Merchant / Store UPI ID (VPA)
+                      </label>
+                      <input
+                        type="text"
+                        value={upiCfg.upiId}
+                        onChange={(e) => updateUpi({upiId: e.target.value})}
+                        placeholder="yourstore@okaxis or 98xxxxxxxx@ybl"
+                        className="w-full px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        UPI Payee / Account Holder Name
+                      </label>
+                      <input
+                        type="text"
+                        value={upiCfg.payeeName}
+                        onChange={(e) => updateUpi({payeeName: e.target.value})}
+                        placeholder={settings.websiteName || 'Store Legal Name'}
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#4A3F35] mb-1">
+                        QR Display Mode at Checkout
+                      </label>
+                      <select
+                        value={upiCfg.mode || 'auto_qr'}
+                        onChange={(e) =>
+                          updateUpi({mode: e.target.value as 'auto_qr' | 'custom_qr'})
+                        }
+                        className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      >
+                        <option value="auto_qr">
+                          Auto-Generate Barcode with Exact Order Amount (Recommended)
+                        </option>
+                        <option value="custom_qr">Use Uploaded Custom Barcode Image</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start text-xs">
+                    <div className="md:col-span-8 space-y-3">
+                      <div>
+                        <label className="block font-semibold text-[#4A3F35] mb-1">
+                          Custom UPI QR / Barcode Image URL (Optional Fallback or Override)
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            value={upiCfg.customQrImageUrl || ''}
+                            onChange={(e) => updateUpi({customQrImageUrl: e.target.value})}
+                            placeholder="/uploads/upi-qr.png"
+                            className="flex-1 min-w-[200px] px-3 py-2 font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                          />
+                          <label className="px-3 py-2 font-semibold bg-[#F3ECE1] border border-[#CDBEAA] rounded cursor-pointer">
+                            {uploadingTarget === 'upi-qr' ? 'Uploading...' : 'Upload QR'}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) =>
+                                void handleCmsImageUpload('upi-qr', e, (url) =>
+                                  updateUpi({customQrImageUrl: url}),
+                                )
+                              }
+                              className="sr-only"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openMediaPicker('image', (url) =>
+                                updateUpi({customQrImageUrl: url}),
+                              )
+                            }
+                            className="px-3 py-2 font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] rounded cursor-pointer"
+                          >
+                            Media Library
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#4A3F35] mb-1">
+                          Buyer Payment Instructions Shown Above QR
+                        </label>
+                        <input
+                          type="text"
+                          value={upiCfg.instructions || ''}
+                          onChange={(e) => updateUpi({instructions: e.target.value})}
+                          placeholder="Scan & pay exact order total, then click Next to enter your UTR / Transaction ID."
+                          className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        />
+                      </div>
+                    </div>
+                    {upiCfg.customQrImageUrl && (
+                      <div className="md:col-span-4">
+                        <p className="font-semibold text-[#4A3F35] mb-1">Custom QR Preview</p>
+                        <div className="w-36 h-36 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] overflow-hidden p-1.5">
+                          <ResilientImage
+                            src={upiCfg.customQrImageUrl}
+                            alt="Custom BHIM UPI QR"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Shiprocket Backend Pickup Config */}
             <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
@@ -13084,6 +13871,66 @@ export function AdminPanel({
           />
         )}
 
+        {/* TAB 3D: Dedicated Color & Size Studio (Isolated Protected Colors + Cart + Logo + Sizes) */}
+        {activeTab === 'colors' && settings && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
+                  Color &amp; Size Studio
+                </h1>
+                <p className="text-sm text-[#6B5E52]">
+                  Manage every color token independently (Header, Hyperlinks, Cart Drawer, Image Logo Only frame, Home Page, Category Page, Product Descriptions, Testimonials &amp; Font Pixel Sizes). Saved securely in database.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleSaveSettings(settings)}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+              >
+                {savingSettings ? 'Saving...' : 'Save Color & Size Studio'}
+              </button>
+            </div>
+            <ThemeColorsAdminEditor
+              activeTheme={{
+                ...DEFAULT_THEME_CONFIG,
+                ...(settings.theme || {}),
+              }}
+              saving={savingSettings}
+              onUpdateTheme={(nextTheme) => setSettings({...settings, theme: nextTheme})}
+              onSaveNow={() => void handleSaveSettings(settings)}
+              settings={settings}
+              setSettings={setSettings}
+              focusSectionId={focusColorSectionId}
+              onJumpHandled={() => setFocusColorSectionId(null)}
+            />
+          </div>
+        )}
+
+        {/* TAB 3E: WordPress-Style Media Library */}
+        {activeTab === 'media' && settings && (
+          <MediaLibraryTab
+            token={token}
+            initialItems={settings.mediaLibrary}
+            onMediaUpdated={(mediaLibrary) =>
+              setSettings((prev) => (prev ? {...prev, mediaLibrary} : prev))
+            }
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 3F: Saved Size Charts Library */}
+        {activeTab === 'size_charts' && settings && (
+          <SizeChartsLibraryTab
+            settings={settings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+          />
+        )}
+
         {/* TAB 6B2: Footer Studio (100 Styles & Elementor Row/Column Builder) */}
         {activeTab === 'footer_studio' && settings && (
           <FooterStudioAndBuilderTab
@@ -13093,6 +13940,7 @@ export function AdminPanel({
             savingSettings={savingSettings}
             onUploadImage={handleCmsImageUpload}
             uploadingTarget={uploadingTarget}
+            onJumpToColorSection={jumpToColorSection}
           />
         )}
 
@@ -13359,6 +14207,18 @@ export function AdminPanel({
           </div>
         )}
       </div>
+
+      <MediaPickerModal
+        isOpen={Boolean(mediaPickerState)}
+        token={token}
+        mediaFilter={mediaPickerState?.filter || 'all'}
+        initialItems={settings?.mediaLibrary}
+        onSelect={(item) => {
+          mediaPickerState?.onSelect(item.url, item.mediaType);
+          setMediaPickerState(null);
+        }}
+        onClose={() => setMediaPickerState(null)}
+      />
     </div>
   );
 }

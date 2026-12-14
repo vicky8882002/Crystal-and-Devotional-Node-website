@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   ArrowUpDown,
   Check,
   LayoutGrid,
@@ -18,6 +19,8 @@ import {
   formatCurrency,
   getDiscountPercent,
   slugify,
+  type BannerBlock,
+  type CategoryBannerRow,
   type CategoryHighlight,
   type CategoryPageConfig,
   type CurrencyCode,
@@ -25,7 +28,12 @@ import {
   type Product,
   type ThemeTypographyAndColorConfig,
 } from '../lib/storeTypes.ts';
-import {ensureContrastText, isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
+import {
+  ensureContrastText,
+  getEffectiveCategoryBannerRows,
+  isThemeFieldOverridden,
+} from '../lib/themeAndBuilder.ts';
+import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
@@ -975,12 +983,13 @@ export function CategoryPage({
                     <button
                       type="button"
                       onClick={() => onSelectProduct(product.slug)}
-                      className="sm:w-56 md:w-64 aspect-[4/3] sm:aspect-auto shrink-0 bg-black/5 overflow-hidden cursor-pointer block text-left"
+                      style={{borderColor: catPal.border}}
+                      className="store-fit-frame sm:w-56 md:w-64 aspect-[4/3] sm:aspect-auto shrink-0 p-2 border-b sm:border-b-0 sm:border-r overflow-hidden cursor-pointer block text-left"
                     >
                       <ResilientImage
                         src={product.imageUrl}
                         alt={product.name}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     </button>
                     <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
@@ -1055,7 +1064,10 @@ export function CategoryPage({
                     }}
                     className={`fp-product-card group ${cardElevation} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
                   >
-                    <div className={`relative ${aspectCls} w-full bg-black/5 overflow-hidden`}>
+                    <div
+                      style={{borderColor: catPal.border}}
+                      className={`store-fit-frame relative ${aspectCls} w-full p-2 border-b overflow-hidden`}
+                    >
                       <button
                         type="button"
                         onClick={() => onSelectProduct(product.slug)}
@@ -1064,7 +1076,7 @@ export function CategoryPage({
                         <ResilientImage
                           src={product.imageUrl}
                           alt={product.name}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                         />
                       </button>
                       {discount > 0 && (
@@ -1165,6 +1177,179 @@ export function CategoryPage({
           )}
         </div>
       </div>
+
+      {/* Category-Specific Alternating Promotional Banners (Only Shown on Custom Category Links) */}
+      {activeCategoryObj &&
+        (() => {
+          const catBannerRows: CategoryBannerRow[] = getEffectiveCategoryBannerRows(activeCategoryObj);
+          if (!catBannerRows.length) return null;
+          return (
+            <section className="space-y-6 pt-4">
+              {catBannerRows.map((row, rowIdx) => {
+                if (row.enabled === false || !row.banners || row.banners.length === 0) return null;
+                if (row.layout === '1/1' || row.banners.length === 1) {
+                  const banner: BannerBlock = row.banners[0];
+                  return (
+                    <div
+                      key={`${row.id}-${rowIdx}`}
+                      style={{
+                        backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
+                        borderColor: catPal.border,
+                      }}
+                      className="relative rounded-xl border overflow-hidden min-h-[240px] sm:min-h-[290px] flex items-center"
+                    >
+                      <BannerMedia
+                        mediaType={banner.mediaType}
+                        imageUrl={banner.imageUrl}
+                        videoUrl={banner.videoUrl}
+                        alt={banner.title}
+                        className="absolute inset-0 w-full h-full object-cover opacity-80"
+                      />
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background:
+                            'linear-gradient(to right, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 65%, transparent) 55%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 25%, transparent) 100%)',
+                        }}
+                      />
+                      <div className="relative z-10 p-6 sm:p-10 max-w-2xl space-y-2.5">
+                        {banner.eyebrow && (
+                          <p
+                            style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
+                            className="text-[11px] font-semibold uppercase tracking-[0.15em]"
+                          >
+                            {banner.eyebrow}
+                          </p>
+                        )}
+                        <h3
+                          style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
+                          className="font-display text-2xl sm:text-4xl font-semibold leading-tight"
+                        >
+                          {banner.title}
+                        </h3>
+                        {banner.subtitle && (
+                          <p
+                            style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
+                            className="text-sm leading-relaxed"
+                          >
+                            {banner.subtitle}
+                          </p>
+                        )}
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectCategory(banner.targetCategory || activeCategoryObj.slug)
+                            }
+                            style={{
+                              backgroundColor: 'var(--theme-banner-cta-bg, #FAF7F2)',
+                              color: 'var(--theme-banner-cta-text, #1F1A16)',
+                            }}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold hover:opacity-90 rounded-md transition-opacity cursor-pointer"
+                          >
+                            <span>{banner.ctaLabel || 'Explore Collection'}</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const colCount = row.banners.length;
+                const isDense = row.layout === '1/4' || colCount >= 4;
+                const isThree = row.layout === '1/3' || colCount === 3;
+                const gridColsClass =
+                  row.layout === '1/2' || colCount === 2
+                    ? 'grid-cols-1 md:grid-cols-2 gap-6'
+                    : isThree
+                      ? 'grid-cols-1 md:grid-cols-3 gap-5'
+                      : row.layout === '1/4' || colCount === 4
+                        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4'
+                        : colCount >= 5
+                          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4'
+                          : 'grid-cols-1 md:grid-cols-2 gap-6';
+
+                return (
+                  <div key={`${row.id}-${rowIdx}`} className={`grid ${gridColsClass}`}>
+                    {row.banners.map((banner, bIdx) => (
+                      <div
+                        key={`${row.id}-${banner.title}-${bIdx}`}
+                        style={{
+                          backgroundColor: 'var(--theme-banner-scrim-color, #1F1A16)',
+                          borderColor: catPal.border,
+                        }}
+                        className={`relative group rounded-xl overflow-hidden border ${
+                          isDense
+                            ? 'min-h-[240px] sm:min-h-[260px]'
+                            : isThree
+                              ? 'min-h-[250px] sm:min-h-[290px]'
+                              : 'min-h-[270px] sm:min-h-[320px]'
+                        } flex items-end`}
+                      >
+                        <BannerMedia
+                          mediaType={banner.mediaType}
+                          imageUrl={banner.imageUrl}
+                          videoUrl={banner.videoUrl}
+                          alt={banner.title}
+                          className="absolute inset-0 w-full h-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                        <div
+                          className="absolute inset-0"
+                          style={{
+                            background:
+                              'linear-gradient(to top, var(--theme-banner-scrim-color, #1F1A16) 0%, color-mix(in srgb, var(--theme-banner-scrim-color, #1F1A16) 48%, transparent) 58%, transparent 100%)',
+                          }}
+                        />
+                        <div
+                          className={`relative z-10 ${
+                            isDense ? 'p-4 sm:p-5 space-y-1.5' : isThree ? 'p-5 sm:p-6 space-y-2' : 'p-6 sm:p-8 space-y-2.5'
+                          } max-w-lg`}
+                        >
+                          {banner.eyebrow && (
+                            <p
+                              style={{color: 'var(--theme-banner-eyebrow-color, #E8C67A)'}}
+                              className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                            >
+                              {banner.eyebrow}
+                            </p>
+                          )}
+                          <h3
+                            style={{color: 'var(--theme-banner-title-color, #FAF7F2)'}}
+                            className={`font-display ${
+                              isDense ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                            } font-semibold leading-tight`}
+                          >
+                            {banner.title}
+                          </h3>
+                          {banner.subtitle && (
+                            <p
+                              style={{color: 'var(--theme-banner-subtitle-color, #E4D9C8)'}}
+                              className="text-xs sm:text-sm leading-relaxed line-clamp-2"
+                            >
+                              {banner.subtitle}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectCategory(banner.targetCategory || activeCategoryObj.slug)
+                            }
+                            style={{color: 'var(--theme-banner-split-cta-color, #F2D89B)'}}
+                            className="inline-flex items-center gap-2 pt-1 text-xs font-semibold hover:opacity-80 cursor-pointer"
+                          >
+                            <span>{banner.ctaLabel || 'Explore Collection'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })()}
 
       {/* 4) Mobile Filter & Categories Slide-Out Drawer Portal */}
       {mobileFilterDrawerOpen &&

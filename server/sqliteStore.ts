@@ -189,7 +189,39 @@ export function initSqliteDatabase(dataDir: string): DatabaseSync {
       meta_value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS media_library (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      media_type TEXT NOT NULL,
+      folder TEXT DEFAULT 'uploads',
+      created_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS size_charts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
   `);
+
+  // Safe additive column upgrades so existing data/tables are never dropped across updates
+  const ensureColumn = (table: string, col: string, ddl: string) => {
+    try {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name?: string}>;
+      if (!cols.some((c) => c.name === col)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      }
+    } catch {
+      // ignore if already present
+    }
+  };
+  ensureColumn('products', 'custom_permalink', 'custom_permalink TEXT');
+  ensureColumn('cms_posts_pages', 'custom_permalink', 'custom_permalink TEXT');
+  ensureColumn('hpos_orders', 'delivered_at', 'delivered_at TEXT');
 
   dbInstance = db;
   return db;
@@ -459,6 +491,37 @@ export function syncDatabaseToSqlite(
     );
     for (const wh of snapshot.webhooks) {
       insWh.run(wh.id, wh.event, wh.targetUrl, wh.active ? 1 : 0, JSON.stringify(wh));
+    }
+
+    // Sync Media Library
+    db.exec('DELETE FROM media_library');
+    const insMedia = db.prepare(
+      `INSERT INTO media_library (id, title, url, media_type, folder, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const m of snapshot.settings.mediaLibrary || []) {
+      insMedia.run(
+        m.id,
+        m.title || 'Media',
+        m.url,
+        m.mediaType || 'image',
+        m.folder || 'uploads',
+        m.createdAt || new Date().toISOString(),
+        JSON.stringify(m),
+      );
+    }
+
+    // Sync Saved Size Charts
+    db.exec('DELETE FROM size_charts');
+    const insSc = db.prepare(
+      `INSERT INTO size_charts (id, name, updated_at, payload_json) VALUES (?, ?, ?, ?)`,
+    );
+    for (const sc of snapshot.settings.savedSizeCharts || []) {
+      insSc.run(
+        sc.id,
+        sc.name || 'Size Chart',
+        sc.updatedAt || new Date().toISOString(),
+        JSON.stringify(sc),
+      );
     }
 
     // Sync Settings KV

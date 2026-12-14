@@ -1,8 +1,24 @@
 import {Lock, Palette, RotateCcw} from 'lucide-react';
-import {useState} from 'react';
-import type {ThemeTypographyAndColorConfig} from '../lib/storeTypes.ts';
+import {useEffect, useState, type Dispatch, type SetStateAction} from 'react';
 import {
+  DEFAULT_CATEGORY_PAGE_CONFIG,
+  type CartCustomColorsConfig,
+  type CategoryPageConfig,
+  type LogoCustomColorsConfig,
+  type ProductDescriptionColorsConfig,
+  type ProductPageColorOverrideConfig,
+  type StoreSettings,
+  type ThemeTypographyAndColorConfig,
+  type TypographySizesConfig,
+} from '../lib/storeTypes.ts';
+import {
+  DEFAULT_BUTTON_COLORS_CONFIG,
+  DEFAULT_CART_COLORS_CONFIG,
+  DEFAULT_LOGO_COLORS_CONFIG,
+  DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+  DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
+  DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   isThemeFieldOverridden,
   OFFWHITE_EMERALD_GOLD_THEME_PRESET,
   THEME_FONT_OPTIONS,
@@ -14,10 +30,15 @@ interface ThemeColorsAdminEditorProps {
   saving: boolean;
   onUpdateTheme: (nextTheme: ThemeTypographyAndColorConfig) => void;
   onSaveNow: () => void;
+  settings?: StoreSettings | null;
+  setSettings?: Dispatch<SetStateAction<StoreSettings | null>>;
+  focusSectionId?: string | null;
+  onJumpHandled?: () => void;
 }
 
 interface ColorGroupSpec {
   id: string;
+  anchorId: string;
   title: string;
   description: string;
   fields: Array<{key: ThemeStringField; label: string}>;
@@ -26,6 +47,7 @@ interface ColorGroupSpec {
 const COLOR_GROUPS: ColorGroupSpec[] = [
   {
     id: 'product',
+    anchorId: 'product_colors',
     title: 'Product Headline, Category Text, Excerpt & Pricing Colors',
     description:
       'Controls product card titles, hover states, category tags, excerpts/descriptions, pricing, discounts, and status badges across Home, Category, and Product Detail pages.',
@@ -41,25 +63,33 @@ const COLOR_GROUPS: ColorGroupSpec[] = [
     ],
   },
   {
-    id: 'hyperlinks_buttons',
-    title: 'Hyperlinks, Primary / Secondary Buttons & Form Inputs',
+    id: 'core_layout',
+    anchorId: 'header_footer',
+    title: 'Header, Top Bar, Footer, Canvas, Borders & Hyperlinks',
     description:
-      'Overrides text hyperlinks (View All, Filter & Sort, Breadcrumbs, Story Links), CTA buttons, and storefront form fields.',
+      'Core site chrome colors: sticky header, top announcement bar, footer columns & links, page canvas, card surfaces, muted labels, primary accent, and global hyperlink overrides.',
     fields: [
-      {key: 'linkColor', label: 'Hyperlink Text'},
+      {key: 'headerBgColor', label: 'Header BG'},
+      {key: 'headerTextColor', label: 'Header Text'},
+      {key: 'headerAccentColor', label: 'Header Accent'},
+      {key: 'headerBorderColor', label: 'Header Border'},
+      {key: 'announcementBgColor', label: 'Top Bar BG'},
+      {key: 'announcementTextColor', label: 'Top Bar Text'},
+      {key: 'footerBgColor', label: 'Footer BG'},
+      {key: 'footerTextColor', label: 'Footer Text'},
+      {key: 'footerLinkColor', label: 'Footer Links'},
+      {key: 'linkColor', label: 'Hyperlink Color'},
       {key: 'linkHoverColor', label: 'Hyperlink Hover'},
-      {key: 'primaryBtnBgColor', label: 'Primary Button BG'},
-      {key: 'primaryBtnTextColor', label: 'Primary Button Text'},
-      {key: 'secondaryBtnBgColor', label: 'Secondary Btn BG'},
-      {key: 'secondaryBtnTextColor', label: 'Secondary Btn Text'},
-      {key: 'secondaryBtnBorderColor', label: 'Secondary Btn Border'},
-      {key: 'inputBgColor', label: 'Form Input BG'},
-      {key: 'inputBorderColor', label: 'Form Input Border'},
-      {key: 'inputTextColor', label: 'Form Input Text'},
+      {key: 'pageBgColor', label: 'Page Canvas BG'},
+      {key: 'surfaceBgColor', label: 'Card Surface BG'},
+      {key: 'cardBorderColor', label: 'Card Borders'},
+      {key: 'primaryAccentColor', label: 'Primary Accent'},
+      {key: 'mutedTextColor', label: 'Muted Helper Text'},
     ],
   },
   {
     id: 'category_showcase',
+    anchorId: 'category_colors',
     title: 'Category Banner Name & Left / Right Side Icons',
     description:
       'Recolors icons added to the left & right side of Category/Page Showcase banners, flanking lines, icon circles, category banner titles, subtitles, and Home category tiles.',
@@ -79,6 +109,7 @@ const COLOR_GROUPS: ColorGroupSpec[] = [
   },
   {
     id: 'banner_overlays',
+    anchorId: 'home_colors',
     title: 'Text Upon Banner Name, Hero Slider & Heritage Story Colors',
     description:
       'Controls text rendered on top of image/video banners (eyebrow, banner name/title, subtitle, CTAs, overlay scrim tint) plus Hero & Heritage story containers.',
@@ -99,33 +130,20 @@ const COLOR_GROUPS: ColorGroupSpec[] = [
     ],
   },
   {
-    id: 'core_layout',
-    title: 'Header, Top Bar, Footer, Canvas & Borders',
+    id: 'hyperlinks_buttons',
+    anchorId: 'buttons_countdown',
+    title: 'Primary / Secondary Buttons, Countdown Timers & Form Inputs',
     description:
-      'Core site chrome colors: sticky header, top announcement bar, footer columns & links, page canvas, card surfaces, muted labels, and primary accent.',
+      'Overrides CTA buttons, storefront form fields, countdown offer bars, and Trust Guarantee icons.',
     fields: [
-      {key: 'headerBgColor', label: 'Header BG'},
-      {key: 'headerTextColor', label: 'Header Text'},
-      {key: 'headerAccentColor', label: 'Header Accent'},
-      {key: 'headerBorderColor', label: 'Header Border'},
-      {key: 'announcementBgColor', label: 'Top Bar BG'},
-      {key: 'announcementTextColor', label: 'Top Bar Text'},
-      {key: 'footerBgColor', label: 'Footer BG'},
-      {key: 'footerTextColor', label: 'Footer Text'},
-      {key: 'footerLinkColor', label: 'Footer Links'},
-      {key: 'pageBgColor', label: 'Page Canvas BG'},
-      {key: 'surfaceBgColor', label: 'Card Surface BG'},
-      {key: 'cardBorderColor', label: 'Card Borders'},
-      {key: 'primaryAccentColor', label: 'Primary Accent'},
-      {key: 'mutedTextColor', label: 'Muted Helper Text'},
-    ],
-  },
-  {
-    id: 'countdown_trust',
-    title: 'Countdown Timers & Trust Guarantee Strip (Extras)',
-    description:
-      'Customizes card/detail/page countdown timer bars and homepage Trust & Authenticity strip icon/text colors.',
-    fields: [
+      {key: 'primaryBtnBgColor', label: 'Primary Button BG'},
+      {key: 'primaryBtnTextColor', label: 'Primary Button Text'},
+      {key: 'secondaryBtnBgColor', label: 'Secondary Btn BG'},
+      {key: 'secondaryBtnTextColor', label: 'Secondary Btn Text'},
+      {key: 'secondaryBtnBorderColor', label: 'Secondary Btn Border'},
+      {key: 'inputBgColor', label: 'Form Input BG'},
+      {key: 'inputBorderColor', label: 'Form Input Border'},
+      {key: 'inputTextColor', label: 'Form Input Text'},
       {key: 'countdownBgColor', label: 'Timer Card BG'},
       {key: 'countdownBorderColor', label: 'Timer Border'},
       {key: 'countdownTextColor', label: 'Timer Label Text'},
@@ -148,17 +166,17 @@ function ColorFieldCell({
   onChange,
   onResetField,
 }: {
-  field: ThemeStringField;
+  field: string;
   label: string;
   value: string;
   isOverridden: boolean;
   onChange: (val: string) => void;
-  onResetField: () => void;
+  onResetField?: () => void;
 }) {
   const [draftHex, setDraftHex] = useState<string | null>(null);
-  const safePickerValue = /^#[0-9a-fA-F]{6}$/.test(value)
-    ? value
-    : (DEFAULT_THEME_CONFIG[field] as string) || '#1F1A16';
+  const defaultFallback =
+    (DEFAULT_THEME_CONFIG as unknown as Record<string, string>)[field] || '#1F1A16';
+  const safePickerValue = /^#[0-9a-fA-F]{6}$/.test(value) ? value : defaultFallback;
 
   return (
     <div
@@ -172,7 +190,7 @@ function ColorFieldCell({
         <span className="font-semibold text-[#1F1A16] truncate text-[11px]" title={label}>
           {label}
         </span>
-        {isOverridden && (
+        {isOverridden && onResetField && (
           <button
             type="button"
             onClick={onResetField}
@@ -214,12 +232,80 @@ function ColorFieldCell({
   );
 }
 
+function IsolatedHexField({
+  label,
+  value,
+  placeholder = '#1F1A16',
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (val: string) => void;
+}) {
+  const pickerVal = /^#[0-9a-fA-F]{6}$/.test(value) ? value : placeholder;
+  return (
+    <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2]">
+      <label className="block font-semibold text-[#1F1A16] truncate text-[11px] mb-1.5">
+        {label}
+      </label>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="color"
+          value={pickerVal}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          className="w-7 h-6 rounded cursor-pointer border border-[#CDBEAA] shrink-0 bg-white p-0"
+        />
+        <input
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono-tabular bg-white border border-[#E4D9C8] rounded text-[#1F1A16]"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ThemeColorsAdminEditor({
   activeTheme,
   saving,
   onUpdateTheme,
   onSaveNow,
+  settings,
+  setSettings,
+  focusSectionId,
+  onJumpHandled,
 }: ThemeColorsAdminEditorProps) {
+  const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusSectionId) return;
+    setHighlightedSection(focusSectionId);
+    const timerScroll = setTimeout(() => {
+      const el = document.getElementById(`color-section-${focusSectionId}`);
+      if (el) {
+        el.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      onJumpHandled?.();
+    }, 80);
+    const timerClear = setTimeout(() => {
+      setHighlightedSection((prev) => (prev === focusSectionId ? null : prev));
+    }, 2800);
+    return () => {
+      clearTimeout(timerScroll);
+      clearTimeout(timerClear);
+    };
+  }, [focusSectionId, onJumpHandled]);
+
+  function scrollToAnchor(anchorKey: string) {
+    setHighlightedSection(anchorKey);
+    const el = document.getElementById(`color-section-${anchorKey}`);
+    if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+    setTimeout(() => setHighlightedSection(null), 2200);
+  }
+
   function setColorField(field: ThemeStringField, hex: string) {
     const existing = Array.isArray(activeTheme.overriddenFields)
       ? activeTheme.overriddenFields
@@ -259,20 +345,57 @@ export function ThemeColorsAdminEditor({
     ? activeTheme.overriddenFields.length
     : 0;
 
+  const cartColors: CartCustomColorsConfig = {
+    ...DEFAULT_CART_COLORS_CONFIG,
+    ...(settings?.cartColors || {}),
+  };
+
+  const logoColors: LogoCustomColorsConfig = {
+    ...DEFAULT_LOGO_COLORS_CONFIG,
+    ...(settings?.logoColors || {}),
+  };
+
+  const productDescColors: ProductDescriptionColorsConfig = {
+    ...DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+    ...(settings?.productDescriptionColors || {}),
+  };
+
+  const productPageColors: ProductPageColorOverrideConfig = {
+    ...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+    ...(settings?.productPageColors || {}),
+  };
+
+  const categoryPageCfg: CategoryPageConfig = {
+    ...DEFAULT_CATEGORY_PAGE_CONFIG,
+    ...(settings?.categoryPageConfig || {}),
+  };
+
+  const typoSizes: TypographySizesConfig = {
+    ...DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+    ...(settings?.typographySizes || {}),
+  };
+
+  const btnColors = settings?.buttonColors || DEFAULT_BUTTON_COLORS_CONFIG;
+
+  const ringCls = (sectionKey: string) =>
+    highlightedSection === sectionKey
+      ? 'ring-2 ring-[#7A241D] border-[#7A241D]'
+      : 'border-[#E4D9C8]';
+
   return (
     <div
       id="storefront-theme-colors-typography"
-      className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5 text-xs"
+      className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-6 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-4">
         <div className="flex items-start gap-2.5 max-w-3xl">
           <Palette className="w-5 h-5 text-[#7A241D] shrink-0 mt-0.5" />
           <div>
             <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-              Storefront Theme Colors &amp; Typography (Header, Footer, H1, H2, Paragraph)
+              Color &amp; Size Studio (Isolated Custom Colors, Font Sizes &amp; Protected Overrides)
             </h2>
             <p className="text-xs text-[#6B5E52] mt-0.5">
-              Customize &amp; override every storefront color—including Product Headlines, Category Tags, Product Excerpts, Hyperlinks, Left/Right Category Banner Icons, Text Upon Banners, Buttons, Countdowns, and Presets.
+              Customize every storefront color, separate Cart &amp; Logo colors, Product Description palettes, Testimonials, Google Reviews, Hyperlinks, and pixel Typography sizes. All custom colors stay locked in your database across themes and GitHub imports.
             </p>
           </div>
         </div>
@@ -304,12 +427,38 @@ export function ThemeColorsAdminEditor({
             onClick={onSaveNow}
             className="px-4 py-1.5 rounded bg-[#7A241D] hover:bg-[#621B15] text-white font-semibold cursor-pointer whitespace-nowrap"
           >
-            {saving ? 'Saving...' : 'Save Theme Colors'}
+            {saving ? 'Saving...' : 'Save Color & Size Changes'}
           </button>
         </div>
       </div>
 
-      {/* 1-Click Signature Theme Option: Off-White BG + Deep Emerald Green Text + Soft Gold Buttons */}
+      {/* Quick Section Jump Navigation */}
+      <div className="flex flex-wrap gap-1.5 p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+        {[
+          ['header_footer', 'Header, Footer & Hyperlinks'],
+          ['cart_colors', 'Cart Colors (Isolated)'],
+          ['logo_colors', 'Logo Image Colors'],
+          ['home_colors', 'Hero, Banners & Story'],
+          ['category_colors', 'Categories & Showcase'],
+          ['product_colors', 'Products & PDP Override'],
+          ['product_desc_colors', 'Product Description'],
+          ['testimonials_colors', 'Testimonials'],
+          ['google_reviews_colors', 'Google Reviews'],
+          ['buttons_countdown', 'Buttons & Countdowns'],
+          ['typography_sizes', 'Font & Pixel Sizes'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => scrollToAnchor(id)}
+            className="px-2.5 py-1 rounded bg-white border border-[#CDBEAA] hover:border-[#7A241D] text-[11px] font-semibold text-[#1F1A16] whitespace-nowrap cursor-pointer"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* 1-Click Signature Theme Option */}
       <div className="p-4 rounded-xl border border-[#C8D8CF] bg-[#FAF9F4] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="flex items-center gap-1 pt-0.5 shrink-0">
@@ -322,7 +471,7 @@ export function ThemeColorsAdminEditor({
               Signature Theme Option: Off-White Background · Deep Emerald Green Text · Soft Gold Buttons
             </p>
             <p className="text-[11px] text-[#366857]">
-              Apply this palette to the entire site (Header, Footer, Categories, Typography &amp; Buttons) or target just Header, Footer, or Category Showcase. Preserved across theme shifts until reset.
+              Apply across the full storefront or target Header, Categories, or Footer independently.
             </p>
           </div>
         </div>
@@ -338,7 +487,7 @@ export function ThemeColorsAdminEditor({
                 overriddenFields: Array.from(new Set([...existing, ...keys])),
               });
             }}
-            className="px-3 py-1.5 rounded font-semibold bg-[#DFC178] hover:brightness-95 text-[#063B2B] border border-[#C8A85C] cursor-pointer"
+            className="px-3 py-1.5 rounded font-semibold bg-[#DFC178] hover:brightness-95 text-[#063B2B] border border-[#C8A85C] whitespace-nowrap cursor-pointer"
           >
             Apply Full Storefront
           </button>
@@ -365,7 +514,7 @@ export function ThemeColorsAdminEditor({
                 overriddenFields: Array.from(new Set([...existing, ...hdrKeys])),
               });
             }}
-            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] whitespace-nowrap cursor-pointer"
           >
             Header Only
           </button>
@@ -402,7 +551,7 @@ export function ThemeColorsAdminEditor({
                 overriddenFields: Array.from(new Set([...existing, ...catKeys])),
               });
             }}
-            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] whitespace-nowrap cursor-pointer"
           >
             Categories Only
           </button>
@@ -419,68 +568,10 @@ export function ThemeColorsAdminEditor({
                 overriddenFields: Array.from(new Set([...existing, ...ftrKeys])),
               });
             }}
-            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] cursor-pointer"
+            className="px-2.5 py-1.5 rounded font-semibold bg-white text-[#0B4F3A] border border-[#0B4F3A]/30 hover:border-[#0B4F3A] whitespace-nowrap cursor-pointer"
           >
             Footer Only
           </button>
-        </div>
-      </div>
-
-      {/* Separate Storefront & Section Background Color Overrides */}
-      <div className="p-4 rounded-xl border border-[#DFC99B] bg-[#FFFDF8] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
-          <div>
-            <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
-              Separate Storefront &amp; Section Background Colors (Protected Across Style Changes)
-            </h3>
-            <p className="text-[11px] text-[#6B5E52]">
-              Change Page Canvas, Cards, Header, Footer, Hero, Categories, Story &amp; Timer backgrounds independently. Changing any theme or style will NOT overwrite your custom backgrounds until reset.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              resetGroup([
-                {key: 'pageBgColor'},
-                {key: 'surfaceBgColor'},
-                {key: 'headerBgColor'},
-                {key: 'footerBgColor'},
-                {key: 'heroBgColor'},
-                {key: 'categoryCardBgColor'},
-                {key: 'storyBannerBgColor'},
-                {key: 'countdownBgColor'},
-              ])
-            }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold text-[#4A3F35] hover:border-[#7A241D] cursor-pointer whitespace-nowrap"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset All Backgrounds</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-          {(
-            [
-              {key: 'pageBgColor', label: 'Page Canvas BG'},
-              {key: 'surfaceBgColor', label: 'Card Surface BG'},
-              {key: 'headerBgColor', label: 'Header BG'},
-              {key: 'footerBgColor', label: 'Footer BG'},
-              {key: 'heroBgColor', label: 'Hero Banner BG'},
-              {key: 'categoryCardBgColor', label: 'Category Tile BG'},
-              {key: 'storyBannerBgColor', label: 'Story Banner BG'},
-              {key: 'countdownBgColor', label: 'Countdown BG'},
-            ] as const
-          ).map((item) => (
-            <ColorFieldCell
-              key={item.key}
-              field={item.key}
-              label={item.label}
-              value={String(activeTheme[item.key] || DEFAULT_THEME_CONFIG[item.key] || '#FAF7F2')}
-              isOverridden={isThemeFieldOverridden(activeTheme, item.key)}
-              onChange={(val) => setColorField(item.key, val)}
-              onResetField={() => resetSingleField(item.key)}
-            />
-          ))}
         </div>
       </div>
 
@@ -504,7 +595,7 @@ export function ThemeColorsAdminEditor({
               Override All Preset Palettes (Header, Menu, Footer &amp; Product Page Styles)
             </span>
             <span className="block text-[11px] text-[#6B5E52] mt-0.5">
-              Forces every swatch below to override 100 Menu/Footer/Product-Page presets across all pages. Even without this, any single color you pick automatically overrides.
+              Forces every swatch below to override 100 Menu/Footer/Product-Page presets across all pages.
             </span>
           </span>
         </label>
@@ -523,110 +614,22 @@ export function ThemeColorsAdminEditor({
           />
           <span>
             <span className="font-semibold text-[#1F1A16] block">
-              Preserve My Custom Color Overrides When Switching 200 Themes
+              Preserve Custom Color Overrides Across Theme Shifts &amp; Imports
             </span>
             <span className="block text-[11px] text-[#6B5E52] mt-0.5">
-              When checked, clicking &ldquo;Apply Theme Shift&rdquo; keeps your customized product, hyperlink, category icon, and banner overlay colors intact.
+              Keeps your customized product, hyperlink, category icon, cart, logo &amp; banner colors protected in the database.
             </span>
           </span>
         </label>
       </div>
 
-      {/* Compact Live Preview Strip for Category Showcase Icons & Text Upon Banner */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div
-          className="rounded-xl border p-4 flex flex-col items-center justify-center text-center gap-2"
-          style={{
-            backgroundColor: activeTheme.pageBgColor || '#FAF7F2',
-            borderColor: activeTheme.cardBorderColor || '#E4D9C8',
-          }}
-        >
-          <div className="flex items-center justify-center gap-3">
-            <span className="w-8 h-px" style={{backgroundColor: activeTheme.categoryIconLineColor || '#B58938'}} />
-            <span
-              className="w-8 h-8 rounded-full border inline-flex items-center justify-center text-sm font-bold"
-              style={{
-                backgroundColor: activeTheme.categoryIconBgColor || '#FAF7F2',
-                borderColor: activeTheme.categoryIconBorderColor || '#DFC99B',
-                color: activeTheme.categoryIconColor || '#7A241D',
-              }}
-            >
-              ॐ
-            </span>
-            <div>
-              <p
-                className="text-[10px] font-semibold uppercase tracking-[0.16em]"
-                style={{color: activeTheme.categoryShowcaseEyebrowColor || '#9A6F26'}}
-              >
-                Category Showcase
-              </p>
-              <p
-                className="font-display text-xl font-semibold leading-tight"
-                style={{color: activeTheme.categoryShowcaseTitleColor || '#1F1A16'}}
-              >
-                Category Banner Name
-              </p>
-            </div>
-            <span
-              className="w-8 h-8 rounded-full border inline-flex items-center justify-center text-sm font-bold"
-              style={{
-                backgroundColor: activeTheme.categoryIconBgColor || '#FAF7F2',
-                borderColor: activeTheme.categoryIconBorderColor || '#DFC99B',
-                color: activeTheme.categoryIconColor || '#7A241D',
-              }}
-            >
-              ✦
-            </span>
-            <span className="w-8 h-px" style={{backgroundColor: activeTheme.categoryIconLineColor || '#B58938'}} />
-          </div>
-          <p className="text-[11px]" style={{color: activeTheme.categoryShowcaseSubtitleColor || '#6B5E52'}}>
-            Preview of left/right icon colors, lines, category banner title &amp; hyperlink:{' '}
-            <span className="underline font-semibold" style={{color: activeTheme.linkColor || '#7A241D'}}>
-              View All Offerings →
-            </span>
-          </p>
-        </div>
-
-        <div
-          className="rounded-xl border p-4 relative overflow-hidden flex flex-col justify-center gap-1"
-          style={{
-            backgroundColor: activeTheme.bannerOverlayScrimColor || '#1F1A16',
-            borderColor: activeTheme.cardBorderColor || '#E4D9C8',
-          }}
-        >
-          <p
-            className="text-[10px] font-semibold uppercase tracking-[0.14em]"
-            style={{color: activeTheme.bannerEyebrowColor || '#E8C67A'}}
-          >
-            Banner Eyebrow Overlay
-          </p>
-          <p
-            className="font-display text-xl font-semibold leading-tight"
-            style={{color: activeTheme.bannerTitleColor || '#FAF7F2'}}
-          >
-            Text Upon Banner Name &amp; Headlines
-          </p>
-          <p className="text-[11px]" style={{color: activeTheme.bannerSubtitleColor || '#E4D9C8'}}>
-            Banner overlay subtitle preview with custom CTA colors:{' '}
-            <span
-              className="inline-block ml-1 px-2 py-0.5 rounded font-semibold text-[10px]"
-              style={{
-                backgroundColor: activeTheme.bannerCtaBgColor || '#FAF7F2',
-                color: activeTheme.bannerCtaTextColor || '#1F1A16',
-              }}
-            >
-              Shop Banner CTA
-            </span>
-          </p>
-        </div>
-      </div>
-
-      {/* Granular Color Groups */}
+      {/* Granular Theme Color Groups with Anchor IDs */}
       <div className="space-y-5">
         {COLOR_GROUPS.map((grp) => (
           <div
             key={grp.id}
-            className="p-4 rounded-xl border border-[#E4D9C8] bg-white space-y-3"
+            id={`color-section-${grp.anchorId}`}
+            className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls(grp.anchorId)}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
               <div>
@@ -664,124 +667,817 @@ export function ThemeColorsAdminEditor({
         ))}
       </div>
 
-      {/* H1, H2, Paragraph Font Families, Colors & Pixel Sizes */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#F3ECE1]">
-        <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-          <p className="font-semibold text-[#7A241D]">H1 Main Hero &amp; Product Detail Headings</p>
-          <select
-            value={activeTheme.h1Font}
-            onChange={(e) => onUpdateTheme({...activeTheme, h1Font: e.target.value})}
-            className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+      {/* Isolated Feature Color Sections (Cart, Logo Image, Product Description, Product Page, Category Page, Testimonials, Google Reviews, Button Colors) */}
+      {settings && setSettings && (
+        <div className="space-y-5">
+          {/* Separate Cart & Mini-Bag Colors (Never Overridden by Themes) */}
+          <div
+            id="color-section-cart_colors"
+            className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls('cart_colors')}`}
           >
-            {THEME_FONT_OPTIONS.map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.name} ({f.category})
-              </option>
-            ))}
-          </select>
-          <div className="flex items-center gap-2">
-            <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>Color</span>
-              <input
-                type="color"
-                value={activeTheme.h1Color}
-                onChange={(e) => setColorField('h1Color', e.target.value.toUpperCase())}
-                className="w-6 h-5 cursor-pointer"
-              />
-            </label>
-            <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>px</span>
-              <input
-                type="number"
-                min={20}
-                max={88}
-                value={activeTheme.h1SizePx}
-                onChange={(e) =>
-                  onUpdateTheme({...activeTheme, h1SizePx: Number(e.target.value) || 44})
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                  Separate Cart, Slide-Out Bag &amp; Checkout Colors (Never Overridden)
+                </h3>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Controls Mini-Cart drawer, header Cart badge, cart item cards, and Checkout action buttons independently from theme changes.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cartColors.customColorsEnabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        cartColors: {...cartColors, customColorsEnabled: e.target.checked},
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Enable Cart Custom Colors</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({...settings, cartColors: {...DEFAULT_CART_COLORS_CONFIG}})
+                  }
+                  className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset Cart Colors
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {(
+                [
+                  ['bgColor', 'Cart Canvas BG'],
+                  ['surfaceBgColor', 'Cart Item Card BG'],
+                  ['textColor', 'Cart Text Color'],
+                  ['mutedTextColor', 'Muted Helper Text'],
+                  ['borderColor', 'Cart Borders'],
+                  ['accentColor', 'Highlight Accent'],
+                  ['buttonBgColor', 'Checkout Button BG'],
+                  ['buttonTextColor', 'Checkout Button Text'],
+                  ['badgeBgColor', 'Header Badge BG'],
+                  ['badgeTextColor', 'Header Badge Text'],
+                ] as const
+              ).map(([field, label]) => (
+                <IsolatedHexField
+                  key={field}
+                  label={label}
+                  value={String(cartColors[field] || '')}
+                  placeholder={String(DEFAULT_CART_COLORS_CONFIG[field])}
+                  onChange={(val) =>
+                    setSettings({
+                      ...settings,
+                      cartColors: {
+                        ...cartColors,
+                        customColorsEnabled: true,
+                        [field]: val,
+                      },
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Image Logo Only Custom Container Colors */}
+          <div
+            id="color-section-logo_colors"
+            className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls('logo_colors')}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                  Brand Image Logo Only Frame, Tint &amp; Custom Colors
+                </h3>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Customize container background, border, optional tint, padding, and corner radius for Image-Only Brand Logos.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(logoColors.customColorsEnabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        logoColors: {...logoColors, customColorsEnabled: e.target.checked},
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Enable Custom Logo Frame</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({...settings, logoColors: {...DEFAULT_LOGO_COLORS_CONFIG}})
+                  }
+                  className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset Logo Style
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <IsolatedHexField
+                label="Logo Container BG"
+                value={logoColors.imageBgColor || '#FFFFFF'}
+                placeholder="#FFFFFF"
+                onChange={(val) =>
+                  setSettings({
+                    ...settings,
+                    logoColors: {...logoColors, customColorsEnabled: true, imageBgColor: val},
+                  })
                 }
-                className="w-12 text-right tabular-nums"
               />
-            </label>
+              <IsolatedHexField
+                label="Logo Border Color"
+                value={logoColors.imageBorderColor || '#E4D9C8'}
+                placeholder="#E4D9C8"
+                onChange={(val) =>
+                  setSettings({
+                    ...settings,
+                    logoColors: {...logoColors, customColorsEnabled: true, imageBorderColor: val},
+                  })
+                }
+              />
+              <IsolatedHexField
+                label="Image Tint Overlay"
+                value={logoColors.imageTintColor || ''}
+                placeholder="#7A241D"
+                onChange={(val) =>
+                  setSettings({
+                    ...settings,
+                    logoColors: {...logoColors, customColorsEnabled: true, imageTintColor: val},
+                  })
+                }
+              />
+              <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2]">
+                <label className="block font-semibold text-[11px] text-[#1F1A16] mb-1.5">
+                  Padding (px)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={32}
+                  value={logoColors.imagePaddingPx}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      logoColors: {
+                        ...logoColors,
+                        customColorsEnabled: true,
+                        imagePaddingPx: Math.max(0, Math.min(32, Number(e.target.value) || 0)),
+                      },
+                    })
+                  }
+                  className="w-full px-2 py-1 text-[11px] font-mono-tabular bg-white border border-[#E4D9C8] rounded"
+                />
+              </div>
+              <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2]">
+                <label className="block font-semibold text-[11px] text-[#1F1A16] mb-1.5">
+                  Corner Radius (px)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={48}
+                  value={logoColors.imageRoundedPx}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      logoColors: {
+                        ...logoColors,
+                        customColorsEnabled: true,
+                        imageRoundedPx: Math.max(0, Math.min(48, Number(e.target.value) || 0)),
+                      },
+                    })
+                  }
+                  className="w-full px-2 py-1 text-[11px] font-mono-tabular bg-white border border-[#E4D9C8] rounded"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Isolated Product Description Palette */}
+          <div
+            id="color-section-product_desc_colors"
+            className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls('product_desc_colors')}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                  Product Description &amp; Specification Table Custom Colors
+                </h3>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Isolates the full Product Description / Story / Spec tabs palette from global page theme switches.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(productDescColors.customColorsEnabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        productDescriptionColors: {
+                          ...productDescColors,
+                          customColorsEnabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Enable Description Colors</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      productDescriptionColors: {...DEFAULT_PRODUCT_DESC_COLORS_CONFIG},
+                    })
+                  }
+                  className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset Desc Colors
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(
+                [
+                  ['bgColor', 'Section Background'],
+                  ['surfaceBgColor', 'Card / Spec BG'],
+                  ['textColor', 'Description Text'],
+                  ['mutedTextColor', 'Muted Label Text'],
+                  ['accentColor', 'Tab & Accent Color'],
+                  ['borderColor', 'Divider Border'],
+                ] as const
+              ).map(([field, label]) => (
+                <IsolatedHexField
+                  key={field}
+                  label={label}
+                  value={String(productDescColors[field] || '')}
+                  placeholder={String(DEFAULT_PRODUCT_DESC_COLORS_CONFIG[field])}
+                  onChange={(val) =>
+                    setSettings({
+                      ...settings,
+                      productDescriptionColors: {
+                        ...productDescColors,
+                        customColorsEnabled: true,
+                        [field]: val,
+                      },
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Isolated Product Detail Page Override + Category Page Colors Override */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl border border-[#E4D9C8] bg-white space-y-3">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                    Single Product Page (PDP) Palette Override
+                  </h3>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Overrides the 100 PDP Preset palette across single product pages.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(productPageColors.customColorsEnabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        productPageColors: {
+                          ...productPageColors,
+                          customColorsEnabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Enable</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['bgColor', 'PDP Background'],
+                    ['surfaceBgColor', 'Panel Surface'],
+                    ['textColor', 'Main Text'],
+                    ['mutedTextColor', 'Muted Text'],
+                    ['accentColor', 'Accent Color'],
+                    ['borderColor', 'Borders'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <IsolatedHexField
+                    key={field}
+                    label={label}
+                    value={String(productPageColors[field] || '')}
+                    placeholder={String(DEFAULT_PRODUCT_PAGE_COLORS_CONFIG[field])}
+                    onChange={(val) =>
+                      setSettings({
+                        ...settings,
+                        productPageColors: {
+                          ...productPageColors,
+                          customColorsEnabled: true,
+                          [field]: val,
+                        },
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-[#E4D9C8] bg-white space-y-3">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                    Category Archive Page Custom Colors
+                  </h3>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Custom palette override applied to `/category/...` archive pages (200 Styles).
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(categoryPageCfg.customColorsEnabled)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        categoryPageConfig: {
+                          ...categoryPageCfg,
+                          customColorsEnabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="accent-[#7A241D]"
+                  />
+                  <span>Enable</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['bgColor', 'Archive Background'],
+                    ['surfaceBgColor', 'Card Surface'],
+                    ['textColor', 'Main Text'],
+                    ['mutedTextColor', 'Muted Text'],
+                    ['accentColor', 'Accent Color'],
+                    ['borderColor', 'Borders'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <IsolatedHexField
+                    key={field}
+                    label={label}
+                    value={String(categoryPageCfg[field] || '')}
+                    placeholder={String(DEFAULT_CATEGORY_PAGE_CONFIG[field])}
+                    onChange={(val) =>
+                      setSettings({
+                        ...settings,
+                        categoryPageConfig: {
+                          ...categoryPageCfg,
+                          customColorsEnabled: true,
+                          [field]: val,
+                        },
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Customer Testimonials & Google Business Profile Reviews Section Colors */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div
+              id="color-section-testimonials_colors"
+              className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls('testimonials_colors')}`}
+            >
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                    Customer Testimonials Section Colors
+                  </h3>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Overrides background, quote cards, text &amp; accent on the Testimonials band.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      homepage: {
+                        ...settings.homepage,
+                        testimonialConfig: {
+                          ...(settings.homepage.testimonialConfig || {}),
+                          bgColor: '',
+                          cardBgColor: '',
+                          textColor: '',
+                          accentColor: '',
+                        },
+                      },
+                    })
+                  }
+                  className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ['bgColor', 'Section BG'],
+                    ['cardBgColor', 'Quote Card BG'],
+                    ['textColor', 'Quote Text Color'],
+                    ['accentColor', 'Accent & Badges'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <IsolatedHexField
+                    key={field}
+                    label={label}
+                    value={String(settings.homepage.testimonialConfig?.[field] || '')}
+                    placeholder="#FAF7F2"
+                    onChange={(val) =>
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          testimonialConfig: {
+                            ...(settings.homepage.testimonialConfig || {}),
+                            [field]: val,
+                          },
+                        },
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div
+              id="color-section-google_reviews_colors"
+              className={`p-4 rounded-xl border bg-white space-y-3 transition-shadow ${ringCls('google_reviews_colors')}`}
+            >
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                    Google Business Profile Reviews Colors
+                  </h3>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    Overrides background, review cards, text &amp; stars on the Google Reviews band.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    settings.homepage.googleReviews &&
+                    setSettings({
+                      ...settings,
+                      homepage: {
+                        ...settings.homepage,
+                        googleReviews: {
+                          ...settings.homepage.googleReviews,
+                          bgColor: '',
+                          cardBgColor: '',
+                          textColor: '',
+                          accentColor: '',
+                        },
+                      },
+                    })
+                  }
+                  className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ['bgColor', 'Section BG'],
+                    ['cardBgColor', 'Review Card BG'],
+                    ['textColor', 'Review Text Color'],
+                    ['accentColor', 'Star & Accent Color'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <IsolatedHexField
+                    key={field}
+                    label={label}
+                    value={String(settings.homepage.googleReviews?.[field] || '')}
+                    placeholder="#FFFFFF"
+                    onChange={(val) =>
+                      settings.homepage.googleReviews &&
+                      setSettings({
+                        ...settings,
+                        homepage: {
+                          ...settings.homepage,
+                          googleReviews: {
+                            ...settings.homepage.googleReviews,
+                            [field]: val,
+                          },
+                        },
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Dedicated Per-Action Button Overrides */}
+          <div className="p-4 rounded-xl border border-[#E4D9C8] bg-white space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                  Per-Button Custom Colors (Add to Cart, Buy Now, Checkout, Cart Drawer)
+                </h3>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Enable custom button overrides independent of the 200 Button Styles preset.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-1.5 font-semibold text-[#7A241D] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(btnColors.customColorsEnabled)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      buttonColors: {...btnColors, customColorsEnabled: e.target.checked},
+                    })
+                  }
+                  className="accent-[#7A241D]"
+                />
+                <span>Enable Per-Button Overrides</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {(
+                [
+                  ['addToCart', 'Add to Cart'],
+                  ['buyNow', 'Buy Now'],
+                  ['checkout', 'Checkout'],
+                  ['cart', 'Open Bag / Cart'],
+                  ['primaryCta', 'Primary Store CTA'],
+                ] as const
+              ).map(([btnKey, btnLabel]) => {
+                const spec = btnColors[btnKey] || {};
+                const patchSpec = (prop: 'bgColor' | 'textColor' | 'borderColor', val: string) =>
+                  setSettings({
+                    ...settings,
+                    buttonColors: {
+                      ...btnColors,
+                      customColorsEnabled: true,
+                      [btnKey]: {...spec, [prop]: val},
+                    },
+                  });
+                return (
+                  <div
+                    key={btnKey}
+                    className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] space-y-2"
+                  >
+                    <p className="font-semibold text-[#1F1A16]">{btnLabel}</p>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-[#6B5E52]">BG</span>
+                      <input
+                        type="color"
+                        value={spec.bgColor || '#7A241D'}
+                        onChange={(e) => patchSpec('bgColor', e.target.value.toUpperCase())}
+                        className="w-7 h-5 cursor-pointer rounded border border-[#CDBEAA]"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-[#6B5E52]">Text</span>
+                      <input
+                        type="color"
+                        value={spec.textColor || '#FFFFFF'}
+                        onChange={(e) => patchSpec('textColor', e.target.value.toUpperCase())}
+                        className="w-7 h-5 cursor-pointer rounded border border-[#CDBEAA]"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] text-[#6B5E52]">Border</span>
+                      <input
+                        type="color"
+                        value={spec.borderColor || '#7A241D'}
+                        onChange={(e) => patchSpec('borderColor', e.target.value.toUpperCase())}
+                        className="w-7 h-5 cursor-pointer rounded border border-[#CDBEAA]"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Typography Families, Base Sizes & Per-Element Pixel Size Studio */}
+      <div
+        id="color-section-typography_sizes"
+        className={`p-4 rounded-xl border bg-white space-y-4 transition-shadow ${ringCls('typography_sizes')}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+              Typography Families &amp; Exact Pixel Font Sizes (px)
+            </h3>
+            <p className="text-[11px] text-[#6B5E52]">
+              Configure H1, H2, Body copy, Category titles/subtitles, Product titles, Prices &amp; Description sizes in pixels.
+            </p>
+          </div>
+          {settings && setSettings && (
+            <button
+              type="button"
+              onClick={() =>
+                setSettings({...settings, typographySizes: {...DEFAULT_TYPOGRAPHY_SIZES_CONFIG}})
+              }
+              className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+            >
+              Reset Pixel Sizes
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+            <p className="font-semibold text-[#7A241D]">H1 Main Hero &amp; Product Detail Headings</p>
+            <select
+              value={activeTheme.h1Font}
+              onChange={(e) => onUpdateTheme({...activeTheme, h1Font: e.target.value})}
+              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+            >
+              {THEME_FONT_OPTIONS.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.name} ({f.category})
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>Color</span>
+                <input
+                  type="color"
+                  value={activeTheme.h1Color}
+                  onChange={(e) => setColorField('h1Color', e.target.value.toUpperCase())}
+                  className="w-6 h-5 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>px</span>
+                <input
+                  type="number"
+                  min={20}
+                  max={88}
+                  value={activeTheme.h1SizePx}
+                  onChange={(e) =>
+                    onUpdateTheme({...activeTheme, h1SizePx: Number(e.target.value) || 44})
+                  }
+                  className="w-12 text-right tabular-nums"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+            <p className="font-semibold text-[#7A241D]">H2 Section &amp; Category Banner Headings</p>
+            <select
+              value={activeTheme.h2Font}
+              onChange={(e) => onUpdateTheme({...activeTheme, h2Font: e.target.value})}
+              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+            >
+              {THEME_FONT_OPTIONS.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.name} ({f.category})
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>Color</span>
+                <input
+                  type="color"
+                  value={activeTheme.h2Color}
+                  onChange={(e) => setColorField('h2Color', e.target.value.toUpperCase())}
+                  className="w-6 h-5 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>px</span>
+                <input
+                  type="number"
+                  min={18}
+                  max={64}
+                  value={activeTheme.h2SizePx}
+                  onChange={(e) =>
+                    onUpdateTheme({...activeTheme, h2SizePx: Number(e.target.value) || 30})
+                  }
+                  className="w-12 text-right tabular-nums"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+            <p className="font-semibold text-[#7A241D]">Paragraph &amp; Body Copy</p>
+            <select
+              value={activeTheme.bodyFont}
+              onChange={(e) => onUpdateTheme({...activeTheme, bodyFont: e.target.value})}
+              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
+            >
+              {THEME_FONT_OPTIONS.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.name} ({f.category})
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>Color</span>
+                <input
+                  type="color"
+                  value={activeTheme.bodyColor}
+                  onChange={(e) => setColorField('bodyColor', e.target.value.toUpperCase())}
+                  className="w-6 h-5 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
+                <span>px</span>
+                <input
+                  type="number"
+                  min={12}
+                  max={24}
+                  value={activeTheme.bodySizePx}
+                  onChange={(e) =>
+                    onUpdateTheme({...activeTheme, bodySizePx: Number(e.target.value) || 15})
+                  }
+                  className="w-12 text-right tabular-nums"
+                />
+              </label>
+            </div>
           </div>
         </div>
 
-        <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-          <p className="font-semibold text-[#7A241D]">H2 Section &amp; Category Banner Headings</p>
-          <select
-            value={activeTheme.h2Font}
-            onChange={(e) => onUpdateTheme({...activeTheme, h2Font: e.target.value})}
-            className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-          >
-            {THEME_FONT_OPTIONS.map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.name} ({f.category})
-              </option>
+        {settings && setSettings && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 pt-2 border-t border-[#F3ECE1]">
+            {(
+              [
+                ['h1SizePx', 'H1 Hero (px)', 20, 88],
+                ['h2SizePx', 'H2 Heading (px)', 16, 64],
+                ['bodySizePx', 'Body Copy (px)', 12, 24],
+                ['categoryTitleSizePx', 'Category Title (px)', 16, 56],
+                ['categorySubtitleSizePx', 'Cat Subtitle (px)', 11, 28],
+                ['productTitleSizePx', 'Product Name (px)', 13, 44],
+                ['productPriceSizePx', 'Product Price (px)', 13, 40],
+                ['productDescSizePx', 'Description (px)', 12, 26],
+              ] as const
+            ).map(([field, label, minPx, maxPx]) => (
+              <div
+                key={field}
+                className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2]"
+              >
+                <label className="block font-semibold text-[11px] text-[#1F1A16] mb-1 truncate">
+                  {label}
+                </label>
+                <input
+                  type="number"
+                  min={minPx}
+                  max={maxPx}
+                  value={typoSizes[field]}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      typographySizes: {
+                        ...typoSizes,
+                        [field]: Math.max(
+                          minPx,
+                          Math.min(maxPx, Number(e.target.value) || DEFAULT_TYPOGRAPHY_SIZES_CONFIG[field]),
+                        ),
+                      },
+                    })
+                  }
+                  className="w-full px-2 py-1 text-xs font-mono-tabular bg-white border border-[#E4D9C8] rounded text-[#1F1A16]"
+                />
+              </div>
             ))}
-          </select>
-          <div className="flex items-center gap-2">
-            <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>Color</span>
-              <input
-                type="color"
-                value={activeTheme.h2Color}
-                onChange={(e) => setColorField('h2Color', e.target.value.toUpperCase())}
-                className="w-6 h-5 cursor-pointer"
-              />
-            </label>
-            <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>px</span>
-              <input
-                type="number"
-                min={18}
-                max={64}
-                value={activeTheme.h2SizePx}
-                onChange={(e) =>
-                  onUpdateTheme({...activeTheme, h2SizePx: Number(e.target.value) || 30})
-                }
-                className="w-12 text-right tabular-nums"
-              />
-            </label>
           </div>
-        </div>
-
-        <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-          <p className="font-semibold text-[#7A241D]">Paragraph &amp; Body Copy</p>
-          <select
-            value={activeTheme.bodyFont}
-            onChange={(e) => onUpdateTheme({...activeTheme, bodyFont: e.target.value})}
-            className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-          >
-            {THEME_FONT_OPTIONS.map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.name} ({f.category})
-              </option>
-            ))}
-          </select>
-          <div className="flex items-center gap-2">
-            <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>Color</span>
-              <input
-                type="color"
-                value={activeTheme.bodyColor}
-                onChange={(e) => setColorField('bodyColor', e.target.value.toUpperCase())}
-                className="w-6 h-5 cursor-pointer"
-              />
-            </label>
-            <label className="flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E4D9C8]">
-              <span>px</span>
-              <input
-                type="number"
-                min={12}
-                max={24}
-                value={activeTheme.bodySizePx}
-                onChange={(e) =>
-                  onUpdateTheme({...activeTheme, bodySizePx: Number(e.target.value) || 15})
-                }
-                className="w-12 text-right tabular-nums"
-              />
-            </label>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

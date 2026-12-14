@@ -77,6 +77,7 @@ interface SettingsEditorProps {
   setSettings: Dispatch<SetStateAction<StoreSettings | null>>;
   onSaveSettings: (next: StoreSettings) => void;
   savingSettings: boolean;
+  onJumpToColorSection?: (sectionId: string) => void;
 }
 
 export function TopHeaderCmsEditorCard({
@@ -84,6 +85,7 @@ export function TopHeaderCmsEditorCard({
   setSettings,
   onSaveSettings,
   savingSettings,
+  onJumpToColorSection,
 }: SettingsEditorProps) {
   const top: TopHeaderCmsConfig = {
     ...DEFAULT_TOP_HEADER_CMS,
@@ -131,6 +133,15 @@ export function TopHeaderCmsEditorCard({
             />
             <span>{top.enabled ? 'Top Bar Enabled' : 'Top Bar Disabled'}</span>
           </label>
+          {onJumpToColorSection && (
+            <button
+              type="button"
+              onClick={() => onJumpToColorSection('header_footer')}
+              className="px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:border-[#7A241D] rounded-md whitespace-nowrap cursor-pointer"
+            >
+              Change / Set Color →
+            </button>
+          )}
           <button
             type="button"
             disabled={savingSettings}
@@ -322,6 +333,7 @@ export function ReviewAndTestimonialStylePicker({
   setSettings,
   onSaveSettings,
   savingSettings,
+  onJumpToColorSection,
 }: SettingsEditorProps) {
   const [subMode, setSubMode] = useState<'google' | 'testimonials'>('google');
   const [archFilter, setArchFilter] = useState<string>('all');
@@ -387,14 +399,29 @@ export function ReviewAndTestimonialStylePicker({
             structures × 10 palettes) with optional color overrides.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={savingSettings}
-          onClick={() => onSaveSettings(settings)}
-          className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
-        >
-          {savingSettings ? 'Saving...' : 'Save Review Styles'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onJumpToColorSection && (
+            <button
+              type="button"
+              onClick={() =>
+                onJumpToColorSection(
+                  subMode === 'google' ? 'google_reviews_colors' : 'testimonials_colors',
+                )
+              }
+              className="px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:border-[#7A241D] rounded-md whitespace-nowrap cursor-pointer"
+            >
+              Change / Set Color →
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={() => onSaveSettings(settings)}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+          >
+            {savingSettings ? 'Saving...' : 'Save Review Styles'}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -746,7 +773,8 @@ export function FooterStudioAndBuilderTab({
   savingSettings,
   onUploadImage,
   uploadingTarget,
-}: FooterStudioProps) {
+  onJumpToColorSection,
+}: FooterStudioProps & {onJumpToColorSection?: (sectionId: string) => void}) {
   const [archFilter, setArchFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [newRowCols, setNewRowCols] = useState<1 | 2 | 3 | 4 | 5 | 6>(4);
@@ -844,14 +872,25 @@ export function FooterStudioAndBuilderTab({
             and embed videos, uploaded pictures, social logos, newsletter forms, or shortcodes.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={savingSettings}
-          onClick={() => onSaveSettings(settings)}
-          className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
-        >
-          {savingSettings ? 'Saving Footer...' : 'Save Footer Design'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onJumpToColorSection && (
+            <button
+              type="button"
+              onClick={() => onJumpToColorSection('header_footer')}
+              className="px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:border-[#7A241D] rounded-md whitespace-nowrap cursor-pointer"
+            >
+              Change Footer &amp; Link Colors →
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={() => onSaveSettings(settings)}
+            className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer shrink-0"
+          >
+            {savingSettings ? 'Saving Footer...' : 'Save Footer Design'}
+          </button>
+        </div>
       </div>
 
       {/* 1. 100 Footer Styles Browser */}

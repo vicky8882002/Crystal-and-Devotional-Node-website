@@ -1,5 +1,6 @@
 import {
   Check,
+  Copy,
   Download,
   Edit3,
   FileSpreadsheet,
@@ -14,6 +15,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Star,
   Tag,
   Trash2,
@@ -22,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
+import {readFileAsTextSafe} from '../../lib/safeFileRead';
 import {
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_SHIPPING_METHODS,
@@ -384,7 +387,7 @@ export function OrdersExtendedManager({
     if (!file) return;
     onError('');
     try {
-      const csvText = await file.text();
+      const csvText = await readFileAsTextSafe(file);
       const res = await fetch('/api/admin/orders/import.csv', {
         method: 'POST',
         headers: {
@@ -400,6 +403,8 @@ export function OrdersExtendedManager({
       }
       await onRefresh();
       onFeedback(`Orders CSV processed: ${data.created || 0} created, ${data.updated || 0} corrected/updated.`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to read CSV file.');
     } finally {
       e.target.value = '';
     }
@@ -507,6 +512,52 @@ export function OrdersExtendedManager({
     }
   }
 
+  async function handleDuplicateOrder(order: Order) {
+    setBusyId(`dup-${order.id}`);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/duplicate`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        onError(data.error || 'Could not duplicate order.');
+        return;
+      }
+      await onRefresh();
+      onFeedback(`Duplicated order ${order.orderNumber} as ${data.order.orderNumber}.`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleVerifyUpiPayment(order: Order, nextStatus: 'verified' | 'rejected') {
+    setBusyId(`upi-${order.id}`);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/verify-upi`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({paymentVerificationStatus: nextStatus}),
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        onError(data.error || 'Could not update UPI verification status.');
+        return;
+      }
+      await onRefresh();
+      onFeedback(
+        `BHIM UPI payment for ${order.orderNumber} marked ${nextStatus === 'verified' ? 'Verified' : 'Rejected'}.`,
+      );
+    } finally {
+      setBusyId('');
+    }
+  }
+
   const filteredOrders = orders.filter((o) => {
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
     if (!search.trim()) return true;
@@ -603,7 +654,7 @@ export function OrdersExtendedManager({
             <input required placeholder="Devotee Full Name *" value={manName} onChange={(e) => setManName(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input required placeholder="Phone (+91 or country) *" value={manPhone} onChange={(e) => setManPhone(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input type="email" placeholder="Customer Email (optional)" value={manEmail} onChange={(e) => setManEmail(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
-            <input placeholder="Gotra / Sankalp Puja Note" value={manGotra} onChange={(e) => setManGotra(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
+            <input placeholder="Order Comment / Specific Requirement" value={manGotra} onChange={(e) => setManGotra(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input required placeholder="Street Address *" value={manAddress} onChange={(e) => setManAddress(e.target.value)} className="sm:col-span-2 px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input required placeholder="City *" value={manCity} onChange={(e) => setManCity(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
             <input placeholder="State" value={manState} onChange={(e) => setManState(e.target.value)} className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
@@ -807,6 +858,16 @@ export function OrdersExtendedManager({
                         <MessageSquarePlus className="w-3.5 h-3.5" />
                         <span>Notes ({order.notes?.length || 0})</span>
                       </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === `dup-${order.id}`}
+                        onClick={() => void handleDuplicateOrder(order)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Duplicate</span>
+                      </button>
                     </>
                   )}
 
@@ -896,8 +957,62 @@ export function OrdersExtendedManager({
                   </p>
                   {order.gotraNote && (
                     <p className="mt-1 text-[#7A241D]">
-                      <strong>Sankalp / Gotra:</strong> {order.gotraNote}
+                      <strong>Order Comment / Requirement:</strong> {order.gotraNote}
                     </p>
+                  )}
+                  {(order.upiTransactionId || order.upiAppUsed || order.paymentGatewayId === 'upi_direct') && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#1F1A16] flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#7A241D]" />
+                          BHIM UPI Verification:{' '}
+                          <span
+                            className={
+                              order.paymentVerificationStatus === 'verified'
+                                ? 'text-[#2E6F40]'
+                                : order.paymentVerificationStatus === 'rejected'
+                                  ? 'text-[#B91C1C]'
+                                  : 'text-[#9A6F26]'
+                            }
+                          >
+                            {order.paymentVerificationStatus === 'verified'
+                              ? 'Verified'
+                              : order.paymentVerificationStatus === 'rejected'
+                                ? 'Rejected'
+                                : 'Pending Verification (Within 24h)'}
+                          </span>
+                        </span>
+                        {canModifyOrders && order.paymentVerificationStatus !== 'verified' && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busyId === `upi-${order.id}`}
+                              onClick={() => void handleVerifyUpiPayment(order, 'verified')}
+                              className="px-2 py-1 text-[11px] font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
+                            >
+                              Verify UPI
+                            </button>
+                            {order.paymentVerificationStatus !== 'rejected' && (
+                              <button
+                                type="button"
+                                disabled={busyId === `upi-${order.id}`}
+                                onClick={() => void handleVerifyUpiPayment(order, 'rejected')}
+                                className="px-2 py-1 text-[11px] font-semibold text-[#7A241D] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#4A3F35]">
+                        {order.upiAppUsed ? `App: ${order.upiAppUsed} · ` : ''}
+                        UTR / Txn ID:{' '}
+                        <span className="font-mono-tabular font-semibold">
+                          {order.upiTransactionId || 'Not submitted'}
+                        </span>
+                      </p>
+                    </div>
                   )}
                   {order.shippingZoneName && (
                     <p className="mt-1 text-[#6B5E52]">
@@ -1495,12 +1610,58 @@ export function ReviewsManagerTab({
     }
   }
 
-  function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
+  async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setImportText(String(reader.result || ''));
-    reader.readAsText(file);
+    try {
+      const content = await readFileAsTextSafe(file);
+      setImportText(content);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not read review file.');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleDuplicateReview(rev: ProductReview) {
+    setBusyId(rev.id);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/reviews/${encodeURIComponent(rev.id)}/duplicate`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {review?: ProductReview; error?: string};
+      if (!res.ok || !data.review) {
+        onError(data.error || 'Could not duplicate review.');
+        return;
+      }
+      await onRefreshReviews();
+      onFeedback(`Duplicated review by ${rev.customerName}.`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSendDueReviewEmails() {
+    setBusyId('due-10d');
+    onError('');
+    try {
+      const res = await fetch('/api/admin/reviews/send-due-invitations', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {dispatchedCount?: number; error?: string};
+      if (!res.ok) {
+        onError(data.error || 'Could not dispatch 10-day delivery review emails.');
+        return;
+      }
+      onFeedback(
+        `Sent ${data.dispatchedCount || 0} 10-day post-delivery 30-min magic-link review email(s).`,
+      );
+    } finally {
+      setBusyId('');
+    }
   }
 
   async function handleSaveQuestionReply(q: ProductQuestion, statusOverride?: 'published' | 'pending') {
@@ -1641,6 +1802,15 @@ export function ReviewsManagerTab({
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            disabled={busyId === 'due-10d'}
+            onClick={() => void handleSendDueReviewEmails()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#FAF7F2] border border-[#CDBEAA] hover:border-[#7A241D] text-[#1F1A16] rounded-md whitespace-nowrap cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5 text-[#7A241D]" />
+            <span>{busyId === 'due-10d' ? 'Sending...' : 'Send Due 10-Day Review Emails'}</span>
           </button>
           <button
             type="button"
@@ -2244,6 +2414,15 @@ export function ReviewsManagerTab({
                     Unpublish
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busyId === rev.id}
+                  onClick={() => void handleDuplicateReview(rev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1F1A16] border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Duplicate</span>
+                </button>
                 <button
                   type="button"
                   disabled={busyId === rev.id}

@@ -17,6 +17,7 @@ import type {CSSProperties, ReactNode} from 'react';
 import type {
   BrandLogoPreset,
   BrandLogoStyleConfig,
+  LogoCustomColorsConfig,
   MenuIconKey,
 } from '../lib/storeTypes.ts';
 import {DEFAULT_BRAND_LOGO_STYLE, resolveFontStack} from '../lib/themeAndBuilder.ts';
@@ -81,6 +82,7 @@ export function BrandLogoMark({
   imageSizePx,
   imageWidthPx,
   iconSizePx,
+  logoColors,
 }: {
   logoUrl?: string;
   logoPreset?: BrandLogoPreset;
@@ -89,33 +91,65 @@ export function BrandLogoMark({
   imageSizePx?: number;
   imageWidthPx?: number;
   iconSizePx?: number;
+  logoColors?: LogoCustomColorsConfig;
 }) {
   const dim = size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
+  const useCustomLogoFrame = Boolean(logoColors?.customColorsEnabled);
+  const borderCol =
+    logoColors?.imageBorderColor && logoColors.imageBorderColor !== 'transparent'
+      ? logoColors.imageBorderColor
+      : '';
+  const logoFrameStyle: CSSProperties | undefined = useCustomLogoFrame
+    ? {
+        backgroundColor: logoColors?.imageBgColor || 'transparent',
+        borderColor: borderCol || 'transparent',
+        borderWidth: borderCol ? '1px' : '0px',
+        borderStyle: borderCol ? 'solid' : 'none',
+        borderRadius: `${logoColors?.imageRoundedPx ?? 6}px`,
+        padding: `${logoColors?.imagePaddingPx ?? 0}px`,
+      }
+    : undefined;
   if (logoUrl && logoUrl.trim()) {
     const hasCustomImgPx = typeof imageSizePx === 'number' && imageSizePx > 0;
     const hasCustomWidthPx = typeof imageWidthPx === 'number' && imageWidthPx > 0;
     return (
-      <img
-        src={logoUrl}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        style={
-          hasCustomImgPx || hasCustomWidthPx
-            ? {
-                height: `${hasCustomImgPx ? imageSizePx : 40}px`,
-                width: hasCustomWidthPx ? `${imageWidthPx}px` : 'auto',
-                maxWidth: hasCustomWidthPx
-                  ? `${imageWidthPx}px`
-                  : `${Math.max(Math.round((imageSizePx || 40) * 4.5), 180)}px`,
-              }
-            : undefined
-        }
-        className={
-          hasCustomImgPx || hasCustomWidthPx
-            ? 'rounded-md object-contain shrink-0'
-            : `${dim} rounded-md object-contain border border-[#E4D9C8] bg-[#FAF7F2] shrink-0`
-        }
-      />
+      <span
+        style={logoFrameStyle}
+        className="inline-flex items-center justify-center shrink-0 relative overflow-hidden"
+      >
+        <img
+          src={logoUrl}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          style={
+            hasCustomImgPx || hasCustomWidthPx
+              ? {
+                  height: `${hasCustomImgPx ? imageSizePx : 40}px`,
+                  width: hasCustomWidthPx ? `${imageWidthPx}px` : 'auto',
+                  maxWidth: hasCustomWidthPx
+                    ? `${imageWidthPx}px`
+                    : `${Math.max(Math.round((imageSizePx || 40) * 4.5), 180)}px`,
+                }
+              : undefined
+          }
+          className={
+            hasCustomImgPx || hasCustomWidthPx
+              ? 'rounded-md object-contain shrink-0'
+              : `${dim} rounded-md object-contain ${useCustomLogoFrame ? '' : 'border border-[#E4D9C8] bg-[#FAF7F2]'} shrink-0`
+          }
+        />
+        {useCustomLogoFrame && logoColors?.imageTintColor ? (
+          <span
+            aria-hidden="true"
+            style={{
+              backgroundColor: logoColors.imageTintColor,
+              mixBlendMode: 'multiply',
+              opacity: 0.22,
+            }}
+            className="absolute inset-0 pointer-events-none"
+          />
+        ) : null}
+      </span>
     );
   }
 
@@ -189,6 +223,7 @@ export function BrandLockup({
   brandLogoUrl,
   brandLogoPreset = 'lotus',
   logoStyle,
+  logoColors,
   defaultTitleColor,
   defaultSubtextColor,
   compact = false,
@@ -199,6 +234,7 @@ export function BrandLockup({
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
   logoStyle?: BrandLogoStyleConfig;
+  logoColors?: LogoCustomColorsConfig;
   defaultTitleColor?: string;
   defaultSubtextColor?: string;
   compact?: boolean;
@@ -273,6 +309,7 @@ export function BrandLockup({
       imageSizePx={imagePx}
       imageWidthPx={imageWidthPx}
       iconSizePx={iconPx}
+      logoColors={logoColors}
     />
   );
 
@@ -789,7 +826,10 @@ export function SacredShowcaseHeader({
             {eyebrow}
           </p>
           <h2
-            style={{color: 'var(--theme-cat-title-color, var(--theme-h2-color, #1F1A16))'}}
+            style={{
+              color: 'var(--theme-cat-title-color, var(--theme-h2-color, #1F1A16))',
+              fontSize: 'var(--typo-category-title-size, 28px)',
+            }}
             className="font-display text-2xl sm:text-4xl lg:text-[42px] font-semibold leading-tight [text-wrap:balance] break-words"
           >
             {title}
@@ -802,7 +842,10 @@ export function SacredShowcaseHeader({
 
       {subtitle && (
         <p
-          style={{color: 'var(--theme-cat-subtitle-color, var(--theme-muted-color, #6B5E52))'}}
+          style={{
+            color: 'var(--theme-cat-subtitle-color, var(--theme-muted-color, #6B5E52))',
+            fontSize: 'var(--typo-category-subtitle-size, 14px)',
+          }}
           className="text-sm max-w-2xl mx-auto leading-relaxed px-2"
         >
           {subtitle}

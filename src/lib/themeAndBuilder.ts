@@ -2,6 +2,7 @@ import type {
   BannerBlock,
   BrandLogoStyleConfig,
   ButtonCustomColorsConfig,
+  CartCustomColorsConfig,
   CategoryBannerRow,
   CategoryHighlight,
   EcommerceMenuPresetId,
@@ -15,13 +16,62 @@ import type {
   HomepageContent,
   HomepageSectionItem,
   LayoutSpacingConfig,
+  LogoCustomColorsConfig,
   MenuItemConfig,
   MultiSellerConfig,
+  ProductDescriptionColorsConfig,
   ProductPageColorOverrideConfig,
   SocialPlatform,
   ThemeTypographyAndColorConfig,
   TopHeaderCmsConfig,
+  TypographySizesConfig,
 } from './storeTypes.ts';
+
+export { DEFAULT_UPI_DIRECT_CONFIG } from './storeTypes.ts';
+
+export const DEFAULT_CART_COLORS_CONFIG: CartCustomColorsConfig = {
+  customColorsEnabled: false,
+  bgColor: '#FAF7F2',
+  surfaceBgColor: '#FFFFFF',
+  textColor: '#1F1A16',
+  mutedTextColor: '#6B5E52',
+  borderColor: '#E4D9C8',
+  accentColor: '#7A241D',
+  buttonBgColor: '#7A241D',
+  buttonTextColor: '#FAF7F2',
+  badgeBgColor: '#7A241D',
+  badgeTextColor: '#FAF7F2',
+};
+
+export const DEFAULT_LOGO_COLORS_CONFIG: LogoCustomColorsConfig = {
+  customColorsEnabled: false,
+  imageTintColor: '',
+  imageBgColor: 'transparent',
+  imageBorderColor: 'transparent',
+  imagePaddingPx: 0,
+  imageRoundedPx: 6,
+};
+
+export const DEFAULT_TYPOGRAPHY_SIZES_CONFIG: TypographySizesConfig = {
+  h1SizePx: 44,
+  h2SizePx: 30,
+  bodySizePx: 15,
+  categoryTitleSizePx: 28,
+  categorySubtitleSizePx: 14,
+  productTitleSizePx: 17,
+  productPriceSizePx: 16,
+  productDescSizePx: 14,
+};
+
+export const DEFAULT_PRODUCT_DESC_COLORS_CONFIG: ProductDescriptionColorsConfig = {
+  customColorsEnabled: false,
+  bgColor: '#FAF7F2',
+  surfaceBgColor: '#FFFFFF',
+  textColor: '#1F1A16',
+  mutedTextColor: '#6B5E52',
+  accentColor: '#7A241D',
+  borderColor: '#E4D9C8',
+};
 
 export const DEFAULT_BRAND_LOGO_STYLE: BrandLogoStyleConfig = {
   displayMode: 'icon_with_text',
@@ -93,6 +143,25 @@ export function getEffectiveCategoryBannerRows(cat: CategoryHighlight): Category
     });
   }
   return rows;
+}
+
+export function getEffectiveAllOfferingsRows(homepage: HomepageContent): CategoryBannerRow[] {
+  if (Array.isArray(homepage.allSplitRows) && homepage.allSplitRows.length > 0) {
+    return homepage.allSplitRows;
+  }
+  const pair = [homepage.allSplitLeftBanner, homepage.allSplitRightBanner].filter(
+    (b): b is BannerBlock => Boolean(b),
+  );
+  if (pair.length === 0) return [];
+  return [
+    {
+      id: 'all-offerings-row-default',
+      layout: pair.length >= 2 ? '1/2' : '1/1',
+      fullScreen: false,
+      enabled: true,
+      banners: pair,
+    },
+  ];
 }
 
 export const DEFAULT_LAYOUT_SPACING: LayoutSpacingConfig = {
@@ -168,6 +237,14 @@ export const DEFAULT_THEME_CONFIG: ThemeTypographyAndColorConfig = {
   storyBannerBgColor: '#FFFFFF',
   storyBannerEyebrowColor: '#9A6F26',
   storyBannerBodyColor: '#4A3F35',
+  testimonialBgColor: '#F3ECE1',
+  testimonialCardBgColor: '#FFFFFF',
+  testimonialTextColor: '#1F1A16',
+  testimonialAccentColor: '#7A241D',
+  productDescBgColor: '#FAF7F2',
+  productDescTextColor: '#1F1A16',
+  productDescAccentColor: '#7A241D',
+  productDescBorderColor: '#E4D9C8',
   primaryBtnBgColor: '#7A241D',
   primaryBtnTextColor: '#FAF7F2',
   secondaryBtnBgColor: '#FAF7F2',
@@ -337,6 +414,14 @@ export const THEME_COLOR_OVERRIDE_KEYS: ThemeStringField[] = [
   'storyBannerBgColor',
   'storyBannerEyebrowColor',
   'storyBannerBodyColor',
+  'testimonialBgColor',
+  'testimonialCardBgColor',
+  'testimonialTextColor',
+  'testimonialAccentColor',
+  'productDescBgColor',
+  'productDescTextColor',
+  'productDescAccentColor',
+  'productDescBorderColor',
   'primaryBtnBgColor',
   'primaryBtnTextColor',
   'secondaryBtnBgColor',

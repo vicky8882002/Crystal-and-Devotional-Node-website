@@ -11,11 +11,12 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Star,
   Store,
   Trash2,
   User,
 } from 'lucide-react';
-import {useCallback, useEffect, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {
   formatCurrency,
   type CurrencyCode,
@@ -23,6 +24,7 @@ import {
   type CustomerProfile,
   type OAuthProviderId,
   type Order,
+  type ProductReview,
 } from '../lib/storeTypes.ts';
 import {OAUTH_PROVIDER_META, formatAuthProviderLabel} from '../lib/oauthMeta.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
@@ -35,6 +37,9 @@ interface CustomerAccountPageProps {
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
   initialPortalMode?: 'customer' | 'seller';
+  reviewToken?: string;
+  reviewOrderNumber?: string;
+  onSelectProduct?: (slug: string) => void;
   onChangePortalMode?: (mode: 'customer' | 'seller') => void;
   multiSellerEnabled?: boolean;
   categories?: string[];
@@ -74,6 +79,9 @@ export function CustomerAccountPage({
   currency,
   rates,
   initialPortalMode = 'customer',
+  reviewToken = '',
+  reviewOrderNumber = '',
+  onSelectProduct,
   onChangePortalMode,
   multiSellerEnabled = false,
   categories = [],
@@ -81,6 +89,9 @@ export function CustomerAccountPage({
   onLogout,
 }: CustomerAccountPageProps) {
   const [portalMode, setPortalMode] = useState<'customer' | 'seller'>(initialPortalMode);
+  const [accountTab, setAccountTab] = useState<'overview' | 'reviews'>(
+    reviewToken ? 'reviews' : 'overview',
+  );
   const [view, setView] = useState<AuthView>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -101,6 +112,20 @@ export function CustomerAccountPage({
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [myReviews, setMyReviews] = useState<ProductReview[]>([]);
+  const [activeMagicToken, setActiveMagicToken] = useState(reviewToken);
+  const [magicBanner, setMagicBanner] = useState<{
+    ok?: string;
+    err?: string;
+    orderNumber?: string;
+  } | null>(null);
+  const attemptedMagicRef = useRef<string>('');
+  const [revDrafts, setRevDrafts] = useState<
+    Record<
+      string,
+      {rating: number; title: string; comment: string; busy?: boolean; err?: string; ok?: string}
+    >
+  >({});
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([]);
   const [addrLabel, setAddrLabel] = useState('Home');
   const [addrName, setAddrName] = useState('');
@@ -153,8 +178,13 @@ export function CustomerAccountPage({
       }),
     ]);
     if (meRes.ok) {
-      const data = (await meRes.json()) as {user?: CustomerProfile; orders?: Order[]};
+      const data = (await meRes.json()) as {
+        user?: CustomerProfile;
+        orders?: Order[];
+        reviews?: ProductReview[];
+      };
       setOrders(data.orders || []);
+      setMyReviews(data.reviews || []);
       if (data.user) {
         onAuthSuccess(token, data.user);
       }
@@ -178,6 +208,55 @@ export function CustomerAccountPage({
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
+
+  // 10-Day Post-Delivery Magic Review Auto-Login (30-min / 3-visit / expires after 1st review)
+  useEffect(() => {
+    const tok = (reviewToken || '').trim();
+    if (!tok || attemptedMagicRef.current === tok) return;
+    attemptedMagicRef.current = tok;
+    setActiveMagicToken(tok);
+    setAccountTab('reviews');
+    let cancelled = false;
+
+    fetch('/api/auth/review-magic-login', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token: tok}),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          user?: CustomerProfile;
+          orderNumber?: string;
+          remainingMinutes?: number;
+          remainingChances?: number;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (!res.ok || !data.token || !data.user) {
+          const msg = data.error || 'This review invitation link has expired.';
+          setMagicBanner({err: msg});
+          setErrorMsg(msg);
+          return;
+        }
+        setMagicBanner({
+          orderNumber: data.orderNumber,
+          ok: `Auto-signed in to review Order ${data.orderNumber || reviewOrderNumber || ''}. Window: ${data.remainingMinutes ?? 30} min remaining (${data.remainingChances ?? 2} extra email open(s) left). This link expires automatically after you submit your first review.`,
+        });
+        setErrorMsg('');
+        onAuthSuccess(data.token, data.user);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMagicBanner({err: 'Could not verify review invitation link. Please sign in manually.'});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reviewToken, reviewOrderNumber]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Listen for Google / Microsoft OAuth popup callback messages
   useEffect(() => {
@@ -618,6 +697,118 @@ export function CustomerAccountPage({
     }
   }
 
+  const reviewableProducts = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        productId: string;
+        productName: string;
+        orderNumber: string;
+        orderStatus: string;
+        orderedAt: string;
+      }
+    >();
+    for (const ord of orders) {
+      if (ord.status === 'cancelled' || ord.status === 'failed') continue;
+      for (const it of ord.items || []) {
+        if (!it.productId || it.isFreeGift) continue;
+        if (!map.has(it.productId)) {
+          map.set(it.productId, {
+            productId: it.productId,
+            productName: it.productName,
+            orderNumber: ord.orderNumber,
+            orderStatus: ord.status,
+            orderedAt: ord.createdAt,
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [orders]);
+
+  async function handleAccountReviewSubmit(
+    e: FormEvent,
+    productId: string,
+    orderNumber: string,
+  ) {
+    e.preventDefault();
+    const draft = revDrafts[productId] || {rating: 5, title: '', comment: ''};
+    if (!draft.comment.trim()) {
+      setRevDrafts((prev) => ({
+        ...prev,
+        [productId]: {...draft, err: 'Please write your review comment before submitting.'},
+      }));
+      return;
+    }
+    setRevDrafts((prev) => ({
+      ...prev,
+      [productId]: {...draft, busy: true, err: '', ok: ''},
+    }));
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productId,
+          orderNumber,
+          verificationToken: activeMagicToken || undefined,
+          customerName: user?.name,
+          customerEmail: user?.email,
+          rating: draft.rating || 5,
+          title: draft.title.trim(),
+          comment: draft.comment.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        review?: ProductReview;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setRevDrafts((prev) => ({
+          ...prev,
+          [productId]: {
+            ...draft,
+            busy: false,
+            err: data.error || 'Could not submit review.',
+          },
+        }));
+        if (res.status === 409) {
+          void loadOrders();
+        }
+        return;
+      }
+      if (data.review) {
+        setMyReviews((prev) => [data.review!, ...prev.filter((r) => r.productId !== productId)]);
+      }
+      if (activeMagicToken) {
+        setActiveMagicToken('');
+        setMagicBanner({
+          ok: 'Review submitted! Your 1-time email auto-login link has now expired for security.',
+        });
+      }
+      setRevDrafts((prev) => ({
+        ...prev,
+        [productId]: {
+          rating: 5,
+          title: '',
+          comment: '',
+          busy: false,
+          ok: data.message || 'Your review has been submitted.',
+        },
+      }));
+    } catch {
+      setRevDrafts((prev) => ({
+        ...prev,
+        [productId]: {...draft, busy: false, err: 'Network error submitting review.'},
+      }));
+    }
+  }
+
   const portalSwitcher = multiSellerEnabled ? (
     <div className="max-w-md mx-auto mb-6 flex border border-[#E4D9C8] rounded-lg p-1 bg-white">
       <button
@@ -686,6 +877,222 @@ export function CustomerAccountPage({
             <span>Sign Out</span>
           </button>
         </div>
+
+        {/* Account Section Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#E4D9C8] pb-3">
+          <button
+            type="button"
+            onClick={() => setAccountTab('overview')}
+            className={`px-4 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              accountTab === 'overview'
+                ? 'bg-[#7A241D] text-white'
+                : 'bg-white text-[#4A3F35] border border-[#E4D9C8] hover:border-[#9A6F26]'
+            }`}
+          >
+            Orders, Addresses &amp; Security ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccountTab('reviews')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              accountTab === 'reviews'
+                ? 'bg-[#7A241D] text-white'
+                : 'bg-white text-[#4A3F35] border border-[#E4D9C8] hover:border-[#9A6F26]'
+            }`}
+          >
+            <Star className="w-3.5 h-3.5" />
+            <span>Product Reviews ({reviewableProducts.length})</span>
+          </button>
+        </div>
+
+        {magicBanner?.ok && (
+          <div className="p-4 rounded-xl bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-xs text-[#2E6F40] font-medium">
+            {magicBanner.ok}
+          </div>
+        )}
+        {magicBanner?.err && (
+          <div className="p-4 rounded-xl bg-[#7A241D]/10 border border-[#7A241D]/30 text-xs text-[#7A241D] font-medium">
+            {magicBanner.err}
+          </div>
+        )}
+
+        {accountTab === 'reviews' ? (
+          <section className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 space-y-5">
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                Write Verified Product Reviews
+              </h2>
+              <p className="text-xs text-[#6B5E52] mt-1">
+                Submit one verified review per purchased item. Once a review is submitted for a
+                product, it is locked and cannot be edited or resubmitted.
+              </p>
+            </div>
+
+            {reviewableProducts.length === 0 ? (
+              <div className="p-6 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] text-sm text-[#6B5E52]">
+                No eligible purchased products found on your account yet. Place an order with{' '}
+                <strong>{user.email}</strong> to unlock verified buyer reviews.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {reviewableProducts.map((item) => {
+                  const existing = myReviews.find((r) => r.productId === item.productId);
+                  const draft = revDrafts[item.productId] || {
+                    rating: 5,
+                    title: '',
+                    comment: '',
+                  };
+                  return (
+                    <div
+                      key={item.productId}
+                      className="p-5 rounded-xl border border-[#E4D9C8] bg-[#FAF7F2] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-display text-lg font-semibold text-[#1F1A16]">
+                            {item.productName}
+                          </p>
+                          <p className="text-[11px] text-[#6B5E52]">
+                            Order {item.orderNumber} · Status:{' '}
+                            <span className="capitalize font-semibold">{item.orderStatus}</span>
+                          </p>
+                        </div>
+                        {onSelectProduct && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(item.productId)}
+                            className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                          >
+                            View Product
+                          </button>
+                        )}
+                      </div>
+
+                      {existing ? (
+                        <div className="p-4 rounded-lg bg-white border border-[#2E6F40]/30 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#7A241D]">
+                              <ShieldCheck className="w-4 h-4 text-[#2E6F40]" />
+                              Your review is already submitted.
+                            </span>
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F3ECE1] text-[#4A3F35] capitalize">
+                              {existing.status}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex text-[#F59E0B]">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3.5 h-3.5 ${
+                                    s <= existing.rating ? 'fill-current' : 'opacity-25'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="text-xs font-bold text-[#1F1A16]">
+                              {existing.title}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#4A3F35] leading-relaxed">
+                            {existing.comment}
+                          </p>
+                        </div>
+                      ) : (
+                        <form
+                          onSubmit={(e) =>
+                            void handleAccountReviewSubmit(e, item.productId, item.orderNumber)
+                          }
+                          className="p-4 rounded-lg bg-white border border-[#E4D9C8] space-y-3"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                Star Rating *
+                              </label>
+                              <select
+                                value={draft.rating}
+                                onChange={(e) =>
+                                  setRevDrafts((prev) => ({
+                                    ...prev,
+                                    [item.productId]: {
+                                      ...draft,
+                                      rating: Number(e.target.value),
+                                    },
+                                  }))
+                                }
+                                className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              >
+                                <option value={5}>5 Stars — Excellent</option>
+                                <option value={4}>4 Stars — Very Good</option>
+                                <option value={3}>3 Stars — Good</option>
+                                <option value={2}>2 Stars — Fair</option>
+                                <option value={1}>1 Star — Needs Improvement</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                                Review Headline
+                              </label>
+                              <input
+                                type="text"
+                                value={draft.title}
+                                onChange={(e) =>
+                                  setRevDrafts((prev) => ({
+                                    ...prev,
+                                    [item.productId]: {...draft, title: e.target.value},
+                                  }))
+                                }
+                                placeholder="Genuine quality & great packaging"
+                                className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#4A3F35] mb-1">
+                              Your Review *
+                            </label>
+                            <textarea
+                              required
+                              rows={3}
+                              value={draft.comment}
+                              onChange={(e) =>
+                                setRevDrafts((prev) => ({
+                                  ...prev,
+                                  [item.productId]: {...draft, comment: e.target.value},
+                                }))
+                              }
+                              placeholder="Share your honest experience with this product..."
+                              className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                            />
+                          </div>
+                          {draft.err && (
+                            <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 px-3 py-2 rounded font-medium">
+                              {draft.err}
+                            </p>
+                          )}
+                          {draft.ok && (
+                            <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 px-3 py-2 rounded font-medium">
+                              {draft.ok}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={Boolean(draft.busy)}
+                            className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer disabled:opacity-60"
+                          >
+                            {draft.busy ? 'Submitting...' : 'Submit Verified Review'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
 
         {/* Authenticator App (2FA) Security Card */}
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 sm:p-8 space-y-4">
@@ -1092,6 +1499,8 @@ export function CustomerAccountPage({
             </div>
           )}
         </div>
+          </>
+        )}
       </main>
     );
   }

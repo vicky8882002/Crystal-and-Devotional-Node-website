@@ -5,6 +5,7 @@ import {
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   resolveProductOfferDisplay,
+  type CartCustomColorsConfig,
   type CartItem,
   type CurrencyCode,
   type Product,
@@ -21,6 +22,7 @@ interface CartDrawerProps {
   rates: Record<CurrencyCode, number>;
   cartWidgetStyleId?: number;
   buttonStyleId?: number;
+  cartColors?: CartCustomColorsConfig;
   storefrontShipping?: StorefrontShippingDisplayConfig;
   onClose: () => void;
   onUpdateQty: (
@@ -41,6 +43,7 @@ export function CartDrawer({
   currency,
   rates,
   cartWidgetStyleId = 1,
+  cartColors,
   storefrontShipping,
   onClose,
   onUpdateQty,
@@ -51,7 +54,24 @@ export function CartDrawer({
   if (!open || typeof document === 'undefined') return null;
 
   const cartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
-  const pal = cartStyle.palette;
+  const pal =
+    cartColors?.customColorsEnabled
+      ? {
+          bg: cartColors.bgColor || cartStyle.palette.bg,
+          surface: cartColors.surfaceBgColor || cartStyle.palette.surface,
+          text: cartColors.textColor || cartStyle.palette.text,
+          muted: cartColors.mutedTextColor || cartStyle.palette.muted,
+          accent: cartColors.accentColor || cartStyle.palette.accent,
+          accentText: cartColors.buttonTextColor || cartStyle.palette.accentText,
+          border: cartColors.borderColor || cartStyle.palette.border,
+          btnBg: cartColors.buttonBgColor || cartColors.accentColor || cartStyle.palette.accent,
+          btnFg: cartColors.buttonTextColor || cartStyle.palette.accentText,
+        }
+      : {
+          ...cartStyle.palette,
+          btnBg: cartStyle.palette.accent,
+          btnFg: cartStyle.palette.accentText,
+        };
   const isRight = cartStyle.archetype.drawerSide === 'right';
   const cardPad = cartStyle.archetype.drawerCardStyle === 'compact' ? 'p-2.5' : 'p-3.5';
   const cardShadow = cartStyle.archetype.drawerCardStyle === 'elevated' ? 'shadow-md' : '';
@@ -217,11 +237,14 @@ export function CartDrawer({
                   style={{backgroundColor: pal.surface, borderColor: pal.border}}
                   className={`border rounded-lg ${cardPad} ${cardShadow} flex gap-3.5`}
                 >
-                  <div className="w-20 h-20 rounded bg-[#F3ECE1] overflow-hidden shrink-0">
+                  <div
+                    style={{borderColor: pal.border}}
+                    className="w-20 h-20 rounded bg-[#FAF7F2] border overflow-hidden shrink-0 store-fit-frame"
+                  >
                     <ResilientImage
                       src={displayImage}
                       alt={product.name}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
@@ -311,12 +334,12 @@ export function CartDrawer({
                 >
                   <div
                     style={{borderColor: pal.border}}
-                    className="w-12 h-12 rounded overflow-hidden shrink-0 border"
+                    className="w-12 h-12 rounded bg-[#FAF7F2] overflow-hidden shrink-0 border store-fit-frame"
                   >
                     <ResilientImage
                       src={row.offerProduct.imageUrl}
                       alt={row.offerProduct.name}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
@@ -363,11 +386,16 @@ export function CartDrawer({
                       }}
                       className="flex items-center gap-2.5 border rounded-lg p-2.5"
                     >
-                      <ResilientImage
-                        src={cs.imageUrl}
-                        alt={cs.name}
-                        className="w-11 h-11 rounded object-cover shrink-0"
-                      />
+                      <div
+                        style={{borderColor: pal.border}}
+                        className="w-11 h-11 rounded border bg-[#FAF7F2] overflow-hidden shrink-0 store-fit-frame"
+                      >
+                        <ResilientImage
+                          src={cs.imageUrl}
+                          alt={cs.name}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
                       <div className="flex-1 min-w-0">
                         <p style={{color: pal.text}} className="text-xs font-semibold truncate">
                           {cs.name}
@@ -419,7 +447,12 @@ export function CartDrawer({
                 onClose();
                 onGoToCartPage();
               }}
-              className="store-btn-primary store-btn-checkout w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
+              style={
+                cartColors?.customColorsEnabled
+                  ? {backgroundColor: pal.btnBg, color: pal.btnFg, borderColor: pal.btnBg}
+                  : undefined
+              }
+              className="store-btn-primary store-btn-checkout store-cart-btn w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
             >
               <span>Proceed to Cart &amp; Checkout</span>
               <ArrowRight className="w-4 h-4" />

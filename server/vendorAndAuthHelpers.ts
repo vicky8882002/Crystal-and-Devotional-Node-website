@@ -1209,6 +1209,9 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
       (split.fulfillmentStatus === 'shipped' || split.fulfillmentStatus === 'delivered')
     ) {
       order.status = split.fulfillmentStatus;
+      if (split.fulfillmentStatus === 'delivered' && !order.deliveredAt) {
+        order.deliveredAt = new Date().toISOString();
+      }
       order.updatedAt = new Date().toISOString();
     }
     saveDatabase(db);

@@ -61,6 +61,7 @@ const EMPTY_PAGE: Partial<CmsPostPage> = {
   id: '',
   title: '',
   slug: '',
+  customPermalink: '',
   type: 'page',
   status: 'published',
   excerpt: '',
@@ -161,6 +162,26 @@ export function CmsPagesAndPostsTab({
       if (form.id === id) setForm(EMPTY_PAGE);
       await onRefreshPages();
       onFeedback('CMS Page/Post deleted.');
+    }
+  }
+
+  async function handleDuplicatePage(pg: CmsPostPage) {
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/pages/${encodeURIComponent(pg.id)}/duplicate`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {page?: CmsPostPage; error?: string};
+      if (!res.ok || !data.page) {
+        onError(data.error || 'Could not duplicate CMS page.');
+        return;
+      }
+      await onRefreshPages();
+      setForm(data.page);
+      onFeedback(`Duplicated "${pg.title}" as "${data.page.title}".`);
+    } catch {
+      onError('Network error duplicating CMS page.');
     }
   }
 
@@ -589,19 +610,32 @@ export function CmsPagesAndPostsTab({
                 <button
                   type="button"
                   onClick={() => setForm(pg)}
-                  className="text-left flex-1 cursor-pointer"
+                  className="text-left flex-1 min-w-0 cursor-pointer"
                 >
                   <span className="uppercase text-[10px] font-bold text-[#9A6F26]">{pg.type}</span>
-                  <p className="font-semibold text-[#1F1A16]">{pg.title}</p>
-                  <p className="text-[11px] text-[#6B5E52] font-mono-tabular">/page/{pg.slug} · {pg.status}</p>
+                  <p className="font-semibold text-[#1F1A16] truncate">{pg.title}</p>
+                  <p className="text-[11px] text-[#6B5E52] font-mono-tabular truncate">
+                    {pg.customPermalink || `/page/${pg.slug}`} · {pg.status}
+                  </p>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDeletePage(pg.id)}
-                  className="text-[#7A241D] p-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleDuplicatePage(pg)}
+                    title={`Duplicate ${pg.title}`}
+                    className="text-[#4A3F35] hover:text-[#1F1A16] p-1 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeletePage(pg.id)}
+                    title={`Delete ${pg.title}`}
+                    className="text-[#7A241D] p-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -634,6 +668,17 @@ export function CmsPagesAndPostsTab({
               <input
                 value={form.slug || ''}
                 onChange={(e) => setForm((prev) => ({...prev, slug: e.target.value}))}
+                className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
+              />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="block font-semibold mb-1">
+                Custom Permalink Path (For Sitemap.xml &amp; Google Search Console, e.g. /guides/rudraksha-care)
+              </label>
+              <input
+                value={form.customPermalink || ''}
+                onChange={(e) => setForm((prev) => ({...prev, customPermalink: e.target.value}))}
+                placeholder={`/page/${form.slug || 'my-page'}`}
                 className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
               />
             </div>

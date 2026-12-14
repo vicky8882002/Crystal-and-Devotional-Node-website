@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
+import {readFileAsTextSafe} from '../../lib/safeFileRead';
 
 export type BackupRestoreSectionKey =
   | 'settings_core'
@@ -777,11 +778,11 @@ export function DatabaseSyncAndBackupPanel({
     e.target.value = '';
     if (!file) return;
     try {
-      const content = await file.text();
+      const content = await readFileAsTextSafe(file);
       const format: 'json' | 'csv' = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json';
       await inspectBackupContent(file.name, format, content);
-    } catch {
-      onError('Failed to read backup file.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to read backup file.');
     }
   }
 

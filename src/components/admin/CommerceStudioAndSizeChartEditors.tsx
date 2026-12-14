@@ -312,6 +312,7 @@ interface StudioProps {
   setSettings: (next: StoreSettings) => void;
   onSaveSettings: (next: StoreSettings) => Promise<void>;
   savingSettings: boolean;
+  onJumpToColorSection?: (sectionId: string) => void;
 }
 
 export function AjaxCartButton100Studio({
@@ -869,6 +870,7 @@ export function ProductDesignAndCtaStudio({
   setSettings,
   onSaveSettings,
   savingSettings,
+  onJumpToColorSection,
 }: StudioProps) {
   const [pdpQuery, setPdpQuery] = useState('');
   const [pdpArch, setPdpArch] = useState('all');
@@ -1105,10 +1107,21 @@ export function ProductDesignAndCtaStudio({
       {/* A. 100 Product Single Page Layouts */}
       <div className="space-y-3 pt-2 border-t border-[#F3ECE1]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold text-sm text-[#1F1A16]">
-            100 Product Single Page Styles · Active:{' '}
-            <span className="text-[#7A241D]">{activePdp.name}</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-semibold text-sm text-[#1F1A16]">
+              100 Product Single Page Styles · Active:{' '}
+              <span className="text-[#7A241D]">{activePdp.name}</span>
+            </p>
+            {onJumpToColorSection && (
+              <button
+                type="button"
+                onClick={() => onJumpToColorSection('product_colors')}
+                className="px-2.5 py-1 rounded border border-[#DFC99B] bg-[#FAF7F2] text-[#7A241D] font-semibold hover:bg-[#F3ECE1] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Change / Set Product Colors →
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               type="text"
@@ -1161,13 +1174,24 @@ export function ProductDesignAndCtaStudio({
         </div>
       </div>
 
-      {/* B. 100 Product Description & Specification Styles */}
+      {/* B. Product Description Styles & Custom Colors */}
       <div className="space-y-3 pt-2 border-t border-[#F3ECE1]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold text-sm text-[#1F1A16]">
-            100 Product Description Styles · Active:{' '}
-            <span className="text-[#7A241D]">{activeDesc.name}</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-semibold text-sm text-[#1F1A16]">
+              Product Description Styles &amp; Custom Colors (100 Styles) · Active:{' '}
+              <span className="text-[#7A241D]">{activeDesc.name}</span>
+            </p>
+            {onJumpToColorSection && (
+              <button
+                type="button"
+                onClick={() => onJumpToColorSection('product_desc_colors')}
+                className="px-2.5 py-1 rounded border border-[#DFC99B] bg-[#FAF7F2] text-[#7A241D] font-semibold hover:bg-[#F3ECE1] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Change / Set Description Color →
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               type="text"

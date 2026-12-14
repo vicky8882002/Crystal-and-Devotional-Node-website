@@ -63,6 +63,22 @@ export interface GatewaySetting {
   isCod?: boolean;
 }
 
+export interface UpiDirectConfig {
+  upiId: string;
+  payeeName: string;
+  mode: 'auto_qr' | 'custom_qr';
+  customQrImageUrl?: string;
+  instructions?: string;
+}
+
+export const DEFAULT_UPI_DIRECT_CONFIG: UpiDirectConfig = {
+  upiId: '',
+  payeeName: '',
+  mode: 'auto_qr',
+  customQrImageUrl: '',
+  instructions: 'Scan & pay exact order total via Paytm, GPay, PhonePe, BHIM or any UPI app, then click Next to enter your Transaction ID / UTR.',
+};
+
 export interface ShiprocketConfig {
   enabled: boolean;
   pickupLocation: string;
@@ -440,6 +456,7 @@ export interface CategoryHighlight {
   id: string;
   name: string;
   slug: string;
+  customPermalink?: string;
   subtitle: string;
   imageUrl: string;
   showOnHome: boolean;
@@ -554,6 +571,7 @@ export interface MenuItemConfig {
 }
 
 export interface StoryBannerConfig {
+  id?: string;
   eyebrow: string;
   title: string;
   body: string;
@@ -562,6 +580,13 @@ export interface StoryBannerConfig {
   mediaType?: BannerMediaType;
   imageUrl: string;
   videoUrl?: string;
+  widthMode?: BannerWidthMode;
+  sidePaddingPx?: number;
+}
+
+export interface StoryBannerItem extends StoryBannerConfig {
+  id: string;
+  enabled?: boolean;
 }
 
 export interface TestimonialItem {
@@ -799,6 +824,15 @@ export interface ThemeTypographyAndColorConfig {
   storyBannerBgColor?: string;
   storyBannerEyebrowColor?: string;
   storyBannerBodyColor?: string;
+  // Testimonials & Product Description Section Colors
+  testimonialBgColor?: string;
+  testimonialCardBgColor?: string;
+  testimonialTextColor?: string;
+  testimonialAccentColor?: string;
+  productDescBgColor?: string;
+  productDescTextColor?: string;
+  productDescAccentColor?: string;
+  productDescBorderColor?: string;
   // Buttons, Countdowns, Trust Strip & Form Inputs
   primaryBtnBgColor?: string;
   primaryBtnTextColor?: string;
@@ -1186,9 +1220,11 @@ export interface HomepageContent {
   summerBanner: SummerBannerConfig;
   allSplitLeftBanner: BannerBlock;
   allSplitRightBanner: BannerBlock;
+  allSplitRows?: CategoryBannerRow[];
   categories: CategoryHighlight[];
   sectionOrder?: HomepageSectionItem[];
   storyBanner: StoryBannerConfig;
+  storyBanners?: StoryBannerItem[];
   testimonials: TestimonialItem[];
   testimonialConfig?: TestimonialConfig;
   googleReviews?: GoogleReviewsConfig;
@@ -1458,6 +1494,7 @@ export interface CmsPostPage {
   id: string;
   title: string;
   slug: string;
+  customPermalink?: string;
   type: 'post' | 'page';
   status: 'published' | 'draft';
   stylePresetId?: number; // 1..100
@@ -1534,6 +1571,72 @@ export interface ProductPageColorOverrideConfig {
   mutedTextColor: string;
   accentColor: string;
   borderColor: string;
+}
+
+export interface ProductDescriptionColorsConfig {
+  customColorsEnabled: boolean;
+  bgColor: string;
+  surfaceBgColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  accentColor: string;
+  borderColor: string;
+}
+
+export interface CartCustomColorsConfig {
+  customColorsEnabled: boolean;
+  bgColor: string;
+  surfaceBgColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  borderColor: string;
+  accentColor: string;
+  buttonBgColor: string;
+  buttonTextColor: string;
+  badgeBgColor: string;
+  badgeTextColor: string;
+}
+
+export interface LogoCustomColorsConfig {
+  customColorsEnabled: boolean;
+  imageTintColor?: string;
+  imageBgColor: string;
+  imageBorderColor: string;
+  imagePaddingPx: number;
+  imageRoundedPx: number;
+}
+
+export interface TypographySizesConfig {
+  h1SizePx: number;
+  h2SizePx: number;
+  bodySizePx: number;
+  categoryTitleSizePx: number;
+  categorySubtitleSizePx: number;
+  productTitleSizePx: number;
+  productPriceSizePx: number;
+  productDescSizePx: number;
+}
+
+export interface MediaAssetItem {
+  id: string;
+  title: string;
+  filename: string;
+  url: string;
+  mediaType: 'image' | 'video';
+  mimeType?: string;
+  altText?: string;
+  folder?: string;
+  sizeBytes?: number;
+  createdAt: string;
+}
+
+export interface SavedSizeChartEntry {
+  id: string;
+  name: string;
+  categoryHint?: string;
+  chart: ProductSizeChart;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type FrontPageLayoutArchitecture =
@@ -1722,6 +1825,7 @@ export const DEFAULT_STOREFRONT_SHIPPING_DISPLAY: StorefrontShippingDisplayConfi
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
+  siteUrl?: string;
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number; // 1..100
   sideMenuStyleId?: number; // 1..100
@@ -1743,6 +1847,13 @@ export interface StoreSettings {
   productReviewStyleId?: number; // 1..100
   productDescriptionStyleId?: number; // 1..100
   productPageColors?: ProductPageColorOverrideConfig;
+  productDescriptionColors?: ProductDescriptionColorsConfig;
+  cartColors?: CartCustomColorsConfig;
+  logoColors?: LogoCustomColorsConfig;
+  typographySizes?: TypographySizesConfig;
+  upiDirectConfig?: UpiDirectConfig;
+  mediaLibrary?: MediaAssetItem[];
+  savedSizeCharts?: SavedSizeChartEntry[];
   contactPageStyleId?: number; // 1..100
   contactPageConfig?: ContactPageConfig;
   defaultPageStyleId?: number; // 1..100
@@ -1817,6 +1928,7 @@ export interface Product {
   id: string;
   name: string;
   slug: string;
+  customPermalink?: string;
   sku: string;
   category: string;
   tags?: string[];
@@ -1868,6 +1980,7 @@ export interface Product {
     lastSyncedAt?: string;
     syncStatus?: 'not_synced' | 'synced' | 'queued';
   };
+  sizeChartId?: string;
   sizeChart?: ProductSizeChart;
   showAddToCartOverride?: ProductCtaOverride;
   showBuyNowOverride?: ProductCtaOverride;
@@ -1949,6 +2062,13 @@ export interface OrderRefund {
   createdAt: string;
 }
 
+export interface ReviewTokenMeta {
+  firstClickedAt?: string;
+  clickCount: number;
+  reviewSubmitted: boolean;
+  submittedAt?: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -1965,6 +2085,9 @@ export interface Order {
   paymentGatewayId: IndianGatewayId;
   paymentGatewayName: string;
   paymentRef?: string;
+  upiAppUsed?: string;
+  upiTransactionId?: string;
+  paymentVerificationStatus?: 'pending_verification' | 'verified' | 'rejected';
   displayCurrency: CurrencyCode;
   items: OrderLineItem[];
   subtotal: number;
@@ -1982,8 +2105,10 @@ export interface Order {
   refunds?: OrderRefund[];
   notes?: OrderNote[];
   downloadGrants?: DigitalDownloadGrant[];
+  deliveredAt?: string;
   reviewVerificationToken?: string;
   reviewVerificationSentAt?: string;
+  reviewTokenMeta?: ReviewTokenMeta;
   vendorSplits?: OrderVendorSplit[];
   platformCommissionTotal?: number;
   source?: 'storefront' | 'manual' | 'csv_import';

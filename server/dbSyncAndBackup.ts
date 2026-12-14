@@ -9,7 +9,7 @@ import {
   syncDatabaseToSqlite,
 } from './sqliteStore.ts';
 
-export const APP_SCHEMA_VERSION = '2026.12.13-v4';
+export const APP_SCHEMA_VERSION = '2026.12.14-v5';
 
 export type SupportedDbClient = 'sqlite' | 'mysql' | 'postgres';
 
@@ -472,6 +472,7 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
     );
   };
 
+  pushSetting('core', 'siteUrl', s.siteUrl || '');
   pushSetting('core', 'websiteName', s.websiteName);
   pushSetting('core', 'websiteTagline', s.websiteTagline);
   pushSetting('core', 'headerPreset', s.headerPreset);
@@ -502,6 +503,10 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('appearance', 'theme', s.theme);
   pushSetting('appearance', 'buttonColors', s.buttonColors);
   pushSetting('appearance', 'productPageColors', s.productPageColors);
+  pushSetting('appearance', 'productDescriptionColors', s.productDescriptionColors);
+  pushSetting('appearance', 'cartColors', s.cartColors);
+  pushSetting('appearance', 'logoColors', s.logoColors);
+  pushSetting('appearance', 'typographySizes', s.typographySizes);
   pushSetting('navigation', 'menu', s.menu);
   pushSetting('commerce', 'currency', s.currency);
   pushSetting('commerce', 'tax', s.tax);
@@ -512,6 +517,9 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('commerce', 'courierPartners', s.courierPartners);
   pushSetting('commerce', 'storefrontShipping', s.storefrontShipping);
   pushSetting('commerce', 'gateways', s.gateways);
+  pushSetting('commerce', 'upiDirectConfig', s.upiDirectConfig);
+  pushSetting('commerce', 'savedSizeCharts', s.savedSizeCharts);
+  pushSetting('media', 'mediaLibrary', s.mediaLibrary);
   pushSetting('commerce', 'reviews', s.reviews);
   pushSetting('commerce', 'marketing', s.marketing);
   pushSetting('commerce', 'multiSeller', s.multiSeller);
@@ -682,6 +690,7 @@ export interface ParsedBackupRestorePayload {
 }
 
 const CORE_SETTING_KEYS: Array<keyof StoreSettings> = [
+  'siteUrl',
   'websiteName',
   'websiteTagline',
   'globalShowAddToCart',
@@ -697,6 +706,9 @@ const CORE_SETTING_KEYS: Array<keyof StoreSettings> = [
   'courierPartners',
   'storefrontShipping',
   'gateways',
+  'upiDirectConfig',
+  'savedSizeCharts',
+  'mediaLibrary',
   'reviews',
   'marketing',
   'multiSeller',
@@ -728,6 +740,10 @@ const THEME_DESIGN_TOP_KEYS: Array<keyof StoreSettings> = [
   'theme',
   'buttonColors',
   'productPageColors',
+  'productDescriptionColors',
+  'cartColors',
+  'logoColors',
+  'typographySizes',
 ];
 
 function computeAvailableSections(payload: {
@@ -749,9 +765,11 @@ function computeAvailableSections(payload: {
   const hasHomepage = Boolean(
     s.homepage &&
       (s.homepage.summerBanner ||
+        s.homepage.allSplitRows ||
         s.homepage.categories ||
         s.homepage.sectionOrder ||
         s.homepage.storyBanner ||
+        s.homepage.storyBanners ||
         s.homepage.testimonials),
   );
   const hasMenu = Array.isArray(s.menu);
@@ -1979,11 +1997,28 @@ export async function bootstrapLocalFromExternalDbIfMissing(
   try {
     const ext = await pullSnapshotFromTargetEngine(dataDir, env.client as 'mysql' | 'postgres');
     if (ext && ext.settings) {
-      // If local store.json is missing, or autoSyncMainToSqlite is enabled & external is reachable, refresh local mirror if store.json missing
-      if (!fs.existsSync(storeFile)) {
+      const hasLocalFile = fs.existsSync(storeFile);
+      const localUpgradeAt = getSqliteMeta(dataDir, 'last_upgrade_at');
+      let localHasCustomData = false;
+      if (hasLocalFile) {
+        try {
+          const parsedLocal = JSON.parse(fs.readFileSync(storeFile, 'utf8')) as Partial<ExtendedStoreDatabase>;
+          localHasCustomData = Boolean(
+            localUpgradeAt ||
+              (parsedLocal.orders && parsedLocal.orders.length > 0) ||
+              (parsedLocal.settings?.theme?.overriddenFields?.length || 0) > 0,
+          );
+        } catch {
+          localHasCustomData = false;
+        }
+      }
+
+      // If local store.json is missing OR repo was freshly pulled/recreated without SQLite metadata
+      // while MySQL/PostgreSQL already holds persisted store settings/colors/orders, hydrate from external DB!
+      if (!hasLocalFile || (!localHasCustomData && Boolean(ext.settings))) {
         fs.mkdirSync(dataDir, {recursive: true});
         writeFileAtomic(storeFile, JSON.stringify(ext, null, 2));
-        console.log(`Bootstrapped local store + SQLite DatabaseLite from ${env.client}.`);
+        console.log(`Restored persisted store state from ${env.client} (preserving custom colors & data).`);
         return true;
       }
       if (rep.autoSyncMainToSqlite) {

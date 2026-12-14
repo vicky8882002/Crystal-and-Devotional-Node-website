@@ -43,11 +43,13 @@ import {
   type CurrencyCode,
   type Product,
   type ProductAttribute,
+  type ProductDescriptionColorsConfig,
   type ProductPageColorOverrideConfig,
   type ProductQuestion,
   type ProductReview,
   type ProductSizeChart,
   type ReviewsSettingsConfig,
+  type SavedSizeChartEntry,
   type SellerReview,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
@@ -105,9 +107,12 @@ interface ProductDetailViewProps {
   globalShowBuyNow?: boolean;
   theme?: ThemeTypographyAndColorConfig;
   productPageColors?: ProductPageColorOverrideConfig;
+  productDescriptionColors?: ProductDescriptionColorsConfig;
+  savedSizeCharts?: SavedSizeChartEntry[];
   storefrontShipping?: StorefrontShippingDisplayConfig;
   questionsEnabled?: boolean;
   multiSellerEnabled?: boolean;
+  onOpenAccount?: () => void;
   onNavigateVendor?: (slug: string) => void;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
@@ -131,8 +136,6 @@ export function ProductDetailView({
   enabledCurrencies = ['INR', 'USD', 'EUR', 'GBP'],
   rates,
   reviewsConfig = {enabled: true, verifiedBuyersOnly: false, requireAdminApproval: true},
-  initialReviewToken = '',
-  initialOrderNumber = '',
   productPageStyleId = 1,
   productDescriptionStyleId = 1,
   productReviewStyleId = 1,
@@ -140,9 +143,12 @@ export function ProductDetailView({
   globalShowBuyNow = true,
   theme,
   productPageColors,
+  productDescriptionColors,
+  savedSizeCharts = [],
   storefrontShipping,
   questionsEnabled,
   multiSellerEnabled = false,
+  onOpenAccount,
   onNavigateVendor,
   onChangeCurrency,
   onBackHome,
@@ -192,18 +198,9 @@ export function ProductDetailView({
   const [notifyEmail, setNotifyEmail] = useState('');
   const [notifyMsg, setNotifyMsg] = useState('');
 
-  // Verified Product Reviews state
+  // Verified Product Reviews state (Submission happens inside logged-in Customer Account)
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [averageRating, setAverageRating] = useState(0);
-  const [revName, setRevName] = useState('');
-  const [revEmail, setRevEmail] = useState('');
-  const [revOrderNo, setRevOrderNo] = useState(initialOrderNumber);
-  const [revRating, setRevRating] = useState(5);
-  const [revTitle, setRevTitle] = useState('');
-  const [revComment, setRevComment] = useState('');
-  const [revMsg, setRevMsg] = useState('');
-  const [revErr, setRevErr] = useState('');
-  const [revSubmitting, setRevSubmitting] = useState(false);
 
   // Customer Questions & Answers state
   const isQuestionsAllowed =
@@ -336,8 +333,6 @@ export function ProductDetailView({
     setCouriers([]);
     setPinError('');
     setNotifyMsg('');
-    setRevMsg('');
-    setRevErr('');
     setQMsg('');
     setQErr('');
     setInqOpen(false);
@@ -348,6 +343,23 @@ export function ProductDetailView({
     setSRevErr('');
     setSellerTab('sold_by');
   }, [product]);
+
+  const resolvedSizeChart = useMemo<ProductSizeChart | null>(() => {
+    if (
+      product.sizeChart?.enabled &&
+      product.sizeChart.columns.length > 0 &&
+      product.sizeChart.rows.length > 0
+    ) {
+      return product.sizeChart;
+    }
+    if (product.sizeChartId && savedSizeCharts.length > 0) {
+      const match = savedSizeCharts.find((sc) => sc.id === product.sizeChartId);
+      if (match?.chart && match.chart.columns.length > 0 && match.chart.rows.length > 0) {
+        return match.chart;
+      }
+    }
+    return null;
+  }, [product.sizeChart, product.sizeChartId, savedSizeCharts]);
 
   // Variation Gallery: swaps automatically when selecting a variant or option term
   const gallery = useMemo(() => {
@@ -659,48 +671,6 @@ export function ProductDetailView({
     }
   }
 
-  async function handleReviewSubmit(e: FormEvent) {
-    e.preventDefault();
-    setRevErr('');
-    setRevMsg('');
-    setRevSubmitting(true);
-    try {
-      const res = await fetch('/api/reviews', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          productId: product.id,
-          customerName: revName,
-          customerEmail: revEmail,
-          orderNumber: revOrderNo,
-          verificationToken: initialReviewToken,
-          rating: revRating,
-          title: revTitle,
-          comment: revComment,
-        }),
-      });
-      const data = (await res.json()) as {
-        review?: ProductReview;
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok) {
-        setRevErr(data.error || 'Could not submit review.');
-        return;
-      }
-      setRevMsg(data.message || 'Review submitted.');
-      setRevTitle('');
-      setRevComment('');
-      if (data.review && data.review.status === 'published') {
-        setReviews((prev) => [data.review!, ...prev]);
-      }
-    } catch {
-      setRevErr('Network error submitting review.');
-    } finally {
-      setRevSubmitting(false);
-    }
-  }
-
   async function handleQuestionSubmit(e: FormEvent) {
     e.preventDefault();
     setQErr('');
@@ -925,16 +895,17 @@ export function ProductDetailView({
                       type="button"
                       onClick={() => setSelectedImage(imgUrl)}
                       style={{
+                        backgroundColor: pdpPal.surface,
                         borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                       }}
-                      className={`w-16 sm:w-full aspect-square ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer shrink-0 ${
+                      className={`store-fit-frame w-16 sm:w-full aspect-square p-1 ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer shrink-0 ${
                         selectedImage === imgUrl ? 'ring-2' : 'opacity-80 hover:opacity-100'
                       }`}
                     >
                       <ResilientImage
                         src={imgUrl}
                         alt={`${product.name} view ${idx + 1}`}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     </button>
                   ))}
@@ -942,12 +913,12 @@ export function ProductDetailView({
               )}
               <div
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`flex-1 aspect-[4/3] w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                className={`store-fit-frame flex-1 aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
               >
                 <ResilientImage
                   src={selectedImage}
                   alt={product.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               </div>
             </div>
@@ -962,12 +933,12 @@ export function ProductDetailView({
                     backgroundColor: pdpPal.surface,
                     borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                   }}
-                  className={`aspect-square w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-pointer`}
+                  className={`store-fit-frame aspect-square w-full p-2 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-pointer`}
                 >
                   <ResilientImage
                     src={imgUrl}
                     alt={`${product.name} lookbook ${idx + 1}`}
-                    className="w-full h-full object-cover hover:scale-[1.02] transition-transform"
+                    className="w-full h-full object-contain hover:scale-[1.02] transition-transform"
                   />
                 </button>
               ))}
@@ -978,12 +949,12 @@ export function ProductDetailView({
                 <div
                   key={`${imgUrl}-${idx}`}
                   style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                  className={`aspect-[4/3] w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                  className={`store-fit-frame aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
                 >
                   <ResilientImage
                     src={imgUrl}
                     alt={`${product.name} angle ${idx + 1}`}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 </div>
               ))}
@@ -992,14 +963,14 @@ export function ProductDetailView({
             <>
               <div
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`${
+                className={`store-fit-frame ${
                   pdpStyle.archetype.galleryMode === 'wide_stage' ? 'aspect-[16/10]' : 'aspect-[4/3]'
-                } w-full border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                } w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
               >
                 <ResilientImage
                   src={selectedImage}
                   alt={product.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               </div>
 
@@ -1011,16 +982,17 @@ export function ProductDetailView({
                       type="button"
                       onClick={() => setSelectedImage(imgUrl)}
                       style={{
+                        backgroundColor: pdpPal.surface,
                         borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                       }}
-                      className={`aspect-[4/3] ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer ${
+                      className={`store-fit-frame aspect-[4/3] p-1 ${pdpStyle.archetype.cardRadius} overflow-hidden border transition-all cursor-pointer ${
                         selectedImage === imgUrl ? 'ring-1' : 'opacity-80 hover:opacity-100'
                       }`}
                     >
                       <ResilientImage
                         src={imgUrl}
                         alt={`${product.name} view ${idx + 1}`}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     </button>
                   ))}
@@ -1523,101 +1495,99 @@ export function ProductDetailView({
           )}
 
           {/* Single Inside-Product Size Chart Button + Expandable Card */}
-          {product.sizeChart?.enabled &&
-            product.sizeChart.columns.length > 0 &&
-            product.sizeChart.rows.length > 0 && (
-              <div
-                style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className="border rounded-xl p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <Ruler className="w-4 h-4" style={{color: pdpPal.accent}} />
-                    <span className="text-xs font-semibold">
-                      {product.sizeChart.title || 'Product Size Guide & Measurements'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setInlineSizeChartOpen((p) => !p)}
-                      className="store-hyperlink text-[11px] font-semibold underline cursor-pointer"
-                      style={
-                        isThemeFieldOverridden(theme, 'linkColor')
-                          ? undefined
-                          : {color: pdpPal.accent}
-                      }
-                    >
-                      {inlineSizeChartOpen ? 'Hide Table' : 'View Inline'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSizeChartModal({
-                          chart: product.sizeChart!,
-                          sourceLabel: 'Product Size Chart',
-                          highlightValue:
-                            product.sizeChart?.linkedOptionName &&
-                            selectedOptions[product.sizeChart.linkedOptionName]
-                              ? selectedOptions[product.sizeChart.linkedOptionName]
-                              : Object.values(selectedOptions)[0],
-                        })
-                      }
-                      style={{
-                        backgroundColor: pdpPal.accent,
-                        color: pdpPal.accentText,
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
-                    >
-                      <Ruler className="w-3 h-3" />
-                      <span>Open Full Size Chart</span>
-                    </button>
-                  </div>
+          {resolvedSizeChart && (
+            <div
+              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
+              className="border rounded-xl p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Ruler className="w-4 h-4" style={{color: pdpPal.accent}} />
+                  <span className="text-xs font-semibold">
+                    {resolvedSizeChart.title || 'Product Size Guide & Measurements'}
+                  </span>
                 </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInlineSizeChartOpen((p) => !p)}
+                    className="store-hyperlink text-[11px] font-semibold underline cursor-pointer"
+                    style={
+                      isThemeFieldOverridden(theme, 'linkColor')
+                        ? undefined
+                        : {color: pdpPal.accent}
+                    }
+                  >
+                    {inlineSizeChartOpen ? 'Hide Table' : 'View Inline'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSizeChartModal({
+                        chart: resolvedSizeChart,
+                        sourceLabel: 'Product Size Chart',
+                        highlightValue:
+                          resolvedSizeChart.linkedOptionName &&
+                          selectedOptions[resolvedSizeChart.linkedOptionName]
+                            ? selectedOptions[resolvedSizeChart.linkedOptionName]
+                            : Object.values(selectedOptions)[0],
+                      })
+                    }
+                    style={{
+                      backgroundColor: pdpPal.accent,
+                      color: pdpPal.accentText,
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Ruler className="w-3 h-3" />
+                    <span>Open Full Size Chart</span>
+                  </button>
+                </div>
+              </div>
 
-                {inlineSizeChartOpen && (
-                  <div className="space-y-2 pt-1">
-                    {product.sizeChart.unitNote && (
-                      <p style={{color: pdpPal.muted}} className="text-[11px]">
-                        {product.sizeChart.unitNote}
-                      </p>
-                    )}
-                    <div className="overflow-x-auto border rounded-lg" style={{borderColor: pdpPal.border}}>
-                      <table className="w-full text-xs text-left border-collapse">
-                        <thead>
-                          <tr style={{backgroundColor: pdpPal.bg}}>
-                            {product.sizeChart.columns.map((col, ci) => (
-                              <th
+              {inlineSizeChartOpen && (
+                <div className="space-y-2 pt-1">
+                  {resolvedSizeChart.unitNote && (
+                    <p style={{color: pdpPal.muted}} className="text-[11px]">
+                      {resolvedSizeChart.unitNote}
+                    </p>
+                  )}
+                  <div className="overflow-x-auto border rounded-lg" style={{borderColor: pdpPal.border}}>
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead>
+                        <tr style={{backgroundColor: pdpPal.bg}}>
+                          {resolvedSizeChart.columns.map((col, ci) => (
+                            <th
+                              key={ci}
+                              style={{borderColor: pdpPal.border}}
+                              className="px-2.5 py-2 font-semibold border-b whitespace-nowrap"
+                            >
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {resolvedSizeChart.rows.map((row, ri) => (
+                          <tr key={ri} className="odd:bg-black/[0.02]">
+                            {resolvedSizeChart.columns.map((_, ci) => (
+                              <td
                                 key={ci}
                                 style={{borderColor: pdpPal.border}}
-                                className="px-2.5 py-2 font-semibold border-b whitespace-nowrap"
+                                className="px-2.5 py-1.5 border-b whitespace-nowrap tabular-nums"
                               >
-                                {col}
-                              </th>
+                                {row[ci] || '—'}
+                              </td>
                             ))}
                           </tr>
-                        </thead>
-                        <tbody>
-                          {product.sizeChart.rows.map((row, ri) => (
-                            <tr key={ri} className="odd:bg-black/[0.02]">
-                              {product.sizeChart!.columns.map((_, ci) => (
-                                <td
-                                  key={ci}
-                                  style={{borderColor: pdpPal.border}}
-                                  className="px-2.5 py-1.5 border-b whitespace-nowrap tabular-nums"
-                                >
-                                  {row[ci] || '—'}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Quantity & Buy CTAs (Honor Per-Product & Global Add to Cart / Buy Now ON/OFF Toggles) */}
           {product.productType === 'external' && product.externalUrl ? (
@@ -1739,11 +1709,13 @@ export function ProductDetailView({
                       }}
                       className="border rounded-lg p-3.5 flex flex-wrap sm:flex-nowrap items-center gap-3"
                     >
-                      <ResilientImage
-                        src={offerProd.imageUrl}
-                        alt={offerProd.name}
-                        className="w-12 h-12 rounded object-cover border shrink-0"
-                      />
+                      <div className="store-fit-frame w-12 h-12 rounded border bg-white shrink-0">
+                        <ResilientImage
+                          src={offerProd.imageUrl}
+                          alt={offerProd.name}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
                       <div className="flex-1 min-w-0 text-sm">
                         <div
                           style={{color: pdpPal.accent}}
@@ -2321,44 +2293,57 @@ export function ProductDetailView({
 
           {/* 100-Style Product Description & Specifications Block */}
           {(() => {
+            const useCustomDescColors = Boolean(productDescriptionColors?.customColorsEnabled);
             const dPal = {
               ...descStyle.palette,
               bg:
-                useCustomPdpColors && productPageColors?.bgColor
-                  ? productPageColors.bgColor
-                  : isThemeFieldOverridden(theme, 'pageBgColor')
-                    ? theme?.pageBgColor || descStyle.palette.bg
-                    : descStyle.palette.bg,
+                useCustomDescColors && productDescriptionColors?.bgColor
+                  ? productDescriptionColors.bgColor
+                  : useCustomPdpColors && productPageColors?.bgColor
+                    ? productPageColors.bgColor
+                    : isThemeFieldOverridden(theme, 'pageBgColor')
+                      ? theme?.pageBgColor || descStyle.palette.bg
+                      : descStyle.palette.bg,
               surface:
-                useCustomPdpColors && productPageColors?.surfaceBgColor
-                  ? productPageColors.surfaceBgColor
-                  : isThemeFieldOverridden(theme, 'surfaceBgColor')
-                    ? theme?.surfaceBgColor || descStyle.palette.surface
-                    : descStyle.palette.surface,
+                useCustomDescColors && productDescriptionColors?.surfaceBgColor
+                  ? productDescriptionColors.surfaceBgColor
+                  : useCustomPdpColors && productPageColors?.surfaceBgColor
+                    ? productPageColors.surfaceBgColor
+                    : isThemeFieldOverridden(theme, 'surfaceBgColor')
+                      ? theme?.surfaceBgColor || descStyle.palette.surface
+                      : descStyle.palette.surface,
               border:
-                useCustomPdpColors && productPageColors?.borderColor
-                  ? productPageColors.borderColor
-                  : isThemeFieldOverridden(theme, 'cardBorderColor')
-                    ? theme?.cardBorderColor || descStyle.palette.border
-                    : descStyle.palette.border,
+                useCustomDescColors && productDescriptionColors?.borderColor
+                  ? productDescriptionColors.borderColor
+                  : useCustomPdpColors && productPageColors?.borderColor
+                    ? productPageColors.borderColor
+                    : isThemeFieldOverridden(theme, 'cardBorderColor')
+                      ? theme?.cardBorderColor || descStyle.palette.border
+                      : descStyle.palette.border,
               text:
-                useCustomPdpColors && productPageColors?.textColor
-                  ? productPageColors.textColor
-                  : isThemeFieldOverridden(theme, 'bodyColor')
-                    ? theme?.bodyColor || descStyle.palette.text
-                    : descStyle.palette.text,
+                useCustomDescColors && productDescriptionColors?.textColor
+                  ? productDescriptionColors.textColor
+                  : useCustomPdpColors && productPageColors?.textColor
+                    ? productPageColors.textColor
+                    : isThemeFieldOverridden(theme, 'bodyColor')
+                      ? theme?.bodyColor || descStyle.palette.text
+                      : descStyle.palette.text,
               muted:
-                useCustomPdpColors && productPageColors?.mutedTextColor
-                  ? productPageColors.mutedTextColor
-                  : isThemeFieldOverridden(theme, 'mutedTextColor')
-                    ? theme?.mutedTextColor || descStyle.palette.muted
-                    : descStyle.palette.muted,
+                useCustomDescColors && productDescriptionColors?.mutedTextColor
+                  ? productDescriptionColors.mutedTextColor
+                  : useCustomPdpColors && productPageColors?.mutedTextColor
+                    ? productPageColors.mutedTextColor
+                    : isThemeFieldOverridden(theme, 'mutedTextColor')
+                      ? theme?.mutedTextColor || descStyle.palette.muted
+                      : descStyle.palette.muted,
               accent:
-                useCustomPdpColors && productPageColors?.accentColor
-                  ? productPageColors.accentColor
-                  : isThemeFieldOverridden(theme, 'primaryAccentColor')
-                    ? theme?.primaryAccentColor || descStyle.palette.accent
-                    : descStyle.palette.accent,
+                useCustomDescColors && productDescriptionColors?.accentColor
+                  ? productDescriptionColors.accentColor
+                  : useCustomPdpColors && productPageColors?.accentColor
+                    ? productPageColors.accentColor
+                    : isThemeFieldOverridden(theme, 'primaryAccentColor')
+                      ? theme?.primaryAccentColor || descStyle.palette.accent
+                      : descStyle.palette.accent,
               accentText: isThemeFieldOverridden(theme, 'primaryBtnTextColor')
                 ? theme?.primaryBtnTextColor || descStyle.palette.accentText
                 : descStyle.palette.accentText,
@@ -2620,12 +2605,13 @@ export function ProductDetailView({
                 <button
                   type="button"
                   onClick={() => onSelectProduct(item.slug)}
-                  className="aspect-[4/3] bg-[#F3ECE1] overflow-hidden cursor-pointer"
+                  style={{borderColor: pdpPal.border}}
+                  className="store-fit-frame aspect-[4/3] bg-[#F3ECE1] p-2 border-b overflow-hidden cursor-pointer"
                 >
                   <ResilientImage
                     src={item.imageUrl}
                     alt={item.name}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 </button>
                 <div className="p-4 flex-1 flex flex-col">
@@ -2863,126 +2849,32 @@ export function ProductDetailView({
                 )}
               </div>
 
-              <form
-                onSubmit={handleReviewSubmit}
+              <div
                 style={{backgroundColor: rPal.surface, borderColor: rPal.border, color: rPal.text}}
                 className={`lg:col-span-5 border rounded-xl p-6 space-y-4 ${
                   rKey === 'split_sticky_form' ? 'lg:sticky lg:top-24' : ''
                 }`}
               >
-                <h3 className="font-display text-xl font-semibold">Write a Product Review</h3>
-                {reviewsConfig.verifiedBuyersOnly && (
-                  <p className="text-xs text-[#9A6F26] bg-[#FFF8EC] border border-[#DFC48C] rounded p-2.5">
-                    Verified buyers only: use your order email ID or click the verification link sent
-                    in your delivery email.
-                  </p>
-                )}
-                {initialReviewToken && (
-                  <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 rounded p-2.5 font-medium">
-                    Delivery review verification link active!
-                  </p>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Your Name *</label>
-                    <input
-                      required
-                      type="text"
-                      value={revName}
-                      onChange={(e) => setRevName(e.target.value)}
-                      placeholder="Devotee Name"
-                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                      className="w-full px-3 py-2 text-xs border rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Order Email ID *</label>
-                    <input
-                      required
-                      type="email"
-                      value={revEmail}
-                      onChange={(e) => setRevEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                      className="w-full px-3 py-2 text-xs border rounded"
-                    />
-                  </div>
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5" style={{color: rPal.accent}} />
+                  <h3 className="font-display text-xl font-semibold">Write a Verified Review</h3>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Order Number (Optional)</label>
-                    <input
-                      type="text"
-                      value={revOrderNo}
-                      onChange={(e) => setRevOrderNo(e.target.value)}
-                      placeholder="ORD-1001"
-                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                      className="w-full px-3 py-2 text-xs font-mono-tabular border rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Rating</label>
-                    <select
-                      value={revRating}
-                      onChange={(e) => setRevRating(Number(e.target.value))}
-                      style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                      className="w-full px-3 py-2 text-xs border rounded"
-                    >
-                      <option value={5}>5 Stars — Excellent</option>
-                      <option value={4}>4 Stars — Very Good</option>
-                      <option value={3}>3 Stars — Good</option>
-                      <option value={2}>2 Stars — Fair</option>
-                      <option value={1}>1 Star — Needs Improvement</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Review Headline</label>
-                  <input
-                    type="text"
-                    value={revTitle}
-                    onChange={(e) => setRevTitle(e.target.value)}
-                    placeholder="Genuine quality and exact fit"
-                    style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                    className="w-full px-3 py-2 text-xs border rounded"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Your Review *</label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={revComment}
-                    onChange={(e) => setRevComment(e.target.value)}
-                    placeholder="Share your experience..."
-                    style={{backgroundColor: rPal.bg, borderColor: rPal.border, color: rPal.text}}
-                    className="w-full px-3 py-2 text-xs border rounded"
-                  />
-                </div>
-
-                {revMsg && (
-                  <p className="text-xs text-[#2E6F40] bg-[#2E6F40]/10 p-2.5 rounded font-medium">
-                    {revMsg}
-                  </p>
+                <p style={{color: rPal.muted}} className="text-xs leading-relaxed">
+                  To ensure authentic feedback and prevent duplicate submissions, reviews are submitted
+                  directly inside your logged-in <strong>Customer Account → Product Reviews</strong>{' '}
+                  section (or via your post-delivery review email link). Once submitted, your verified
+                  review cannot be edited.
+                </p>
+                {onOpenAccount && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccount}
+                    className="store-btn-primary w-full py-2.5 text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    Open My Account to Write Review
+                  </button>
                 )}
-                {revErr && (
-                  <p className="text-xs text-[#7A241D] bg-[#7A241D]/10 p-2.5 rounded font-medium">
-                    {revErr}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={revSubmitting}
-                  className="store-btn-primary w-full py-2.5 text-xs transition-all cursor-pointer"
-                >
-                  {revSubmitting ? 'Submitting Review...' : 'Submit Review'}
-                </button>
-              </form>
+              </div>
             </div>
           </section>
         );

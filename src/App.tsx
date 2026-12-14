@@ -30,9 +30,11 @@ import {
   resolveProductOfferPriceInr,
   type AjaxSearchPlacement,
   type ButtonCustomColorsConfig,
+  type CartCustomColorsConfig,
   type CartItem,
   type CartWidgetPlacement,
   type CategoryPageConfig,
+  type CmsPostPage,
   type ContactPageConfig,
   type CurrencyCode,
   type CustomerProfile,
@@ -40,22 +42,32 @@ import {
   type FestivalRuntimeInfo,
   type FrontPageDesignConfig,
   type HomepageContent,
+  type LogoCustomColorsConfig,
   type MenuItemConfig,
   type MultiSellerConfig,
   type PortalPathsConfig,
   type Product,
+  type ProductDescriptionColorsConfig,
   type ProductPageColorOverrideConfig,
   type ReviewsSettingsConfig,
+  type SavedSizeChartEntry,
   type ShippingMethodOption,
   type ShiprocketConfig,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
+  type TypographySizesConfig,
+  type UpiDirectConfig,
 } from './lib/storeTypes.ts';
 import {DEFAULT_PORTAL_PATHS} from './lib/oauthMeta.ts';
 import {
   DEFAULT_BUTTON_COLORS_CONFIG,
+  DEFAULT_CART_COLORS_CONFIG,
+  DEFAULT_LOGO_COLORS_CONFIG,
+  DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
   DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
+  DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+  DEFAULT_UPI_DIRECT_CONFIG,
   ensureContrastText,
   isHexColorDark,
   isThemeFieldOverridden,
@@ -321,17 +333,35 @@ function resolveInitialUrlState(): {
   if (seg === 'account') {
     return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
+  if (path.startsWith('/product/')) {
+    return {
+      page: 'product',
+      slug: path.replace(/^\/product\//, '').replace(/\/+$/, ''),
+      accountMode: 'customer',
+      reviewToken,
+      orderNumber,
+    };
+  }
+  if (path.startsWith('/category/')) {
+    return {
+      page: 'category',
+      slug: path.replace(/^\/category\//, '').replace(/\/+$/, ''),
+      accountMode: 'customer',
+      reviewToken,
+      orderNumber,
+    };
+  }
   if (path.startsWith('/page/')) {
     return {
       page: 'page',
-      slug: path.replace(/^\/page\//, ''),
+      slug: path.replace(/^\/page\//, '').replace(/\/+$/, ''),
       accountMode: 'customer',
       reviewToken,
       orderNumber,
     };
   }
   if (reviewToken) {
-    return {page: 'product', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
   }
   return {page: 'home', slug: '', accountMode: 'customer', reviewToken, orderNumber};
 }
@@ -365,6 +395,17 @@ export default function App() {
   const [productDescriptionStyleId, setProductDescriptionStyleId] = useState<number>(1);
   const [productPageColors, setProductPageColors] = useState<ProductPageColorOverrideConfig>(
     DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+  );
+  const [productDescriptionColors, setProductDescriptionColors] =
+    useState<ProductDescriptionColorsConfig>(DEFAULT_PRODUCT_DESC_COLORS_CONFIG);
+  const [cartColors, setCartColors] = useState<CartCustomColorsConfig>(DEFAULT_CART_COLORS_CONFIG);
+  const [logoColors, setLogoColors] = useState<LogoCustomColorsConfig>(DEFAULT_LOGO_COLORS_CONFIG);
+  const [typographySizes, setTypographySizes] = useState<TypographySizesConfig>(
+    DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+  );
+  const [savedSizeCharts, setSavedSizeCharts] = useState<SavedSizeChartEntry[]>([]);
+  const [upiDirectConfig, setUpiDirectConfig] = useState<UpiDirectConfig>(
+    DEFAULT_UPI_DIRECT_CONFIG,
   );
   const [globalShowAddToCart, setGlobalShowAddToCart] = useState<boolean>(true);
   const [globalShowBuyNow, setGlobalShowBuyNow] = useState<boolean>(true);
@@ -433,14 +474,21 @@ export default function App() {
   const [accountPortalMode, setAccountPortalMode] = useState<'customer' | 'seller'>(
     initialUrl.accountMode,
   );
-  const [activeCategorySlug, setActiveCategorySlug] = useState<string>('all');
-  const [activeProductSlug, setActiveProductSlug] = useState<string>('nirakar-zero-mukhi-rudraksha');
-  const [activeCmsSlug, setActiveCmsSlug] = useState<string>(initialUrl.slug || 'journal');
+  const [activeCategorySlug, setActiveCategorySlug] = useState<string>(
+    initialUrl.page === 'category' ? initialUrl.slug || 'all' : 'all',
+  );
+  const [activeProductSlug, setActiveProductSlug] = useState<string>(
+    initialUrl.page === 'product' ? initialUrl.slug : 'nirakar-zero-mukhi-rudraksha',
+  );
+  const [activeCmsSlug, setActiveCmsSlug] = useState<string>(
+    initialUrl.page === 'page' ? initialUrl.slug || 'journal' : 'journal',
+  );
   const [activeVendorSlug, setActiveVendorSlug] = useState<string>(
     initialUrl.page === 'vendor_store' ? initialUrl.slug : '',
   );
   const [reviewToken] = useState<string>(initialUrl.reviewToken);
   const [reviewOrderNumber] = useState<string>(initialUrl.orderNumber);
+  const [permalinkMatchedOnce, setPermalinkMatchedOnce] = useState<boolean>(false);
 
   const [customerToken, setCustomerToken] = useState<string>('');
   const [customerUser, setCustomerUser] = useState<CustomerProfile | null>(null);
@@ -503,6 +551,12 @@ export default function App() {
           productReviewStyleId?: number;
           productDescriptionStyleId?: number;
           productPageColors?: ProductPageColorOverrideConfig;
+          productDescriptionColors?: ProductDescriptionColorsConfig;
+          cartColors?: CartCustomColorsConfig;
+          logoColors?: LogoCustomColorsConfig;
+          typographySizes?: TypographySizesConfig;
+          savedSizeCharts?: SavedSizeChartEntry[];
+          upiDirectConfig?: UpiDirectConfig;
           globalShowAddToCart?: boolean;
           globalShowBuyNow?: boolean;
           theme?: ThemeTypographyAndColorConfig;
@@ -563,6 +617,27 @@ export default function App() {
         }
         if (cfg.productPageColors) {
           setProductPageColors({...DEFAULT_PRODUCT_PAGE_COLORS_CONFIG, ...cfg.productPageColors});
+        }
+        if (cfg.productDescriptionColors) {
+          setProductDescriptionColors({
+            ...DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+            ...cfg.productDescriptionColors,
+          });
+        }
+        if (cfg.cartColors) {
+          setCartColors({...DEFAULT_CART_COLORS_CONFIG, ...cfg.cartColors});
+        }
+        if (cfg.logoColors) {
+          setLogoColors({...DEFAULT_LOGO_COLORS_CONFIG, ...cfg.logoColors});
+        }
+        if (cfg.typographySizes) {
+          setTypographySizes({...DEFAULT_TYPOGRAPHY_SIZES_CONFIG, ...cfg.typographySizes});
+        }
+        if (Array.isArray(cfg.savedSizeCharts)) {
+          setSavedSizeCharts(cfg.savedSizeCharts);
+        }
+        if (cfg.upiDirectConfig) {
+          setUpiDirectConfig({...DEFAULT_UPI_DIRECT_CONFIG, ...cfg.upiDirectConfig});
         }
         if (typeof cfg.globalShowAddToCart === 'boolean') {
           setGlobalShowAddToCart(cfg.globalShowAddToCart);
@@ -705,7 +780,74 @@ export default function App() {
       .catch(() => {});
   }, [geolocationEnabled, enabledCurrencies]);
 
-  // Keep browser URL synced for custom Admin, Vendor, Customer & storefront routes
+  // Resolve WordPress-style custom permalinks for products, categories & CMS pages on load
+  useEffect(() => {
+    if (typeof window === 'undefined' || permalinkMatchedOnce || products.length === 0) return;
+    const currentSeg = normalizePathSegment(window.location.pathname);
+    if (
+      !currentSeg ||
+      currentSeg === 'admin' ||
+      currentSeg === 'wp-admin' ||
+      currentSeg === 'login-admin' ||
+      currentSeg === 'account' ||
+      currentSeg === 'seller-portal' ||
+      currentSeg === 'vendors' ||
+      currentSeg === 'sellers' ||
+      currentSeg.startsWith('vendor/') ||
+      currentSeg.startsWith('store/') ||
+      currentSeg.startsWith('product/') ||
+      currentSeg.startsWith('category/') ||
+      currentSeg.startsWith('page/') ||
+      currentSeg === (portalPaths.adminLoginPath || 'login-admin').toLowerCase() ||
+      currentSeg === (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase() ||
+      currentSeg === (portalPaths.customerLoginPath || 'account').toLowerCase()
+    ) {
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+
+    const matchedProd = products.find(
+      (p) =>
+        normalizePathSegment(p.customPermalink || '') === currentSeg ||
+        p.slug.toLowerCase() === currentSeg,
+    );
+    if (matchedProd) {
+      setActiveProductSlug(matchedProd.slug);
+      setActivePage('product');
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+
+    const matchedCat = homepage.categories.find(
+      (c) =>
+        normalizePathSegment(c.customPermalink || '') === currentSeg ||
+        c.slug.toLowerCase() === currentSeg,
+    );
+    if (matchedCat) {
+      setActiveCategorySlug(matchedCat.slug);
+      setActivePage('category');
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+
+    fetch('/api/pages')
+      .then((r) => (r.ok ? r.json() : {pages: []}))
+      .then((d: {pages?: CmsPostPage[]}) => {
+        const matchedPage = (d.pages || []).find(
+          (pg) =>
+            normalizePathSegment(pg.customPermalink || '') === currentSeg ||
+            pg.slug.toLowerCase() === currentSeg,
+        );
+        if (matchedPage) {
+          setActiveCmsSlug(matchedPage.slug);
+          setActivePage('page');
+        }
+      })
+      .catch(() => {})
+      .finally(() => setPermalinkMatchedOnce(true));
+  }, [products, homepage.categories, portalPaths, permalinkMatchedOnce]);
+
+  // Keep browser URL synced for custom Admin, Vendor, Customer, and custom permalink routes
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const currentSeg = normalizePathSegment(window.location.pathname);
@@ -722,8 +864,40 @@ export default function App() {
 
     if (activePage === 'account') {
       const targetSlug = accountPortalMode === 'seller' ? vendorSlug : customerSlug;
-      if (currentSeg !== targetSlug) {
+      if (currentSeg !== targetSlug && !window.location.search.includes('reviewToken=')) {
         window.history.pushState({}, '', `/${targetSlug}`);
+      }
+      return;
+    }
+
+    if (activePage === 'product') {
+      const prodObj = products.find(
+        (p) =>
+          p.slug === activeProductSlug ||
+          normalizePathSegment(p.customPermalink || '') === normalizePathSegment(activeProductSlug),
+      );
+      if (prodObj) {
+        const targetPath = prodObj.customPermalink?.trim()
+          ? `/${normalizePathSegment(prodObj.customPermalink)}`
+          : `/product/${prodObj.slug}`;
+        if (window.location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
+          window.history.pushState({}, '', targetPath);
+        }
+      }
+      return;
+    }
+
+    if (activePage === 'category') {
+      const catObj = homepage.categories.find(
+        (c) =>
+          c.slug === activeCategorySlug ||
+          normalizePathSegment(c.customPermalink || '') === normalizePathSegment(activeCategorySlug),
+      );
+      const targetPath = catObj?.customPermalink?.trim()
+        ? `/${normalizePathSegment(catObj.customPermalink)}`
+        : `/category/${activeCategorySlug || 'all'}`;
+      if (window.location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
+        window.history.pushState({}, '', targetPath);
       }
       return;
     }
@@ -737,7 +911,7 @@ export default function App() {
     ) {
       window.history.pushState({}, '', '/');
     }
-  }, [activePage, accountPortalMode, portalPaths]);
+  }, [activePage, accountPortalMode, portalPaths, activeProductSlug, activeCategorySlug, products, homepage.categories]);
 
   function handleNavigateRoute(next: ActiveRoute) {
     if (next.page === 'category') {
@@ -867,7 +1041,14 @@ export default function App() {
     return sum + mainTotal + offersTotal;
   }, 0);
   const selectedProduct =
-    products.find((p) => p.slug === activeProductSlug) || products[0] || null;
+    products.find(
+      (p) =>
+        p.slug === activeProductSlug ||
+        (p.customPermalink &&
+          normalizePathSegment(p.customPermalink) === normalizePathSegment(activeProductSlug)),
+    ) ||
+    products[0] ||
+    null;
   const relatedProducts = selectedProduct
     ? products.filter((p) => p.id !== selectedProduct.id)
     : [];
@@ -959,13 +1140,32 @@ export default function App() {
           '--theme-muted-color': resolveEffectiveColor(theme, 'mutedTextColor', defaultMuted),
           '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
           '--theme-h1-color': theme.h1Color,
-          '--theme-h1-size': `${theme.h1SizePx}px`,
+          '--theme-h1-size': `${typographySizes.h1SizePx || theme.h1SizePx || 44}px`,
           '--theme-h2-font': resolveFontStack(theme.h2Font, "'Cormorant Garamond', serif"),
           '--theme-h2-color': theme.h2Color,
-          '--theme-h2-size': `${theme.h2SizePx}px`,
+          '--theme-h2-size': `${typographySizes.h2SizePx || theme.h2SizePx || 30}px`,
           '--theme-body-font': resolveFontStack(theme.bodyFont, "'Plus Jakarta Sans', sans-serif"),
           '--theme-body-color': theme.bodyColor,
-          '--theme-body-size': `${theme.bodySizePx}px`,
+          '--theme-body-size': `${typographySizes.bodySizePx || theme.bodySizePx || 15}px`,
+          '--typo-category-title-size': `${typographySizes.categoryTitleSizePx || 22}px`,
+          '--typo-category-subtitle-size': `${typographySizes.categorySubtitleSizePx || 13}px`,
+          '--typo-product-title-size': `${typographySizes.productTitleSizePx || 18}px`,
+          '--typo-product-price-size': `${typographySizes.productPriceSizePx || 16}px`,
+          '--typo-product-desc-size': `${typographySizes.productDescSizePx || 14}px`,
+          ...(cartColors.customColorsEnabled
+            ? {
+                '--cart-bg': cartColors.bgColor || '#FAF7F2',
+                '--cart-surface-bg': cartColors.surfaceBgColor || '#FFFFFF',
+                '--cart-text': cartColors.textColor || '#1F1A16',
+                '--cart-muted': cartColors.mutedTextColor || '#6B5E52',
+                '--cart-accent': cartColors.accentColor || '#7A241D',
+                '--cart-border': cartColors.borderColor || '#E4D9C8',
+                '--cart-btn-bg': cartColors.buttonBgColor || '#7A241D',
+                '--cart-btn-fg': cartColors.buttonTextColor || '#FAF7F2',
+                '--cart-badge-bg': cartColors.badgeBgColor || '#7A241D',
+                '--cart-badge-fg': cartColors.badgeTextColor || '#FAF7F2',
+              }
+            : {}),
           '--theme-product-title-color': resolveEffectiveColor(
             theme,
             'productTitleColor',
@@ -1281,6 +1481,7 @@ export default function App() {
       id={activePage === 'admin' ? undefined : 'storefront-shell'}
       data-cat-icon-override={hasCatIconOverride ? 'true' : undefined}
       data-custom-inputs={hasCustomInputOverride ? 'true' : undefined}
+      data-cart-custom={cartColors.customColorsEnabled ? 'true' : undefined}
       style={themeCssVars}
       className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1F1A16] relative overflow-x-clip"
     >
@@ -1301,6 +1502,7 @@ export default function App() {
         brandLogoUrl={homepage.brandLogoUrl}
         brandLogoPreset={homepage.brandLogoPreset}
         brandLogoStyle={homepage.brandLogoStyle}
+        logoColors={logoColors}
         headerPreset={headerPreset}
         menuStyleId={menuStyleId}
         sideMenuStyleId={sideMenuStyleId}
@@ -1312,6 +1514,7 @@ export default function App() {
         cartMobilePlacement={cartMobilePlacement}
         buttonStyleId={buttonStyleId}
         buttonColors={buttonColors}
+        cartColors={cartColors}
         supportPhone={supportPhone}
         theme={theme}
         topHeader={homepage.topHeader}
@@ -1439,9 +1642,12 @@ export default function App() {
             globalShowBuyNow={globalShowBuyNow}
             theme={theme}
             productPageColors={productPageColors}
+            productDescriptionColors={productDescriptionColors}
+            savedSizeCharts={savedSizeCharts}
             storefrontShipping={storefrontShipping}
             questionsEnabled={reviewsConfig.questionsEnabled !== false}
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
+            onOpenAccount={() => handleNavigateRoute({page: 'account', mode: 'customer'})}
             onNavigateVendor={(vendorSlug) =>
               handleNavigateRoute({page: 'vendor_store', slug: vendorSlug})
             }
@@ -1491,6 +1697,8 @@ export default function App() {
             enabledCurrencies={enabledCurrencies}
             rates={rates}
             gateways={gateways}
+            upiDirectConfig={upiDirectConfig}
+            cartColors={cartColors}
             customerToken={customerToken}
             customerUser={customerUser}
             geolocationEnabled={geolocationEnabled}
@@ -1540,6 +1748,9 @@ export default function App() {
             currency={currency}
             rates={rates}
             initialPortalMode={accountPortalMode}
+            reviewToken={reviewToken}
+            reviewOrderNumber={reviewOrderNumber}
+            onSelectProduct={handleSelectProduct}
             onChangePortalMode={setAccountPortalMode}
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
             categories={homepage.categories.map((c) => c.name)}
@@ -1576,6 +1787,7 @@ export default function App() {
         rates={rates}
         cartWidgetStyleId={cartWidgetStyleId}
         buttonStyleId={buttonStyleId}
+        cartColors={cartColors}
         storefrontShipping={storefrontShipping}
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={handleUpdateQty}

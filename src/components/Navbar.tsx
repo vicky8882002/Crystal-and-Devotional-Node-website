@@ -22,10 +22,12 @@ import {
   type BrandLogoPreset,
   type BrandLogoStyleConfig,
   type ButtonCustomColorsConfig,
+  type CartCustomColorsConfig,
   type CartWidgetPlacement,
   type CurrencyCode,
   type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
+  type LogoCustomColorsConfig,
   type MenuItemConfig,
   type MenuLinkType,
   type MenuSubItemConfig,
@@ -77,6 +79,7 @@ interface NavbarProps {
   brandLogoUrl?: string;
   brandLogoPreset?: BrandLogoPreset;
   brandLogoStyle?: BrandLogoStyleConfig;
+  logoColors?: LogoCustomColorsConfig;
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number;
   sideMenuStyleId?: number;
@@ -88,6 +91,7 @@ interface NavbarProps {
   cartMobilePlacement?: CartWidgetPlacement;
   buttonStyleId?: number;
   buttonColors?: ButtonCustomColorsConfig;
+  cartColors?: CartCustomColorsConfig;
   supportPhone?: string;
   theme?: ThemeTypographyAndColorConfig;
   topHeader?: TopHeaderCmsConfig;
@@ -117,6 +121,7 @@ export function Navbar({
   brandLogoUrl,
   brandLogoPreset = 'lotus',
   brandLogoStyle,
+  logoColors,
   headerPreset = 'sanctum_classic',
   menuStyleId = 1,
   sideMenuStyleId = 1,
@@ -127,6 +132,7 @@ export function Navbar({
   cartDesktopPlacement = 'header_right',
   cartMobilePlacement = 'header_right',
   buttonColors,
+  cartColors,
   supportPhone,
   theme,
   topHeader,
@@ -157,20 +163,33 @@ export function Navbar({
   const rawCartStyle = getCartWidgetStylePreset(cartWidgetStyleId);
   const customCartSpec = buttonColors?.customColorsEnabled ? buttonColors.cart : undefined;
   const cartStyle =
-    customCartSpec &&
-    (customCartSpec.bgColor || customCartSpec.textColor || customCartSpec.borderColor)
+    cartColors?.customColorsEnabled
       ? {
           ...rawCartStyle,
           palette: {
             ...rawCartStyle.palette,
-            surface: customCartSpec.bgColor || rawCartStyle.palette.surface,
-            accent: customCartSpec.bgColor || rawCartStyle.palette.accent,
-            text: customCartSpec.textColor || rawCartStyle.palette.text,
-            accentText: customCartSpec.textColor || rawCartStyle.palette.accentText,
-            border: customCartSpec.borderColor || rawCartStyle.palette.border,
+            bg: cartColors.bgColor || rawCartStyle.palette.bg,
+            surface: cartColors.surfaceBgColor || rawCartStyle.palette.surface,
+            accent: cartColors.badgeBgColor || cartColors.accentColor || rawCartStyle.palette.accent,
+            text: cartColors.textColor || rawCartStyle.palette.text,
+            accentText: cartColors.badgeTextColor || cartColors.buttonTextColor || rawCartStyle.palette.accentText,
+            border: cartColors.borderColor || rawCartStyle.palette.border,
           },
         }
-      : rawCartStyle;
+      : customCartSpec &&
+          (customCartSpec.bgColor || customCartSpec.textColor || customCartSpec.borderColor)
+        ? {
+            ...rawCartStyle,
+            palette: {
+              ...rawCartStyle.palette,
+              surface: customCartSpec.bgColor || rawCartStyle.palette.surface,
+              accent: customCartSpec.bgColor || rawCartStyle.palette.accent,
+              text: customCartSpec.textColor || rawCartStyle.palette.text,
+              accentText: customCartSpec.textColor || rawCartStyle.palette.accentText,
+              border: customCartSpec.borderColor || rawCartStyle.palette.border,
+            },
+          }
+        : rawCartStyle;
   const hasCustomMenuStyle = (menuStyleId || 1) > 1;
   const activeTheme = theme || DEFAULT_THEME_CONFIG;
   const activeTopHeader = {...DEFAULT_TOP_HEADER_CMS, ...(topHeader || {})};
@@ -857,6 +876,7 @@ export function Navbar({
                   brandLogoUrl={brandLogoUrl}
                   brandLogoPreset={brandLogoPreset}
                   logoStyle={brandLogoStyle}
+                  logoColors={logoColors}
                   defaultTitleColor={activeTheme.headerTextColor}
                   defaultSubtextColor={activeTheme.headerAccentColor}
                 />
@@ -879,6 +899,7 @@ export function Navbar({
                   brandLogoUrl={brandLogoUrl}
                   brandLogoPreset={brandLogoPreset}
                   logoStyle={brandLogoStyle}
+                  logoColors={logoColors}
                   defaultTitleColor={activeTheme.headerTextColor}
                   defaultSubtextColor={activeTheme.headerAccentColor}
                   compact
@@ -900,6 +921,7 @@ export function Navbar({
                 brandLogoUrl={brandLogoUrl}
                 brandLogoPreset={brandLogoPreset}
                 logoStyle={brandLogoStyle}
+                logoColors={logoColors}
                 defaultTitleColor={activeTheme.headerTextColor}
                 defaultSubtextColor={activeTheme.headerAccentColor}
                 align="center"
@@ -1572,6 +1594,7 @@ export function Navbar({
                     brandLogoUrl={brandLogoUrl}
                     brandLogoPreset={brandLogoPreset}
                     logoStyle={brandLogoStyle}
+                    logoColors={logoColors}
                     defaultTitleColor={drawerSideStyle.textColor}
                     defaultSubtextColor={drawerSideStyle.accentColor}
                     compact

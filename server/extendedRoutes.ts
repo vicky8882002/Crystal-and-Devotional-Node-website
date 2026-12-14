@@ -644,6 +644,16 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       res.status(403).json({error: 'Product ratings & reviews are currently disabled.'});
       return;
     }
+    const authCustomer = verifyCustomerToken(req);
+    if (!authCustomer) {
+      res.status(401).json({
+        error: 'Please sign in to your Customer Account to submit a product review.',
+      });
+      return;
+    }
+    const customerRecord = db.customers.find(
+      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === authCustomer.email.toLowerCase(),
+    );
     const body = req.body as {
       productId?: string;
       customerName?: string;
@@ -661,7 +671,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       res.status(404).json({error: 'Product not found.'});
       return;
     }
-    const email = String(body.customerEmail || '').trim().toLowerCase();
+    const email = (authCustomer.email || String(body.customerEmail || '')).trim().toLowerCase();
     const comment = String(body.comment || '').trim();
     const title = String(body.title || '').trim().slice(0, 120);
     const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating || 5))));
@@ -671,11 +681,24 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       return;
     }
 
+    // One-time submission lock: once reviewed for this product, cannot change or resubmit
+    const duplicateReview = db.reviews.find(
+      (r) => r.productId === product.id && r.customerEmail.toLowerCase() === email,
+    );
+    if (duplicateReview) {
+      res.status(409).json({
+        error: 'Your review is already submitted.',
+      });
+      return;
+    }
+
     // Check verified purchase via order email/orderNumber OR email verification token
     let matchedOrder: Order | undefined;
     if (body.verificationToken) {
       matchedOrder = db.orders.find(
-        (o) => o.reviewVerificationToken === String(body.verificationToken).trim(),
+        (o) =>
+          o.reviewVerificationToken === String(body.verificationToken).trim() &&
+          (!o.email || o.email.toLowerCase() === email),
       );
     }
     if (!matchedOrder) {
@@ -694,7 +717,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     if (db.settings.reviews.verifiedBuyersOnly && !verifiedBuyer) {
       res.status(403).json({
         error:
-          'Verified Purchase Required: Only buyers who purchased this item can submit a review. Use the email from your order or your delivery verification link.',
+          'Verified Purchase Required: Only buyers who purchased this item can submit a review from their Customer Account.',
       });
       return;
     }
@@ -704,7 +727,9 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       productId: product.id,
       productName: product.name,
       orderNumber: matchedOrder?.orderNumber,
-      customerName: String(body.customerName || matchedOrder?.customerName || 'Verified Devotee').trim(),
+      customerName: String(
+        body.customerName || customerRecord?.name || matchedOrder?.customerName || 'Verified Devotee',
+      ).trim(),
       customerEmail: email,
       rating,
       title: title || `${rating}-Star Review`,
@@ -714,6 +739,31 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       createdAt: new Date().toISOString(),
     };
     db.reviews.unshift(review);
+
+    // Expire magic email review link immediately after first review is submitted
+    if (matchedOrder) {
+      matchedOrder.reviewTokenMeta = {
+        ...(matchedOrder.reviewTokenMeta || {clickCount: 1, reviewSubmitted: false}),
+        reviewSubmitted: true,
+        submittedAt: new Date().toISOString(),
+      };
+    } else {
+      for (const ord of db.orders) {
+        if (
+          ord.email &&
+          ord.email.toLowerCase() === email &&
+          ord.reviewVerificationToken &&
+          ord.items.some((it) => it.productId === product.id)
+        ) {
+          ord.reviewTokenMeta = {
+            ...(ord.reviewTokenMeta || {clickCount: 1, reviewSubmitted: false}),
+            reviewSubmitted: true,
+            submittedAt: new Date().toISOString(),
+          };
+        }
+      }
+    }
+
     saveDatabase(db);
     void triggerWebhooks(db, 'review.created', review);
 
@@ -1070,6 +1120,25 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     }
     saveDatabase(db);
     res.json({review: rev});
+  });
+
+  app.post('/api/admin/reviews/:id/duplicate', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const idx = db.reviews.findIndex((r) => r.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({error: 'Review not found.'});
+      return;
+    }
+    const src = db.reviews[idx];
+    const cloned: ProductReview = {
+      ...src,
+      id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+      title: `${src.title} (Copy)`,
+      createdAt: new Date().toISOString(),
+    };
+    db.reviews.splice(idx + 1, 0, cloned);
+    saveDatabase(db);
+    res.status(201).json({review: cloned});
   });
 
   app.delete('/api/admin/reviews/:id', requireRoles('super_admin', 'catalog_manager', 'support'), (req, res) => {
@@ -1621,7 +1690,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       if (typeof body.state === 'string') order.state = body.state.trim();
       if (typeof body.pinCode === 'string' && body.pinCode.trim()) order.pinCode = body.pinCode.trim();
       if (typeof body.shippingMethodName === 'string') order.shippingMethodName = body.shippingMethodName.trim();
-      if (body.status) order.status = body.status;
+      if (body.status) {
+        order.status = body.status;
+        if (body.status === 'delivered' && !order.deliveredAt) {
+          order.deliveredAt = new Date().toISOString();
+        }
+      }
       if (typeof body.shippingFee === 'number' && Number.isFinite(body.shippingFee)) {
         order.shippingFee = Math.max(0, body.shippingFee);
       }
@@ -1711,7 +1785,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         syncedWithLiveApi: Boolean(matched?.secretConfigured || order.shipment?.syncedWithLiveApi),
         updatedAt: new Date().toISOString(),
       };
-      if (order.status === 'processing') {
+      if (body.shipmentStatus === 'delivered') {
+        order.status = 'delivered';
+        if (!order.deliveredAt) {
+          order.deliveredAt = new Date().toISOString();
+        }
+      } else if (order.status === 'processing') {
         order.status = 'shipped';
       }
       order.notes = order.notes || [];
@@ -2393,6 +2472,9 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
             )
           ) {
             existing.status = row.status as OrderStatus;
+            if (row.status === 'delivered' && !existing.deliveredAt) {
+              existing.deliveredAt = new Date().toISOString();
+            }
           }
           if (row.awbCode) {
             existing.shipment = {
@@ -2642,8 +2724,16 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
 
   app.get('/api/pages/:slug', (req, res) => {
     const db = loadDatabase();
+    const rawKey = decodeURIComponent(req.params.slug || '')
+      .trim()
+      .replace(/^\/+|\/+$/g, '')
+      .toLowerCase();
     const page = db.pages.find(
-      (p) => p.status === 'published' && (p.slug === req.params.slug || p.id === req.params.slug),
+      (p) =>
+        p.status === 'published' &&
+        (p.slug.toLowerCase() === rawKey ||
+          p.id === req.params.slug ||
+          (p.customPermalink && p.customPermalink.replace(/^\/+|\/+$/g, '').toLowerCase() === rawKey)),
     );
     if (!page) {
       res.status(404).json({error: 'Page or post not found.'});
@@ -2656,6 +2746,16 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     const db = loadDatabase();
     res.json({pages: db.pages});
   });
+
+  const cleanPagePermalink = (val: unknown): string | undefined => {
+    const cleaned = String(val || '')
+      .trim()
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/[^a-zA-Z0-9/_-]/g, '')
+      .toLowerCase();
+    return cleaned || undefined;
+  };
 
   app.post('/api/admin/pages', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
     const body = req.body as Partial<CmsPostPage>;
@@ -2682,6 +2782,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       id: `pg-${crypto.randomUUID().slice(0, 8)}`,
       title,
       slug,
+      customPermalink: cleanPagePermalink(body.customPermalink),
       type: body.type === 'post' ? 'post' : 'page',
       status: body.status === 'draft' ? 'draft' : 'published',
       stylePresetId:
@@ -2727,6 +2828,10 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       ...existing,
       ...body,
       id: existing.id,
+      customPermalink:
+        body.customPermalink !== undefined
+          ? cleanPagePermalink(body.customPermalink)
+          : existing.customPermalink,
       stylePresetId:
         typeof body.stylePresetId === 'number'
           ? Math.max(1, Math.min(100, Math.round(body.stylePresetId)))
@@ -2739,6 +2844,40 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     db.pages[idx] = updated;
     saveDatabase(db);
     res.json({page: updated});
+  });
+
+  app.post('/api/admin/pages/:id/duplicate', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const idx = db.pages.findIndex((p) => p.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({error: 'Page not found.'});
+      return;
+    }
+    const src = db.pages[idx];
+    const suffix = crypto.randomBytes(2).toString('hex');
+    const now = new Date().toISOString();
+    const cloned: CmsPostPage = {
+      ...src,
+      id: `pg-${crypto.randomUUID().slice(0, 8)}`,
+      title: `${src.title} (Copy)`,
+      slug: `${src.slug}-copy-${suffix}`,
+      customPermalink: src.customPermalink ? `${src.customPermalink}-copy-${suffix}` : undefined,
+      status: 'draft',
+      blocks: Array.isArray(src.blocks)
+        ? src.blocks.map((b) => ({...b, id: `blk-${crypto.randomUUID().slice(0, 6)}`}))
+        : [],
+      elementorSections: Array.isArray(src.elementorSections)
+        ? src.elementorSections.map((sec) => ({
+            ...sec,
+            id: `el-${crypto.randomUUID().slice(0, 6)}`,
+          }))
+        : [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.pages.splice(idx + 1, 0, cloned);
+    saveDatabase(db);
+    res.status(201).json({page: cloned});
   });
 
   app.delete('/api/admin/pages/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {

@@ -36,7 +36,7 @@ import {
 import {getGoogleReviewStylePreset, getTestimonialStylePreset} from '../lib/designPresets.ts';
 import {
   buildEffectiveHomepageSections,
-  getEffectiveCategoryBannerRows,
+  getEffectiveAllOfferingsRows,
 } from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
@@ -279,8 +279,6 @@ export function StorefrontHome({
 
   const {
     summerBanner,
-    allSplitLeftBanner,
-    allSplitRightBanner,
     categories,
     storyBanner,
     testimonials,
@@ -459,7 +457,10 @@ export function StorefrontHome({
           }}
           className={`fp-product-card group ${cardElevationCls} overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
         >
-          <div className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden`}>
+          <div
+            style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+            className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden`}
+          >
             <button
               type="button"
               onClick={() => onSelectProduct(product.slug)}
@@ -468,7 +469,7 @@ export function StorefrontHome({
               <ResilientImage
                 src={product.imageUrl}
                 alt={product.name}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
               />
             </button>
             {showAdd && (
@@ -575,12 +576,13 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onSelectProduct(product.slug)}
-            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+            style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+            className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden cursor-pointer block text-left`}
           >
             <ResilientImage
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
           </button>
 
@@ -646,12 +648,13 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onSelectProduct(product.slug)}
-            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+            style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+            className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden cursor-pointer block text-left`}
           >
             <ResilientImage
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
           </button>
 
@@ -704,12 +707,12 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onSelectProduct(product.slug)}
-            className={`relative ${cardAspectCls} w-full bg-[#111111] overflow-hidden cursor-pointer block text-left`}
+            className={`relative ${cardAspectCls} w-full bg-[#111111] p-2 overflow-hidden cursor-pointer block text-left`}
           >
             <ResilientImage
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
           </button>
 
@@ -764,12 +767,13 @@ export function StorefrontHome({
           <button
             type="button"
             onClick={() => onSelectProduct(product.slug)}
-            className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+            style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+            className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden cursor-pointer block text-left`}
           >
             <ResilientImage
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
           </button>
 
@@ -831,12 +835,13 @@ export function StorefrontHome({
         <button
           type="button"
           onClick={() => onSelectProduct(product.slug)}
-          className={`relative ${cardAspectCls} w-full bg-[#F3ECE1] overflow-hidden cursor-pointer block text-left`}
+          style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
+          className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden cursor-pointer block text-left`}
         >
           <ResilientImage
             src={product.imageUrl}
             alt={product.name}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
           />
         </button>
 
@@ -1162,7 +1167,6 @@ export function StorefrontHome({
     const catProducts = products
       .filter((p) => p.category.toLowerCase() === cat.name.toLowerCase())
       .slice(0, perRowCount);
-    const bannerRows = getEffectiveCategoryBannerRows(cat);
 
     return (
       <section
@@ -1221,8 +1225,6 @@ export function StorefrontHome({
             </div>
           )}
         </div>
-
-        {bannerRows.map((row, rIdx) => renderCategoryBannerRow(row, rIdx))}
       </section>
     );
   }
@@ -1991,11 +1993,11 @@ export function StorefrontHome({
                       }}
                       className="group border overflow-hidden flex flex-col text-left hover:shadow-md transition-shadow cursor-pointer"
                     >
-                      <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
+                      <div className="store-fit-frame aspect-[4/3] w-full p-2 overflow-hidden">
                         <ResilientImage
                           src={p.imageUrl}
                           alt={p.name}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                         />
                       </div>
                       <div className="p-3.5 flex-1 flex flex-col justify-between gap-1">
@@ -2053,11 +2055,11 @@ export function StorefrontHome({
                         style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
                         className="group border rounded-lg p-2.5 text-left hover:shadow-sm transition-shadow cursor-pointer flex flex-col gap-2"
                       >
-                        <div className="aspect-square w-full rounded overflow-hidden bg-[#F3ECE1]">
+                        <div className="store-fit-frame aspect-square w-full p-1.5 rounded overflow-hidden">
                           <ResilientImage
                             src={p.imageUrl}
                             alt={p.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
                           />
                         </div>
                         <div>
@@ -2130,11 +2132,11 @@ export function StorefrontHome({
                         onClick={() => onSelectProduct(p.slug)}
                         className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                       >
-                        <div className="w-14 h-16 rounded overflow-hidden bg-[#F3ECE1] shrink-0">
+                        <div className="store-fit-frame w-14 h-16 p-1 rounded border overflow-hidden shrink-0">
                           <ResilientImage
                             src={p.imageUrl}
                             alt={p.name}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         </div>
                         <div className="min-w-0">
@@ -2321,14 +2323,14 @@ export function StorefrontHome({
                 >
                   <div
                     style={isHeritageVault ? undefined : dynamicRadiusStyle}
-                    className={`aspect-[4/3] w-full ${
+                    className={`store-fit-frame aspect-[4/3] w-full p-2 ${
                       isHeritageVault ? 'rounded-t-2xl rounded-b-md' : ''
-                    } overflow-hidden bg-[#F3ECE1] border border-[#E4D9C8]/70 relative`}
+                    } overflow-hidden border border-[#E4D9C8]/70 relative`}
                   >
                     <ResilientImage
                       src={cat.imageUrl}
                       alt={cat.name}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </div>
                   <div className="pt-3.5 pb-2 px-2 flex flex-col items-center w-full flex-1">
@@ -2403,7 +2405,9 @@ export function StorefrontHome({
               </div>
             )}
 
-            {renderSplitBannerPair(allSplitLeftBanner, allSplitRightBanner)}
+            {getEffectiveAllOfferingsRows(homepage).map((row, rIdx) =>
+              renderCategoryBannerRow(row, rIdx, false),
+            )}
           </section>
         );
       }
@@ -2423,73 +2427,81 @@ export function StorefrontHome({
           </section>
         );
 
-      case 'heritage_story':
+      case 'heritage_story': {
+        const activeStoryBanners =
+          homepage.storyBanners && homepage.storyBanners.length > 0
+            ? homepage.storyBanners
+            : [storyBanner];
         return (
-          <section key={sec.id} className={`${pageWrapClass} pt-6`}>
-            <div
-              style={{
-                backgroundColor: 'var(--theme-story-bg, var(--theme-surface-bg, #FFFFFF))',
-                borderColor: 'var(--theme-border-color, #E4D9C8)',
-              }}
-              className="border rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
-            >
-              <div className="lg:col-span-6 min-h-[260px]">
-                <BannerMedia
-                  mediaType={storyBanner.mediaType}
-                  imageUrl={storyBanner.imageUrl}
-                  videoUrl={storyBanner.videoUrl}
-                  alt={storyBanner.title}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="lg:col-span-6 p-6 sm:p-12 flex flex-col justify-center space-y-4">
-                <p
-                  style={{color: 'var(--theme-story-eyebrow-color, #9A6F26)'}}
-                  className="text-xs font-semibold tracking-[0.14em] uppercase"
-                >
-                  {storyBanner.eyebrow}
-                </p>
-                <h2
-                  style={{color: 'var(--theme-h1-color, #1F1A16)'}}
-                  className="font-display text-2xl sm:text-4xl font-semibold leading-tight"
-                >
-                  {storyBanner.title}
-                </h2>
-                <p
-                  style={{color: 'var(--theme-story-body-color, var(--theme-body-color, #4A3F35))'}}
-                  className="text-sm sm:text-base leading-relaxed"
-                >
-                  {storyBanner.body}
-                </p>
-                <p
-                  style={{color: 'var(--theme-muted-color, #6B5E52)'}}
-                  className="text-sm leading-relaxed"
-                >
-                  {storyBanner.secondaryBody}
-                </p>
-                <div
-                  style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
-                  className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t"
-                >
-                  <span
-                    style={{color: 'var(--theme-accent, #7A241D)'}}
-                    className="text-xs font-medium"
+          <section key={sec.id} className={`${pageWrapClass} pt-6 space-y-6`}>
+            {activeStoryBanners.map((sb, sbIdx) => (
+              <div
+                key={sb.id || `story-${sbIdx}`}
+                style={{
+                  backgroundColor: 'var(--theme-story-bg, var(--theme-surface-bg, #FFFFFF))',
+                  borderColor: 'var(--theme-border-color, #E4D9C8)',
+                }}
+                className="border rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
+              >
+                <div className="store-fit-frame lg:col-span-6 min-h-[260px] p-2">
+                  <BannerMedia
+                    mediaType={sb.mediaType}
+                    imageUrl={sb.imageUrl}
+                    videoUrl={sb.videoUrl}
+                    alt={sb.title}
+                    className="w-full h-full object-contain rounded-lg"
+                  />
+                </div>
+                <div className="lg:col-span-6 p-6 sm:p-12 flex flex-col justify-center space-y-4">
+                  <p
+                    style={{color: 'var(--theme-story-eyebrow-color, #9A6F26)'}}
+                    className="text-xs font-semibold tracking-[0.14em] uppercase"
                   >
-                    {storyBanner.founderNote}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onOpenAbout}
-                    className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold hover:underline cursor-pointer"
+                    {sb.eyebrow}
+                  </p>
+                  <h2
+                    style={{color: 'var(--theme-h1-color, #1F1A16)'}}
+                    className="font-display text-2xl sm:text-4xl font-semibold leading-tight"
                   >
-                    <span>Read Our Full Story</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                    {sb.title}
+                  </h2>
+                  <p
+                    style={{color: 'var(--theme-story-body-color, var(--theme-body-color, #4A3F35))'}}
+                    className="text-sm sm:text-base leading-relaxed"
+                  >
+                    {sb.body}
+                  </p>
+                  <p
+                    style={{color: 'var(--theme-muted-color, #6B5E52)'}}
+                    className="text-sm leading-relaxed"
+                  >
+                    {sb.secondaryBody}
+                  </p>
+                  <div
+                    style={{borderColor: 'var(--theme-border-color, #F3ECE1)'}}
+                    className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t"
+                  >
+                    <span
+                      style={{color: 'var(--theme-accent, #7A241D)'}}
+                      className="text-xs font-medium"
+                    >
+                      {sb.founderNote}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenAbout}
+                      className="store-hyperlink inline-flex items-center gap-1.5 text-xs font-semibold hover:underline cursor-pointer"
+                    >
+                      <span>Read Our Full Story</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            ))}
           </section>
         );
+      }
 
       case 'google_reviews': {
         if (!googleReviews || !googleReviews.enabled) return null;

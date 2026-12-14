@@ -216,12 +216,12 @@ export function CmsPageView({
                 <figure className="space-y-1.5">
                   <div
                     style={{backgroundColor: pal.bg, borderColor: pal.border}}
-                    className="rounded-xl overflow-hidden border"
+                    className="store-fit-frame rounded-xl overflow-hidden border p-2"
                   >
                     <ResilientImage
                       src={block.mediaUrl}
                       alt={block.caption || block.heading || page.title}
-                      className="w-full max-h-[520px] object-cover"
+                      className="w-full max-h-[520px] object-contain mx-auto"
                     />
                   </div>
                   {block.caption && (
@@ -391,11 +391,11 @@ export function CmsPageView({
                   )}
                 </div>
                 {page.featuredImageUrl && (
-                  <div className="lg:col-span-6 h-64 sm:h-80 lg:h-full bg-[#F3ECE1] overflow-hidden">
+                  <div className="store-fit-frame lg:col-span-6 h-64 sm:h-80 lg:h-full p-2 overflow-hidden">
                     <ResilientImage
                       src={page.featuredImageUrl}
                       alt={page.title}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                 )}
@@ -404,12 +404,12 @@ export function CmsPageView({
               page.featuredImageUrl && (
                 <div
                   style={{backgroundColor: pal.bg}}
-                  className={`w-full overflow-hidden ${isMinimalProse ? 'h-56 sm:h-72' : 'h-64 sm:h-96'}`}
+                  className={`store-fit-frame w-full p-2 overflow-hidden ${isMinimalProse ? 'h-56 sm:h-72' : 'h-64 sm:h-96'}`}
                 >
                   <ResilientImage
                     src={page.featuredImageUrl}
                     alt={page.title}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 </div>
               )

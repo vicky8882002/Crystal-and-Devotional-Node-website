@@ -14,11 +14,13 @@ import {
   DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+  DEFAULT_UPI_DIRECT_CONFIG,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
   type BannerBlock,
   type ButtonCustomColorsConfig,
+  type CartCustomColorsConfig,
   type CartItem,
   type CategoryBannerLayout,
   type CategoryBannerRow,
@@ -51,6 +53,8 @@ import {
   type GoogleReviewsConfig,
   type HomepageContent,
   type IndianGatewayId,
+  type LogoCustomColorsConfig,
+  type MediaAssetItem,
   type MenuIconKey,
   type MenuItemConfig,
   type MenuItemKind,
@@ -64,6 +68,7 @@ import {
   type PaymentMethod,
   type PerButtonColorSpec,
   type Product,
+  type ProductDescriptionColorsConfig,
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
   type ProductPageColorOverrideConfig,
@@ -73,12 +78,17 @@ import {
   type ProductVariant,
   type ProductCtaOverride,
   type ProductSizeChart,
+  type SavedSizeChartEntry,
   type SellerReview,
   type SizeChartPresetKey,
   type ShippingMethodOption,
   type StoreSettings,
   type StorefrontShippingDisplayConfig,
+  type StoryBannerConfig,
+  type StoryBannerItem,
   type ThemeTypographyAndColorConfig,
+  type TypographySizesConfig,
+  type UpiDirectConfig,
   type VendorProfile,
   type WebhookConfig,
   type WebhookDeliveryLog,
@@ -93,12 +103,16 @@ import {
 import {
   DEFAULT_BRAND_LOGO_STYLE,
   DEFAULT_BUTTON_COLORS_CONFIG,
+  DEFAULT_CART_COLORS_CONFIG,
   DEFAULT_FOOTER_BUILDER,
   DEFAULT_LAYOUT_SPACING,
+  DEFAULT_LOGO_COLORS_CONFIG,
   DEFAULT_MULTI_SELLER_CONFIG,
+  DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
   DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
   DEFAULT_THEME_CONFIG,
   DEFAULT_TOP_HEADER_CMS,
+  DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   THEME_COLOR_OVERRIDE_KEYS,
 } from './src/lib/themeAndBuilder.ts';
 import {
@@ -713,6 +727,7 @@ const DEFAULT_AUTH_CONFIG: AuthSecurityConfig = {
 };
 
 const DEFAULT_SETTINGS: StoreSettings = {
+  siteUrl: process.env.APP_URL || '',
   websiteName: 'Advitya Sanatani Store',
   websiteTagline: 'Sacred Relics & Brass',
   headerPreset: 'sanctum_classic',
@@ -740,6 +755,13 @@ const DEFAULT_SETTINGS: StoreSettings = {
   productReviewStyleId: 1,
   productDescriptionStyleId: 1,
   productPageColors: DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+  productDescriptionColors: DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+  cartColors: DEFAULT_CART_COLORS_CONFIG,
+  logoColors: DEFAULT_LOGO_COLORS_CONFIG,
+  typographySizes: DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+  upiDirectConfig: DEFAULT_UPI_DIRECT_CONFIG,
+  mediaLibrary: [],
+  savedSizeCharts: [],
   globalShowAddToCart: true,
   globalShowBuyNow: true,
   theme: DEFAULT_THEME_CONFIG,
@@ -1291,6 +1313,199 @@ function sanitizeProductPageColorsConfig(
   };
 }
 
+function sanitizeCustomPermalink(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/[^a-z0-9/_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/\/+/g, '/')
+    .slice(0, 120);
+  return cleaned || undefined;
+}
+
+function sanitizeCartColorsConfig(raw?: Partial<CartCustomColorsConfig>): CartCustomColorsConfig {
+  return {
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    bgColor: isSafeThemeColor(raw?.bgColor) ? raw.bgColor.trim() : DEFAULT_CART_COLORS_CONFIG.bgColor,
+    surfaceBgColor: isSafeThemeColor(raw?.surfaceBgColor)
+      ? raw.surfaceBgColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.surfaceBgColor,
+    textColor: isSafeThemeColor(raw?.textColor) ? raw.textColor.trim() : DEFAULT_CART_COLORS_CONFIG.textColor,
+    mutedTextColor: isSafeThemeColor(raw?.mutedTextColor)
+      ? raw.mutedTextColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.mutedTextColor,
+    borderColor: isSafeThemeColor(raw?.borderColor)
+      ? raw.borderColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.borderColor,
+    accentColor: isSafeThemeColor(raw?.accentColor)
+      ? raw.accentColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.accentColor,
+    buttonBgColor: isSafeThemeColor(raw?.buttonBgColor)
+      ? raw.buttonBgColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.buttonBgColor,
+    buttonTextColor: isSafeThemeColor(raw?.buttonTextColor)
+      ? raw.buttonTextColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.buttonTextColor,
+    badgeBgColor: isSafeThemeColor(raw?.badgeBgColor)
+      ? raw.badgeBgColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.badgeBgColor,
+    badgeTextColor: isSafeThemeColor(raw?.badgeTextColor)
+      ? raw.badgeTextColor.trim()
+      : DEFAULT_CART_COLORS_CONFIG.badgeTextColor,
+  };
+}
+
+function sanitizeLogoColorsConfig(raw?: Partial<LogoCustomColorsConfig>): LogoCustomColorsConfig {
+  const safeOrTransparent = (val: unknown, def: string) => {
+    if (typeof val !== 'string') return def;
+    const t = val.trim();
+    if (t === '' || t === 'transparent') return t;
+    return isSafeThemeColor(t) ? t : def;
+  };
+  return {
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    imageTintColor: safeOrTransparent(raw?.imageTintColor, ''),
+    imageBgColor: safeOrTransparent(raw?.imageBgColor, DEFAULT_LOGO_COLORS_CONFIG.imageBgColor),
+    imageBorderColor: safeOrTransparent(raw?.imageBorderColor, DEFAULT_LOGO_COLORS_CONFIG.imageBorderColor),
+    imagePaddingPx:
+      typeof raw?.imagePaddingPx === 'number' && Number.isFinite(raw.imagePaddingPx)
+        ? Math.max(0, Math.min(32, Math.round(raw.imagePaddingPx)))
+        : DEFAULT_LOGO_COLORS_CONFIG.imagePaddingPx,
+    imageRoundedPx:
+      typeof raw?.imageRoundedPx === 'number' && Number.isFinite(raw.imageRoundedPx)
+        ? Math.max(0, Math.min(48, Math.round(raw.imageRoundedPx)))
+        : DEFAULT_LOGO_COLORS_CONFIG.imageRoundedPx,
+  };
+}
+
+function sanitizeTypographySizesConfig(raw?: Partial<TypographySizesConfig>): TypographySizesConfig {
+  const clamp = (v: unknown, def: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : def;
+  return {
+    h1SizePx: clamp(raw?.h1SizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.h1SizePx, 20, 96),
+    h2SizePx: clamp(raw?.h2SizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.h2SizePx, 16, 72),
+    bodySizePx: clamp(raw?.bodySizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.bodySizePx, 11, 26),
+    categoryTitleSizePx: clamp(raw?.categoryTitleSizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.categoryTitleSizePx, 14, 60),
+    categorySubtitleSizePx: clamp(raw?.categorySubtitleSizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.categorySubtitleSizePx, 11, 28),
+    productTitleSizePx: clamp(raw?.productTitleSizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.productTitleSizePx, 12, 36),
+    productPriceSizePx: clamp(raw?.productPriceSizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.productPriceSizePx, 12, 36),
+    productDescSizePx: clamp(raw?.productDescSizePx, DEFAULT_TYPOGRAPHY_SIZES_CONFIG.productDescSizePx, 12, 26),
+  };
+}
+
+function sanitizeProductDescColorsConfig(
+  raw?: Partial<ProductDescriptionColorsConfig>,
+): ProductDescriptionColorsConfig {
+  return {
+    customColorsEnabled: Boolean(raw?.customColorsEnabled),
+    bgColor: isSafeThemeColor(raw?.bgColor) ? raw.bgColor.trim() : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.bgColor,
+    surfaceBgColor: isSafeThemeColor(raw?.surfaceBgColor)
+      ? raw.surfaceBgColor.trim()
+      : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.surfaceBgColor,
+    textColor: isSafeThemeColor(raw?.textColor) ? raw.textColor.trim() : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.textColor,
+    mutedTextColor: isSafeThemeColor(raw?.mutedTextColor)
+      ? raw.mutedTextColor.trim()
+      : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.mutedTextColor,
+    accentColor: isSafeThemeColor(raw?.accentColor)
+      ? raw.accentColor.trim()
+      : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.accentColor,
+    borderColor: isSafeThemeColor(raw?.borderColor)
+      ? raw.borderColor.trim()
+      : DEFAULT_PRODUCT_DESC_COLORS_CONFIG.borderColor,
+  };
+}
+
+function sanitizeUpiDirectConfig(raw?: Partial<UpiDirectConfig>): UpiDirectConfig {
+  const customQr = String(raw?.customQrImageUrl || '').trim();
+  return {
+    upiId: String(raw?.upiId || DEFAULT_UPI_DIRECT_CONFIG.upiId).trim().slice(0, 120),
+    payeeName: String(raw?.payeeName || DEFAULT_UPI_DIRECT_CONFIG.payeeName).trim().slice(0, 120),
+    mode: raw?.mode === 'custom_qr' ? 'custom_qr' : 'auto_qr',
+    customQrImageUrl: customQr && isSafeImageUrl(customQr) ? customQr : '',
+    instructions: String(raw?.instructions || DEFAULT_UPI_DIRECT_CONFIG.instructions).trim().slice(0, 400),
+  };
+}
+
+function sanitizeStoryBanners(
+  raw: unknown,
+  fallbackSingle: StoryBannerConfig | StoryBannerItem,
+): StoryBannerItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return [{...fallbackSingle, id: fallbackSingle.id || 'story-main', enabled: true}];
+  }
+  const out: StoryBannerItem[] = [];
+  for (let i = 0; i < raw.length && out.length < 12; i++) {
+    const item = raw[i] as Partial<StoryBannerItem>;
+    if (!item || typeof item !== 'object') continue;
+    const imgUrl = String(item.imageUrl || fallbackSingle.imageUrl).trim();
+    const vidUrl = String(item.videoUrl || '').trim();
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `story-${i + 1}`,
+      enabled: item.enabled !== false,
+      eyebrow: String(item.eyebrow || fallbackSingle.eyebrow).trim().slice(0, 120),
+      title: String(item.title || fallbackSingle.title).trim().slice(0, 200),
+      body: String(item.body || fallbackSingle.body).trim().slice(0, 1500),
+      secondaryBody: String(item.secondaryBody || fallbackSingle.secondaryBody || '').trim().slice(0, 1500),
+      founderNote: String(item.founderNote || fallbackSingle.founderNote || '').trim().slice(0, 200),
+      mediaType: item.mediaType === 'video' ? 'video' : 'image',
+      imageUrl: isSafeImageUrl(imgUrl) ? imgUrl : fallbackSingle.imageUrl,
+      videoUrl: vidUrl && isSafeImageUrl(vidUrl) ? vidUrl : '',
+      widthMode: item.widthMode,
+      sidePaddingPx: item.sidePaddingPx,
+    });
+  }
+  return out.length > 0 ? out : [{...fallbackSingle, id: 'story-main', enabled: true}];
+}
+
+function sanitizeMediaLibrary(raw: unknown): MediaAssetItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MediaAssetItem[] = [];
+  for (let i = 0; i < raw.length && out.length < 500; i++) {
+    const m = raw[i] as Partial<MediaAssetItem>;
+    if (!m || typeof m !== 'object' || typeof m.url !== 'string' || !m.url.trim()) continue;
+    if (!isSafeImageUrl(m.url.trim()) && !isSafeExternalUrl(m.url.trim())) continue;
+    out.push({
+      id: typeof m.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 80) : `media-${crypto.randomUUID().slice(0, 8)}`,
+      title: String(m.title || 'Uploaded Media').trim().slice(0, 140),
+      filename: String(m.filename || '').trim().slice(0, 160),
+      url: m.url.trim(),
+      mediaType: m.mediaType === 'video' ? 'video' : 'image',
+      altText: String(m.altText || '').trim().slice(0, 220),
+      folder: String(m.folder || 'uploads').trim().slice(0, 60),
+      sizeBytes: typeof m.sizeBytes === 'number' && Number.isFinite(m.sizeBytes) ? Math.max(0, m.sizeBytes) : undefined,
+      createdAt: typeof m.createdAt === 'string' && m.createdAt ? m.createdAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function sanitizeSavedSizeCharts(raw: unknown): SavedSizeChartEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SavedSizeChartEntry[] = [];
+  for (let i = 0; i < raw.length && out.length < 100; i++) {
+    const item = raw[i] as Partial<SavedSizeChartEntry>;
+    if (!item || typeof item !== 'object') continue;
+    const parsedChart = parseSizeChart(item.chart);
+    if (!parsedChart) continue;
+    const legacyCategoryName = (item as {categoryName?: unknown}).categoryName;
+    const hint = item.categoryHint || (typeof legacyCategoryName === 'string' ? legacyCategoryName : '');
+    const nowIso = new Date().toISOString();
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 80) : `sc-${crypto.randomUUID().slice(0, 8)}`,
+      name: String(item.name || parsedChart.title || 'Size Chart').trim().slice(0, 120),
+      categoryHint: hint ? String(hint).trim().slice(0, 80) : undefined,
+      chart: parsedChart,
+      createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nowIso,
+      updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso,
+    });
+  }
+  return out;
+}
+
 function sanitizeFrontPageDesign(raw?: Partial<FrontPageDesignConfig>): FrontPageDesignConfig {
   const archList: FrontPageLayoutArchitecture[] = [
     'amazon_marketplace_hub',
@@ -1712,6 +1927,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     return {
       ...cat,
       slug: cat.slug || defCat?.slug || sanitizeSlug(cat.name),
+      customPermalink: sanitizeCustomPermalink(cat.customPermalink),
       showOnHome: typeof cat.showOnHome === 'boolean' ? cat.showOnHome : true,
       countdownEnabled:
         typeof cat.countdownEnabled === 'boolean'
@@ -1738,6 +1954,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   });
 
   return {
+    siteUrl: typeof saved?.siteUrl === 'string' ? saved.siteUrl.trim().slice(0, 200) : DEFAULT_SETTINGS.siteUrl,
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
     headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
@@ -1799,6 +2016,13 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       Math.min(100, Number(saved?.productDescriptionStyleId || 1)),
     ),
     productPageColors: sanitizeProductPageColorsConfig(saved?.productPageColors),
+    productDescriptionColors: sanitizeProductDescColorsConfig(saved?.productDescriptionColors),
+    cartColors: sanitizeCartColorsConfig(saved?.cartColors),
+    logoColors: sanitizeLogoColorsConfig(saved?.logoColors),
+    typographySizes: sanitizeTypographySizesConfig(saved?.typographySizes),
+    upiDirectConfig: sanitizeUpiDirectConfig(saved?.upiDirectConfig),
+    mediaLibrary: sanitizeMediaLibrary(saved?.mediaLibrary),
+    savedSizeCharts: sanitizeSavedSizeCharts(saved?.savedSizeCharts),
     globalShowAddToCart:
       typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
     globalShowBuyNow:
@@ -1935,6 +2159,13 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         ...DEFAULT_HOMEPAGE_CONTENT.allSplitRightBanner,
         ...(savedHomepage?.allSplitRightBanner || {}),
       },
+      allSplitRows: Array.isArray(savedHomepage?.allSplitRows)
+        ? parseCategoryBannerRows(savedHomepage.allSplitRows, {
+            name: 'All Offerings',
+            subtitle: 'Handcrafted Sacred Collection',
+            imageUrl: DEFAULT_HOMEPAGE_CONTENT.allSplitLeftBanner.imageUrl,
+          })
+        : undefined,
       categories: mergedCategories,
       sectionOrder: Array.isArray(savedHomepage?.sectionOrder)
         ? savedHomepage.sectionOrder
@@ -1943,6 +2174,10 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         ...DEFAULT_HOMEPAGE_CONTENT.storyBanner,
         ...(savedHomepage?.storyBanner || {}),
       },
+      storyBanners: sanitizeStoryBanners(savedHomepage?.storyBanners, {
+        ...DEFAULT_HOMEPAGE_CONTENT.storyBanner,
+        ...(savedHomepage?.storyBanner || {}),
+      }),
       testimonials:
         Array.isArray(savedHomepage?.testimonials) && savedHomepage.testimonials.length > 0
           ? savedHomepage.testimonials
@@ -2254,8 +2489,9 @@ function signToken(
   email?: string,
   adminRole?: AdminRole,
   rememberMe?: boolean,
+  customTtlMs?: number,
 ): string {
-  const ttlMs = getSessionDurationMs(rememberMe);
+  const ttlMs = typeof customTtlMs === 'number' && customTtlMs > 0 ? customTtlMs : getSessionDurationMs(rememberMe);
   const payload = {
     role,
     sub: subjectId || role,
@@ -3949,6 +4185,44 @@ async function triggerWebhooks(
   db.webhookLogs = db.webhookLogs.slice(0, 60);
 }
 
+async function processDueReviewInvitations(db: StoreDatabase): Promise<number> {
+  if (!db.settings.email.sendReviewRequestOnDelivery || !db.settings.reviews.enabled) {
+    return 0;
+  }
+  const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  let dispatched = 0;
+
+  for (const order of db.orders) {
+    if (order.status !== 'delivered') continue;
+    if (order.reviewVerificationSentAt) continue;
+    if (order.reviewTokenMeta?.reviewSubmitted) continue;
+    if (!order.email || !isValidEmail(order.email)) continue;
+    const deliveredRef = order.deliveredAt || order.updatedAt || order.createdAt;
+    const deliveredMs = Date.parse(deliveredRef);
+    if (Number.isNaN(deliveredMs) || nowMs - deliveredMs < tenDaysMs) continue;
+
+    if (!order.reviewVerificationToken) {
+      order.reviewVerificationToken = crypto.randomBytes(16).toString('hex');
+    }
+    order.reviewTokenMeta = order.reviewTokenMeta || {clickCount: 0, reviewSubmitted: false};
+    order.reviewVerificationSentAt = new Date().toISOString();
+    const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
+    await dispatchEmail(db, {
+      to: order.email,
+      subject: `Share Your Verified Review for Order ${order.orderNumber} — ${db.settings.websiteName}`,
+      text: `Namaste ${order.customerName},\n\nIt has been 10 days since your order ${order.orderNumber} from ${db.settings.websiteName} was delivered.\nClick below to sign in automatically (valid 30 minutes, up to 3 opens; expires immediately once you submit your review):\n${verifyUrl}\n\nWarm regards,\n${db.settings.websiteName}`,
+      html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>It has been 10 days since your order <strong>${escapeHtml(order.orderNumber)}</strong> from <strong>${escapeHtml(db.settings.websiteName)}</strong> was delivered.</p><p>Click the button below to auto-login directly to your verified review page (valid for <strong>30 minutes</strong>, up to <strong>3 clicks</strong>; expires after your first review submission):</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#fff;text-decoration:none;border-radius:6px;">Write Your Verified Review</a></p><p>Warm regards,<br/>${escapeHtml(db.settings.websiteName)}</p>`,
+      type: 'review_verification',
+    });
+    dispatched++;
+  }
+  if (dispatched > 0) {
+    saveDatabase(db);
+  }
+  return dispatched;
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -3991,7 +4265,57 @@ async function startServer() {
     }
   }, 5 * 60 * 1000);
   autoSyncTimer.unref?.();
+
+  const reviewInviteTimer = setInterval(() => {
+    try {
+      const latestDb = loadDatabase();
+      void processDueReviewInvitations(latestDb);
+    } catch {
+      // ignore scheduler error
+    }
+  }, 60 * 60 * 1000);
+  reviewInviteTimer.unref?.();
   app.use('/uploads', express.static(UPLOADS_DIR));
+
+  // Dynamic XML Sitemap for Google Search & Search Console (supports custom permalinks)
+  app.get('/sitemap.xml', (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const urls: Array<{loc: string; lastmod?: string; priority: string}> = [
+      {loc: `${baseUrl}/`, lastmod: new Date().toISOString().slice(0, 10), priority: '1.0'},
+    ];
+    for (const cat of db.settings.homepage.categories || []) {
+      const p = cat.customPermalink ? cat.customPermalink.replace(/^\/+/, '') : `category/${cat.slug}`;
+      urls.push({loc: `${baseUrl}/${p}`, priority: '0.8'});
+    }
+    for (const prod of db.products.filter((p) => p.status === 'published')) {
+      const p = prod.customPermalink ? prod.customPermalink.replace(/^\/+/, '') : `product/${prod.slug}`;
+      urls.push({
+        loc: `${baseUrl}/${p}`,
+        lastmod: (prod.updatedAt || prod.createdAt || new Date().toISOString()).slice(0, 10),
+        priority: '0.9',
+      });
+    }
+    for (const pg of db.pages.filter((p) => p.status === 'published')) {
+      const p = pg.customPermalink ? pg.customPermalink.replace(/^\/+/, '') : pg.slug;
+      urls.push({
+        loc: `${baseUrl}/${p}`,
+        lastmod: (pg.updatedAt || pg.createdAt || new Date().toISOString()).slice(0, 10),
+        priority: '0.7',
+      });
+    }
+    for (const v of (db.vendors || []).filter((vn) => vn.status === 'active')) {
+      urls.push({loc: `${baseUrl}/seller/${v.slug}`, priority: '0.7'});
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map(
+        (u) =>
+          `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${escapeHtml(u.lastmod)}</lastmod>` : ''}\n    <priority>${u.priority}</priority>\n  </url>`,
+      )
+      .join('\n')}\n</urlset>`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(xml);
+  });
 
   // Public Storefront Config (Website Name, Currency, Gateways, Homepage CMS, Categories, Menu, Tax/Shipping/Reviews)
   app.get('/api/storefront/config', (_req, res) => {
@@ -4001,6 +4325,7 @@ async function startServer() {
       db.settings.homepage.festivalBackdrop?.customMessage,
     );
     res.json({
+      siteUrl: db.settings.siteUrl || '',
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
       headerPreset: db.settings.headerPreset || 'sanctum_classic',
@@ -4029,6 +4354,12 @@ async function startServer() {
       productReviewStyleId: db.settings.productReviewStyleId || 1,
       productDescriptionStyleId: db.settings.productDescriptionStyleId || 1,
       productPageColors: db.settings.productPageColors || DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+      productDescriptionColors: db.settings.productDescriptionColors || DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+      cartColors: db.settings.cartColors || DEFAULT_CART_COLORS_CONFIG,
+      logoColors: db.settings.logoColors || DEFAULT_LOGO_COLORS_CONFIG,
+      typographySizes: db.settings.typographySizes || DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+      upiDirectConfig: db.settings.upiDirectConfig || DEFAULT_UPI_DIRECT_CONFIG,
+      savedSizeCharts: db.settings.savedSizeCharts || [],
       globalShowAddToCart: db.settings.globalShowAddToCart !== false,
       globalShowBuyNow: db.settings.globalShowBuyNow !== false,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
@@ -4075,6 +4406,7 @@ async function startServer() {
           id: p.id,
           title: p.title,
           slug: p.slug,
+          customPermalink: p.customPermalink,
           type: p.type,
           excerpt: p.excerpt,
           featuredImageUrl: p.featuredImageUrl,
@@ -4148,13 +4480,13 @@ async function startServer() {
 
   app.get('/api/products/:slugOrId', (req, res) => {
     const db = loadDatabase();
-    const key = req.params.slugOrId;
+    const key = decodeURIComponent(req.params.slugOrId).replace(/^\/+|\/+$/g, '');
     const product = db.products.find(
       (p) =>
         p.status === 'published' &&
         p.vendorApprovalStatus !== 'pending' &&
         p.vendorApprovalStatus !== 'rejected' &&
-        (p.slug === key || p.id === key),
+        (p.slug === key || p.id === key || p.customPermalink === key),
     );
     if (!product) {
       res.status(404).json({error: 'Product not found.'});
@@ -4877,6 +5209,9 @@ async function startServer() {
     const myOrders = db.orders.filter(
       (o) => o.email && o.email.toLowerCase() === customer.email.toLowerCase(),
     );
+    const myReviews = db.reviews.filter(
+      (r) => r.customerEmail && r.customerEmail.toLowerCase() === customer.email.toLowerCase(),
+    );
     res.json({
       user: {
         id: customer.id,
@@ -4890,6 +5225,181 @@ async function startServer() {
         createdAt: customer.createdAt,
       },
       orders: myOrders,
+      reviews: myReviews,
+    });
+  });
+
+  // 10-Day Post-Delivery Magic Review Auto-Login (valid 30 mins, max 3 opens, expires after 1st review)
+  app.post('/api/auth/review-magic-login', (req, res) => {
+    const tokenInput = String((req.body as {token?: unknown}).token || '').trim();
+    if (!tokenInput) {
+      res.status(400).json({error: 'Review verification token is required.'});
+      return;
+    }
+    const db = loadDatabase();
+    const order = db.orders.find((o) => o.reviewVerificationToken === tokenInput);
+    if (!order) {
+      res.status(404).json({error: 'Invalid or unrecognized review invitation link.'});
+      return;
+    }
+    if (!order.email || !isValidEmail(order.email)) {
+      res.status(400).json({error: 'No valid customer email is associated with this order.'});
+      return;
+    }
+
+    const meta = order.reviewTokenMeta || {clickCount: 0, reviewSubmitted: false};
+    if (meta.reviewSubmitted) {
+      res.status(410).json({
+        error: 'Your review is already submitted. This single-review auto-login link has expired.',
+      });
+      return;
+    }
+    if (meta.clickCount >= 3) {
+      res.status(410).json({
+        error: 'Maximum 3 auto-login visits used for this review link. Please sign in with your account password or OTP.',
+      });
+      return;
+    }
+    const nowMs = Date.now();
+    const thirtyMinsMs = 30 * 60 * 1000;
+    if (meta.firstClickedAt) {
+      const firstMs = Date.parse(meta.firstClickedAt);
+      if (!Number.isNaN(firstMs) && nowMs - firstMs > thirtyMinsMs) {
+        res.status(410).json({
+          error: 'This 30-minute auto-login review window has expired. Please sign in normally to continue.',
+        });
+        return;
+      }
+    }
+
+    const nextMeta = {
+      ...meta,
+      firstClickedAt: meta.firstClickedAt || new Date(nowMs).toISOString(),
+      lastClickedAt: new Date(nowMs).toISOString(),
+      clickCount: (meta.clickCount || 0) + 1,
+    };
+    order.reviewTokenMeta = nextMeta;
+
+    let customer = db.customers.find(
+      (c) => c.email.toLowerCase() === order.email.toLowerCase(),
+    );
+    if (!customer) {
+      const tempPass = crypto.randomBytes(16).toString('hex');
+      const {salt, hash} = hashPassword(tempPass);
+      customer = {
+        id: `cust-${crypto.randomUUID().slice(0, 8)}`,
+        name: order.customerName,
+        email: order.email.toLowerCase(),
+        phone: order.phone,
+        authProvider: 'guest_auto',
+        totpEnabled: false,
+        disabled: false,
+        savedAddresses: [],
+        lastLoginAt: new Date(nowMs).toISOString(),
+        salt,
+        hash,
+        createdAt: new Date(nowMs).toISOString(),
+      };
+      db.customers.unshift(customer);
+    } else {
+      if (customer.disabled) {
+        res.status(403).json({error: 'Customer account has been disabled.'});
+        return;
+      }
+      customer.lastLoginAt = new Date(nowMs).toISOString();
+    }
+
+    saveDatabase(db);
+
+    const firstMs = Date.parse(nextMeta.firstClickedAt!);
+    const remainingMs = Math.max(60_000, thirtyMinsMs - (nowMs - firstMs));
+    const jwt = signToken('customer', customer.id, customer.email, 'super_admin', false, remainingMs);
+    res.cookie(CUSTOMER_COOKIE_NAME, jwt, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: req.secure,
+      path: '/',
+      maxAge: remainingMs,
+    });
+
+    res.json({
+      token: jwt,
+      orderNumber: order.orderNumber,
+      productIds: order.items.map((it) => it.productId),
+      expiresAtIso: new Date(firstMs + thirtyMinsMs).toISOString(),
+      remainingMinutes: Math.max(1, Math.ceil(remainingMs / 60_000)),
+      remainingChances: Math.max(0, 3 - nextMeta.clickCount),
+      user: {
+        id: customer.id,
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        authProvider: customer.authProvider || 'email',
+        totpEnabled: Boolean(customer.totpEnabled),
+        disabled: Boolean(customer.disabled),
+        savedAddresses: customer.savedAddresses || [],
+        createdAt: customer.createdAt,
+      },
+    });
+  });
+
+  // Generate Dynamic BHIM UPI QR Code with Exact Payable Amount (or Custom Uploaded QR)
+  app.post('/api/upi/generate-qr', async (req, res) => {
+    const body = (req.body || {}) as {amountInr?: unknown; orderRef?: unknown; note?: unknown};
+    const db = loadDatabase();
+    const cfg = db.settings.upiDirectConfig || DEFAULT_UPI_DIRECT_CONFIG;
+    const amountInr = Math.max(0, Number(body.amountInr || 0));
+    const orderRef = String(body.orderRef || db.settings.websiteName || 'Order Payment')
+      .trim()
+      .slice(0, 60);
+    const upiId = (cfg.upiId || '').trim();
+    const payeeName = (cfg.payeeName || db.settings.websiteName || 'Store Merchant').trim();
+
+    if (cfg.mode === 'custom_qr' && cfg.customQrImageUrl) {
+      res.json({
+        mode: 'custom_qr',
+        upiId,
+        payeeName,
+        amountInr,
+        customQrImageUrl: cfg.customQrImageUrl,
+        qrDataUrl: cfg.customQrImageUrl,
+        upiUri: upiId
+          ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}${amountInr > 0 ? `&am=${amountInr.toFixed(2)}` : ''}&cu=INR&tn=${encodeURIComponent(orderRef)}`
+          : '',
+        instructions: cfg.instructions || DEFAULT_UPI_DIRECT_CONFIG.instructions,
+      });
+      return;
+    }
+
+    if (!upiId) {
+      if (cfg.customQrImageUrl) {
+        res.json({
+          mode: 'custom_qr',
+          upiId: '',
+          payeeName,
+          amountInr,
+          customQrImageUrl: cfg.customQrImageUrl,
+          qrDataUrl: cfg.customQrImageUrl,
+          upiUri: '',
+          instructions: cfg.instructions || DEFAULT_UPI_DIRECT_CONFIG.instructions,
+        });
+        return;
+      }
+      res.status(400).json({error: 'Merchant UPI ID or Custom QR code has not been configured in Admin Payments yet.'});
+      return;
+    }
+
+    const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}${amountInr > 0 ? `&am=${amountInr.toFixed(2)}` : ''}&cu=INR&tn=${encodeURIComponent(orderRef)}`;
+    const qrDataUrl = await QRCode.toDataURL(upiUri, {width: 320, margin: 2});
+    res.json({
+      mode: 'auto_qr',
+      upiId,
+      payeeName,
+      amountInr,
+      customQrImageUrl: cfg.customQrImageUrl || '',
+      qrDataUrl,
+      upiUri,
+      instructions: cfg.instructions || DEFAULT_UPI_DIRECT_CONFIG.instructions,
     });
   });
 
@@ -5729,10 +6239,21 @@ async function startServer() {
       appliedCoupon.usedCount += 1;
     }
 
+    const upiAppUsed =
+      gatewayObj.id === 'upi_direct' && typeof body.upiAppUsed === 'string'
+        ? body.upiAppUsed.trim().slice(0, 60)
+        : undefined;
+    const upiTransactionId =
+      gatewayObj.id === 'upi_direct' && typeof body.upiTransactionId === 'string'
+        ? body.upiTransactionId.trim().slice(0, 80)
+        : undefined;
+
     const orderNumber = `ORD-${db.nextOrderSeq++}`;
     const paymentRef =
       paymentMethod === 'prepaid'
-        ? `${gatewayObj.id.toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+        ? upiTransactionId
+          ? `UPI-${upiTransactionId}`
+          : `${gatewayObj.id.toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
         : 'COD-PAYABLE';
 
     const newOrder: Order = {
@@ -5751,6 +6272,10 @@ async function startServer() {
       paymentGatewayId: gatewayObj.id,
       paymentGatewayName: gatewayObj.name,
       paymentRef,
+      upiAppUsed,
+      upiTransactionId,
+      paymentVerificationStatus:
+        gatewayObj.id === 'upi_direct' ? 'pending_verification' : undefined,
       displayCurrency: ['INR', 'USD', 'EUR', 'GBP'].includes(requestedCurrency)
         ? requestedCurrency
         : 'INR',
@@ -5771,6 +6296,7 @@ async function startServer() {
       notes: [],
       downloadGrants,
       reviewVerificationToken: crypto.randomBytes(16).toString('hex'),
+      reviewTokenMeta: {clickCount: 0, reviewSubmitted: false},
       source: 'storefront',
       status: 'processing',
       createdAt: new Date().toISOString(),
@@ -5828,11 +6354,15 @@ async function startServer() {
     }
 
     const storeName = db.settings.websiteName || 'Advitya Sanatani Store';
+    const upiVerifyNote =
+      gatewayObj.id === 'upi_direct'
+        ? `\nUPI Payment Notice (${upiAppUsed || 'BHIM UPI'}${upiTransactionId ? ` — Txn ID: ${upiTransactionId}` : ''}): We will verify your payment within 24 hours and will proceed with your order.\n`
+        : '';
     if (email && isValidEmail(email) && db.settings.email.sendOrderConfirmation) {
       await dispatchEmail(db, {
         to: email,
         subject: `Order ${orderNumber} Confirmed — ${storeName}`,
-        text: `Namaste ${customerName},\n\nThank you for your sacred order ${orderNumber} via ${gatewayObj.name}.\nTotal: ₹${calc.totalAmount} (Tax: ₹${calc.taxAmount}, Shipping: ₹${calc.shippingFee})\nDispatch Address: ${address}, ${city} - ${pinCode}\n${autoCreatedAccount ? `\nA customer account has been automatically created for ${email}. Register or reset password anytime on My Account to view order history & saved addresses.\n` : ''}\nTrack anytime on our Track Order page using ${orderNumber} and your email/phone.\n\nWarm regards,\n${storeName}`,
+        text: `Namaste ${customerName},\n\nThank you for your sacred order ${orderNumber} via ${gatewayObj.name}.\nTotal: ₹${calc.totalAmount} (Tax: ₹${calc.taxAmount}, Shipping: ₹${calc.shippingFee})\nDispatch Address: ${address}, ${city} - ${pinCode}\n${upiVerifyNote}${autoCreatedAccount ? `\nA customer account has been automatically created for ${email}. Register or reset password anytime on My Account to view order history & saved addresses.\n` : ''}\nTrack anytime on our Track Order page using ${orderNumber} and your email/phone.\n\nWarm regards,\n${storeName}`,
         type: 'order_confirmation',
       });
     }
@@ -6256,7 +6786,13 @@ async function startServer() {
 
   // Admin Image & Video Upload (PNG, JPEG, WebP up to 5 MB; MP4 / WebM banner video up to 20 MB)
   app.post('/api/admin/upload', requireAdmin, (req, res) => {
-    const body = req.body as {dataBase64?: unknown};
+    const body = req.body as {
+      dataBase64?: unknown;
+      title?: unknown;
+      altText?: unknown;
+      folder?: unknown;
+      filename?: unknown;
+    };
     if (typeof body.dataBase64 !== 'string' || !body.dataBase64) {
       res.status(400).json({error: 'No media data provided.'});
       return;
@@ -6285,7 +6821,85 @@ async function startServer() {
       return;
     }
     fs.writeFileSync(targetPath, buffer);
-    res.status(201).json({url: `/uploads/${filename}`, mediaType: detected.kind});
+    const publicUrl = `/uploads/${filename}`;
+
+    const db = loadDatabase();
+    const mediaItem: MediaAssetItem = {
+      id: `media-${crypto.randomUUID().slice(0, 8)}`,
+      title:
+        String(body.title || body.filename || `${detected.kind === 'video' ? 'Video' : 'Image'} ${new Date().toLocaleDateString()}`)
+          .trim()
+          .slice(0, 140),
+      filename: String(body.filename || filename).trim().slice(0, 160),
+      url: publicUrl,
+      mediaType: detected.kind,
+      altText: String(body.altText || '').trim().slice(0, 220),
+      folder: String(body.folder || 'uploads').trim().slice(0, 60),
+      sizeBytes: buffer.length,
+      createdAt: new Date().toISOString(),
+    };
+    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 500);
+    saveDatabase(db);
+
+    res.status(201).json({url: publicUrl, mediaType: detected.kind, mediaItem});
+  });
+
+  // WordPress-Style Media Library DB CRUD (Images & Videos synced across SQLite / MySQL / PostgreSQL)
+  app.get('/api/admin/media', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    res.json({media: db.settings.mediaLibrary || []});
+  });
+
+  app.post('/api/admin/media', requireAdmin, (req, res) => {
+    const body = req.body as Partial<MediaAssetItem>;
+    const url = String(body.url || '').trim();
+    if (!url || (!isSafeImageUrl(url) && !isSafeExternalUrl(url))) {
+      res.status(400).json({error: 'Enter a valid image or video URL.'});
+      return;
+    }
+    const db = loadDatabase();
+    const mediaItem: MediaAssetItem = {
+      id: `media-${crypto.randomUUID().slice(0, 8)}`,
+      title: String(body.title || 'Media Item').trim().slice(0, 140),
+      filename: String(body.filename || '').trim().slice(0, 160),
+      url,
+      mediaType: body.mediaType === 'video' ? 'video' : 'image',
+      altText: String(body.altText || '').trim().slice(0, 220),
+      folder: String(body.folder || 'external').trim().slice(0, 60),
+      sizeBytes: typeof body.sizeBytes === 'number' ? body.sizeBytes : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 500);
+    saveDatabase(db);
+    res.status(201).json({mediaItem, media: db.settings.mediaLibrary});
+  });
+
+  app.patch('/api/admin/media/:id', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    const list = db.settings.mediaLibrary || [];
+    const target = list.find((m) => m.id === req.params.id);
+    if (!target) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    const body = req.body as Partial<MediaAssetItem>;
+    if (typeof body.title === 'string' && body.title.trim()) target.title = body.title.trim().slice(0, 140);
+    if (typeof body.altText === 'string') target.altText = body.altText.trim().slice(0, 220);
+    if (typeof body.folder === 'string' && body.folder.trim()) target.folder = body.folder.trim().slice(0, 60);
+    saveDatabase(db);
+    res.json({mediaItem: target, media: db.settings.mediaLibrary});
+  });
+
+  app.delete('/api/admin/media/:id', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    const before = (db.settings.mediaLibrary || []).length;
+    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
+    if (db.settings.mediaLibrary.length === before) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    saveDatabase(db);
+    res.json({deleted: true, media: db.settings.mediaLibrary});
   });
 
   // Admin Products CRUD
@@ -6329,6 +6943,7 @@ async function startServer() {
       id: `prod-${crypto.randomUUID().slice(0, 8)}`,
       name,
       slug,
+      customPermalink: sanitizeCustomPermalink(body.customPermalink),
       sku,
       category,
       productType: (body.productType as Product['productType']) || 'simple',
@@ -6388,6 +7003,7 @@ async function startServer() {
               syncStatus: 'not_synced',
             },
       sizeChart: parseSizeChart(body.sizeChart),
+      sizeChartId: body.sizeChartId ? String(body.sizeChartId).trim().slice(0, 80) : undefined,
       showAddToCartOverride:
         body.showAddToCartOverride === 'show' || body.showAddToCartOverride === 'hide'
           ? (body.showAddToCartOverride as ProductCtaOverride)
@@ -6454,6 +7070,10 @@ async function startServer() {
       ...existing,
       name,
       slug: body.slug ? sanitizeSlug(String(body.slug)) : existing.slug,
+      customPermalink:
+        body.customPermalink !== undefined
+          ? sanitizeCustomPermalink(body.customPermalink)
+          : existing.customPermalink,
       sku: String(body.sku ?? existing.sku).trim(),
       category: String(body.category ?? existing.category).trim(),
       productType: (body.productType as Product['productType']) ?? existing.productType ?? 'simple',
@@ -6559,6 +7179,10 @@ async function startServer() {
         body.sizeChart !== undefined
           ? parseSizeChart(body.sizeChart)
           : existing.sizeChart,
+      sizeChartId:
+        body.sizeChartId !== undefined
+          ? String(body.sizeChartId || '').trim().slice(0, 80) || undefined
+          : existing.sizeChartId,
       showAddToCartOverride:
         body.showAddToCartOverride === 'inherit' ||
         body.showAddToCartOverride === 'show' ||
@@ -6617,10 +7241,104 @@ async function startServer() {
     res.json({deleted: true});
   });
 
+  app.post('/api/admin/products/:id/duplicate', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const src = db.products.find((p) => p.id === req.params.id);
+    if (!src) {
+      res.status(404).json({error: 'Product not found.'});
+      return;
+    }
+    const now = new Date().toISOString();
+    const copySuffix = Date.now().toString().slice(-4);
+    const dup: Product = {
+      ...JSON.parse(JSON.stringify(src)) as Product,
+      id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+      name: `${src.name} (Copy)`,
+      slug: `${src.slug}-copy-${copySuffix}`,
+      customPermalink: src.customPermalink ? `${src.customPermalink}-copy-${copySuffix}` : undefined,
+      sku: `${src.sku}-COPY-${copySuffix}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.products.unshift(dup);
+    saveDatabase(db);
+    res.status(201).json({product: dup});
+  });
+
   // Admin Orders & Shiprocket Dispatch
   app.get('/api/admin/orders', requireAdmin, (_req, res) => {
     const db = loadDatabase();
     res.json({orders: db.orders});
+  });
+
+  app.post('/api/admin/orders/:id/duplicate', requireRoles('super_admin', 'order_fulfillment', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const src = db.orders.find((o) => o.id === req.params.id);
+    if (!src) {
+      res.status(404).json({error: 'Order not found.'});
+      return;
+    }
+    const now = new Date().toISOString();
+    const orderNumber = `ORD-${db.nextOrderSeq++}`;
+    const dup: Order = {
+      ...JSON.parse(JSON.stringify(src)) as Order,
+      id: crypto.randomUUID(),
+      orderNumber,
+      status: 'processing',
+      deliveredAt: undefined,
+      reviewVerificationSentAt: undefined,
+      reviewVerificationToken: crypto.randomBytes(16).toString('hex'),
+      reviewTokenMeta: {clickCount: 0, reviewSubmitted: false},
+      shipment: undefined,
+      refundedAmount: 0,
+      refunds: [],
+      notes: [
+        {
+          id: `note-${crypto.randomUUID().slice(0, 8)}`,
+          author: 'Admin',
+          message: `Duplicated from ${src.orderNumber}`,
+          visibility: 'private',
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.orders.unshift(dup);
+    saveDatabase(db);
+    res.status(201).json({order: dup});
+  });
+
+  app.patch('/api/admin/orders/:id/verify-upi', requireRoles('super_admin', 'order_fulfillment', 'support'), (req, res) => {
+    const db = loadDatabase();
+    const order = db.orders.find((o) => o.id === req.params.id);
+    if (!order) {
+      res.status(404).json({error: 'Order not found.'});
+      return;
+    }
+    const body = req.body as {paymentVerificationStatus?: string; note?: string};
+    const nextState =
+      body.paymentVerificationStatus === 'verified' || body.paymentVerificationStatus === 'rejected'
+        ? body.paymentVerificationStatus
+        : 'pending_verification';
+    order.paymentVerificationStatus = nextState;
+    order.updatedAt = new Date().toISOString();
+    order.notes = order.notes || [];
+    order.notes.unshift({
+      id: `note-${crypto.randomUUID().slice(0, 8)}`,
+      author: 'Admin Payment Desk',
+      message: body.note?.trim() || `UPI Transaction ${order.upiTransactionId || ''} marked as ${nextState.toUpperCase()}.`,
+      visibility: 'private',
+      createdAt: order.updatedAt,
+    });
+    saveDatabase(db);
+    res.json({order});
+  });
+
+  app.post('/api/admin/reviews/send-due-invitations', requireRoles('super_admin', 'support', 'order_fulfillment'), async (_req, res) => {
+    const db = loadDatabase();
+    const dispatchedCount = await processDueReviewInvitations(db);
+    res.json({dispatchedCount});
   });
 
   app.patch('/api/admin/orders/:id', requireRoles('super_admin', 'order_fulfillment', 'support'), async (req, res) => {
@@ -6645,29 +7363,16 @@ async function startServer() {
     }
     const prevStatus = order.status;
     order.status = status as OrderStatus;
-    order.updatedAt = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    order.updatedAt = nowIso;
 
-    // Send verified buyer review email automatically upon delivery!
-    if (
-      status === 'delivered' &&
-      prevStatus !== 'delivered' &&
-      db.settings.email.sendReviewRequestOnDelivery &&
-      db.settings.reviews.enabled &&
-      order.email &&
-      isValidEmail(order.email)
-    ) {
+    // Record exact delivery timestamp for the automated 10-day post-delivery review invitation
+    if (status === 'delivered' && prevStatus !== 'delivered') {
+      order.deliveredAt = order.deliveredAt || nowIso;
       if (!order.reviewVerificationToken) {
         order.reviewVerificationToken = crypto.randomBytes(16).toString('hex');
       }
-      order.reviewVerificationSentAt = new Date().toISOString();
-      const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
-      await dispatchEmail(db, {
-        to: order.email,
-        subject: `Order ${order.orderNumber} Delivered — Share Your Verified Review (${db.settings.websiteName})`,
-        text: `Namaste ${order.customerName},\n\nYour order ${order.orderNumber} from ${db.settings.websiteName} has been delivered!\nWe invite you to submit a verified buyer rating & review here:\n${verifyUrl}\n\nWarm regards,\n${db.settings.websiteName}`,
-        html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>Your order <strong>${escapeHtml(order.orderNumber)}</strong> from <strong>${escapeHtml(db.settings.websiteName)}</strong> has been delivered!</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#fff;text-decoration:none;border-radius:6px;">Write Verified Review</a></p>`,
-        type: 'review_verification',
-      });
+      order.reviewTokenMeta = order.reviewTokenMeta || {clickCount: 0, reviewSubmitted: false};
     }
 
     saveDatabase(db);
@@ -6814,6 +7519,7 @@ async function startServer() {
       id: `cat-${crypto.randomUUID().slice(0, 6)}`,
       name,
       slug,
+      customPermalink: sanitizeCustomPermalink(body.customPermalink),
       subtitle: String(body.subtitle || `Handcrafted ${name} collection`).trim(),
       imageUrl,
       showOnHome: typeof body.showOnHome === 'boolean' ? body.showOnHome : true,
@@ -6857,6 +7563,10 @@ async function startServer() {
       ...existing,
       name: nextName,
       slug: body.slug ? sanitizeSlug(String(body.slug)) : sanitizeSlug(nextName),
+      customPermalink:
+        body.customPermalink !== undefined
+          ? sanitizeCustomPermalink(body.customPermalink)
+          : existing.customPermalink,
       subtitle: String(body.subtitle ?? existing.subtitle).trim(),
       imageUrl: nextImageUrl,
       showOnHome: typeof body.showOnHome === 'boolean' ? body.showOnHome : existing.showOnHome,
@@ -7436,7 +8146,16 @@ async function startServer() {
       };
     }
 
+    if (
+      body.upiDirectConfig?.customQrImageUrl &&
+      !isSafeImageUrl(body.upiDirectConfig.customQrImageUrl)
+    ) {
+      res.status(400).json({error: 'Invalid UPI custom QR barcode image URL.'});
+      return;
+    }
+
     db.settings = mergeSettings({
+      siteUrl: body.siteUrl !== undefined ? String(body.siteUrl).trim() : db.settings.siteUrl,
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
       headerPreset: body.headerPreset ?? db.settings.headerPreset,
@@ -7538,6 +8257,34 @@ async function startServer() {
               body.productPageColors as Partial<ProductPageColorOverrideConfig>,
             )
           : db.settings.productPageColors || DEFAULT_PRODUCT_PAGE_COLORS_CONFIG,
+      productDescriptionColors:
+        body.productDescriptionColors && typeof body.productDescriptionColors === 'object'
+          ? sanitizeProductDescColorsConfig(
+              body.productDescriptionColors as Partial<ProductDescriptionColorsConfig>,
+            )
+          : db.settings.productDescriptionColors || DEFAULT_PRODUCT_DESC_COLORS_CONFIG,
+      cartColors:
+        body.cartColors && typeof body.cartColors === 'object'
+          ? sanitizeCartColorsConfig(body.cartColors as Partial<CartCustomColorsConfig>)
+          : db.settings.cartColors || DEFAULT_CART_COLORS_CONFIG,
+      logoColors:
+        body.logoColors && typeof body.logoColors === 'object'
+          ? sanitizeLogoColorsConfig(body.logoColors as Partial<LogoCustomColorsConfig>)
+          : db.settings.logoColors || DEFAULT_LOGO_COLORS_CONFIG,
+      typographySizes:
+        body.typographySizes && typeof body.typographySizes === 'object'
+          ? sanitizeTypographySizesConfig(body.typographySizes as Partial<TypographySizesConfig>)
+          : db.settings.typographySizes || DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
+      upiDirectConfig:
+        body.upiDirectConfig && typeof body.upiDirectConfig === 'object'
+          ? sanitizeUpiDirectConfig(body.upiDirectConfig as Partial<UpiDirectConfig>)
+          : db.settings.upiDirectConfig || DEFAULT_UPI_DIRECT_CONFIG,
+      mediaLibrary: Array.isArray(body.mediaLibrary)
+        ? sanitizeMediaLibrary(body.mediaLibrary)
+        : db.settings.mediaLibrary || [],
+      savedSizeCharts: Array.isArray(body.savedSizeCharts)
+        ? sanitizeSavedSizeCharts(body.savedSizeCharts)
+        : db.settings.savedSizeCharts || [],
       globalShowAddToCart:
         typeof body.globalShowAddToCart === 'boolean'
           ? body.globalShowAddToCart

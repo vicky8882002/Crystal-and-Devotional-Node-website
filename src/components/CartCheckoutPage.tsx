@@ -10,6 +10,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  QrCode,
   ShieldCheck,
   Tag,
   Trash2,
@@ -23,6 +24,7 @@ import {
   formatCurrency,
   formatINR,
   resolveProductOfferDisplay,
+  type CartCustomColorsConfig,
   type CartItem,
   type CourierEstimate,
   type CurrencyCode,
@@ -35,6 +37,7 @@ import {
   type ProductOfferConfig,
   type ShippingMethodOption,
   type StorefrontShippingDisplayConfig,
+  type UpiDirectConfig,
 } from '../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
@@ -87,6 +90,8 @@ interface CartCheckoutPageProps {
   localPickupAddress?: string;
   shippingMethods?: ShippingMethodOption[];
   storefrontShipping?: StorefrontShippingDisplayConfig;
+  upiDirectConfig?: UpiDirectConfig;
+  cartColors?: CartCustomColorsConfig;
   onChangeCurrency: (c: CurrencyCode) => void;
   onBackHome: () => void;
   onUpdateQty: (
@@ -116,6 +121,7 @@ export function CartCheckoutPage({
   localPickupAddress = '',
   shippingMethods = DEFAULT_SHIPPING_METHODS,
   storefrontShipping,
+  upiDirectConfig,
   onChangeCurrency,
   onBackHome,
   onUpdateQty,
@@ -173,6 +179,17 @@ export function CartCheckoutPage({
   const [errorMsg, setErrorMsg] = useState('');
   const [phoneInlineError, setPhoneInlineError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+
+  // BHIM UPI 2-Step QR Checkout State
+  const [upiStep, setUpiStep] = useState<1 | 2>(1);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState('');
+  const [upiMeta, setUpiMeta] = useState<{upiId?: string; payeeName?: string; mode?: string}>({});
+  const [upiQrLoading, setUpiQrLoading] = useState(false);
+  const [upiAppUsed, setUpiAppUsed] = useState('Google Pay');
+  const [upiTransactionId, setUpiTransactionId] = useState('');
+
+  const isUpiDirectSelected =
+    paymentMethod === 'prepaid' && selectedGatewayId === 'upi_direct';
 
   const activeCurrencies: CurrencyCode[] =
     enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
@@ -432,6 +449,43 @@ export function CartCheckoutPage({
   const taxAmount = calcTotals?.taxAmount || 0;
   const finalTotal = calcTotals ? calcTotals.totalAmount : fallbackSubtotal;
 
+  useEffect(() => {
+    if (!isUpiDirectSelected || finalTotal <= 0) return;
+    let cancelled = false;
+    setUpiQrLoading(true);
+    fetch('/api/upi/generate-qr', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        amountInr: Math.max(1, Math.round(finalTotal)),
+        orderRef: `Order-${websiteName}`,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: {
+        qrDataUrl?: string;
+        upiId?: string;
+        payeeName?: string;
+        mode?: string;
+      } | null) => {
+        if (!cancelled && d) {
+          setUpiQrDataUrl(d.qrDataUrl || upiDirectConfig?.customQrImageUrl || '');
+          setUpiMeta({upiId: d.upiId, payeeName: d.payeeName, mode: d.mode});
+        }
+      })
+      .catch(() => {
+        if (!cancelled && upiDirectConfig?.customQrImageUrl) {
+          setUpiQrDataUrl(upiDirectConfig.customQrImageUrl);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setUpiQrLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isUpiDirectSelected, finalTotal, websiteName, upiDirectConfig]);
+
   function applySavedAddress(addr: CustomerAddress) {
     setCustomerName(addr.fullName);
     setPhone(addr.phone);
@@ -479,6 +533,16 @@ export function CartCheckoutPage({
     e.preventDefault();
     setErrorMsg('');
 
+    if (isUpiDirectSelected && upiStep === 1) {
+      setUpiStep(2);
+      return;
+    }
+
+    if (isUpiDirectSelected && upiTransactionId.trim().length < 6) {
+      setErrorMsg('Please select the UPI app used and enter your valid Transaction ID / UTR (at least 6 characters).');
+      return;
+    }
+
     const phoneCheck = validateAntiSpamPhone(phone, country);
     if (!phoneCheck.valid) {
       const msg = phoneCheck.error || 'Please enter a valid 10-digit mobile number.';
@@ -506,6 +570,8 @@ export function CartCheckoutPage({
           gotraNote,
           paymentMethod,
           paymentGatewayId: gatewayToSend,
+          upiAppUsed: isUpiDirectSelected ? upiAppUsed : undefined,
+          upiTransactionId: isUpiDirectSelected ? upiTransactionId.trim() : undefined,
           displayCurrency: currency,
           couponCode: calcTotals?.appliedCoupon?.code || appliedCouponCode,
           selectedCarrier,
@@ -558,7 +624,7 @@ export function CartCheckoutPage({
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1F1A16] mb-2">
             Order {confirmedOrder.orderNumber} Confirmed — {websiteName}
           </h1>
-          <p className="text-sm text-[#6B5E52] mb-6">
+          <p className="text-sm text-[#6B5E52] mb-4">
             Thank you, {confirmedOrder.customerName}. Your order has been recorded and is queued for
             fulfillment to {confirmedOrder.city}, {confirmedOrder.pinCode}.
             {confirmedOrder.email && (
@@ -567,6 +633,26 @@ export function CartCheckoutPage({
               </span>
             )}
           </p>
+
+          {(confirmedOrder.paymentGatewayId === 'upi_direct' ||
+            confirmedOrder.paymentVerificationStatus === 'pending_verification') && (
+            <div className="mb-6 p-4 rounded-lg bg-[#FFF8EC] border border-[#DFC48C] space-y-1.5">
+              <p className="text-sm font-semibold text-[#7A241D]">
+                We will verify your payment within 24 hours and will proceed with your order.
+              </p>
+              <p className="text-xs text-[#4A3F35]">
+                Paid via <strong>{confirmedOrder.upiAppUsed || 'BHIM UPI'}</strong>
+                {confirmedOrder.upiTransactionId ? (
+                  <>
+                    {' '}· Transaction ID / UTR:{' '}
+                    <span className="font-mono-tabular font-semibold">
+                      {confirmedOrder.upiTransactionId}
+                    </span>
+                  </>
+                ) : null}
+              </p>
+            </div>
+          )}
 
           <div className="border-y border-[#E4D9C8] py-5 space-y-3 mb-6">
             {confirmedOrder.items.map((line, i) => (
@@ -718,11 +804,11 @@ export function CartCheckoutPage({
                       key={`${item.productId}-${item.variantId}-${item.customVariantLabel || ''}`}
                       className="p-5 flex flex-col sm:flex-row gap-4"
                     >
-                      <div className="w-24 h-24 rounded-md bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
+                      <div className="store-fit-frame store-cart-bg w-24 h-24 rounded-md overflow-hidden shrink-0 border border-[#E4D9C8]">
                         <ResilientImage
                           src={displayImage}
                           alt={product.name}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                       <div className="flex-1 min-w-0">
@@ -810,11 +896,11 @@ export function CartCheckoutPage({
                       row.unlocked ? 'bg-[#F8F2E6]' : 'bg-[#FAF7F2] opacity-80'
                     }`}
                   >
-                    <div className="w-20 h-20 rounded-md overflow-hidden border border-[#B58938] shrink-0">
+                    <div className="store-fit-frame w-20 h-20 rounded-md overflow-hidden border border-[#B58938] shrink-0 bg-white">
                       <ResilientImage
                         src={row.offerProduct.imageUrl}
                         alt={row.offerProduct.name}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -863,11 +949,13 @@ export function CartCheckoutPage({
                       key={cs.id}
                       className="flex items-center gap-3 p-2.5 border border-[#E4D9C8] rounded-lg bg-[#FAF7F2]"
                     >
-                      <ResilientImage
-                        src={cs.imageUrl}
-                        alt={cs.name}
-                        className="w-12 h-12 rounded object-cover shrink-0"
-                      />
+                      <div className="store-fit-frame w-12 h-12 rounded border border-[#E4D9C8] bg-white shrink-0">
+                        <ResilientImage
+                          src={cs.imageUrl}
+                          alt={cs.name}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold text-[#1F1A16] truncate">{cs.name}</p>
                         <p className="text-xs font-bold text-[#7A241D] tabular-nums">
@@ -909,7 +997,7 @@ export function CartCheckoutPage({
           {/* Right: Guest/Saved Address Checkout, Coupons, Zones, 6-Mode Taxes */}
           <form
             onSubmit={handleCheckoutSubmit}
-            className="lg:col-span-5 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5"
+            className="store-cart-surface lg:col-span-5 bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-5"
           >
             <div className="pb-3 border-b border-[#E4D9C8]">
               <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
@@ -1000,8 +1088,8 @@ export function CartCheckoutPage({
             </div>
 
             {paymentMethod === 'prepaid' && prepaidGateways.length > 0 && (
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52] mb-2">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#6B5E52]">
                   2. Choose Indian Payment Gateway
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1011,7 +1099,11 @@ export function CartCheckoutPage({
                       <button
                         key={gw.id}
                         type="button"
-                        onClick={() => setSelectedGatewayId(gw.id)}
+                        onClick={() => {
+                          setSelectedGatewayId(gw.id);
+                          setUpiStep(1);
+                          setErrorMsg('');
+                        }}
                         className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#F8F2E6] border-[#7A241D] text-[#1F1A16]'
@@ -1024,6 +1116,135 @@ export function CartCheckoutPage({
                     );
                   })}
                 </div>
+
+                {isUpiDirectSelected && (
+                  <div className="p-4 rounded-xl border border-[#DFC48C] bg-[#FAF7F2] space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#7A241D] uppercase tracking-wider">
+                        <QrCode className="w-4 h-4" />
+                        BHIM UPI QR Payment · Step {upiStep} of 2
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-[#1F1A16]">
+                        Pay {formatINR(finalTotal)}
+                      </span>
+                    </div>
+
+                    {upiStep === 1 ? (
+                      <div className="space-y-3 text-center">
+                        <div className="w-48 h-48 mx-auto rounded-lg border border-[#E4D9C8] bg-white p-2 flex items-center justify-center">
+                          {upiQrLoading ? (
+                            <span className="text-xs text-[#6B5E52]">Generating QR...</span>
+                          ) : upiQrDataUrl ? (
+                            <img
+                              src={upiQrDataUrl}
+                              alt="BHIM UPI QR Code"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-xs text-[#7A241D] px-2">
+                              Configure UPI ID or Custom QR image in Admin Payment settings.
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#4A3F35] space-y-0.5">
+                          {(upiMeta.payeeName || upiDirectConfig?.payeeName) && (
+                            <p className="font-semibold text-[#1F1A16]">
+                              Payee: {upiMeta.payeeName || upiDirectConfig?.payeeName}
+                            </p>
+                          )}
+                          {(upiMeta.upiId || upiDirectConfig?.upiId) && (
+                            <p className="font-mono-tabular">
+                              UPI ID: {upiMeta.upiId || upiDirectConfig?.upiId}
+                            </p>
+                          )}
+                          {upiDirectConfig?.instructions && (
+                            <p className="text-[11px] text-[#6B5E52]">
+                              {upiDirectConfig.instructions}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          {upiQrDataUrl && (
+                            <a
+                              href={upiQrDataUrl}
+                              download={`bhim-upi-qr-${Math.round(finalTotal)}.png`}
+                              className="no-theme-link inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#CDBEAA] bg-white text-[#1F1A16] rounded-md hover:bg-[#F3ECE1]"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download QR Code Image</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setUpiStep(2)}
+                            className="store-btn-primary px-4 py-2 text-xs font-semibold rounded-md cursor-pointer"
+                          >
+                            Next → Enter Transaction ID
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setUpiStep(1)}
+                            className="text-xs font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                          >
+                            ← Back to QR Code
+                          </button>
+                          <span className="text-[11px] text-[#6B5E52]">
+                            Payment verified within 24 hrs
+                          </span>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                            Which UPI App did you pay via? *
+                          </label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              'Paytm',
+                              'Google Pay',
+                              'PhonePe',
+                              'BHIM UPI',
+                              'PayUmoney',
+                              'Amazon Pay',
+                              'Other',
+                            ].map((app) => (
+                              <button
+                                key={app}
+                                type="button"
+                                onClick={() => setUpiAppUsed(app)}
+                                className={`px-2.5 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                                  upiAppUsed === app
+                                    ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                    : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#9A6F26]'
+                                }`}
+                              >
+                                {app}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
+                            UPI Transaction ID / UTR Reference Number *
+                          </label>
+                          <input
+                            required={isUpiDirectSelected && upiStep === 2}
+                            type="text"
+                            value={upiTransactionId}
+                            onChange={(e) => setUpiTransactionId(e.target.value)}
+                            placeholder="e.g., 432910847512 or UTR reference"
+                            className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1275,13 +1496,13 @@ export function CartCheckoutPage({
 
               <div>
                 <label className="block text-xs font-medium text-[#4A3F35] mb-1">
-                  Gotra &amp; Sankalp Name for Temple Puja (Optional)
+                  Add your comment for order and specific requirement (Optional)
                 </label>
                 <input
                   type="text"
                   value={gotraNote}
                   onChange={(e) => setGotraNote(e.target.value)}
-                  placeholder="e.g., Kashyap Gotra · Sankalp for Family Peace"
+                  placeholder="e.g., Delivery instructions, gift message, or special requirement"
                   className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                 />
               </div>
@@ -1339,15 +1560,19 @@ export function CartCheckoutPage({
             <button
               type="submit"
               disabled={submitting}
-              className="store-btn-primary store-btn-checkout w-full h-12 text-sm disabled:opacity-60 transition-colors cursor-pointer"
+              className="store-btn-primary store-btn-checkout store-cart-btn w-full h-12 text-sm disabled:opacity-60 transition-colors cursor-pointer"
             >
               {submitting
                 ? 'Confirming Order...'
-                : paymentMethod === 'prepaid'
-                  ? `Pay via ${
-                      prepaidGateways.find((g) => g.id === selectedGatewayId)?.name || 'Gateway'
-                    } (${formatCurrency(finalTotal, currency, rates)})`
-                  : `Place COD Order (${formatCurrency(finalTotal, currency, rates)})`}
+                : isUpiDirectSelected
+                  ? upiStep === 1
+                    ? 'Next → Enter UPI Transaction ID'
+                    : `Complete BHIM UPI Order (${formatCurrency(finalTotal, currency, rates)})`
+                  : paymentMethod === 'prepaid'
+                    ? `Pay via ${
+                        prepaidGateways.find((g) => g.id === selectedGatewayId)?.name || 'Gateway'
+                      } (${formatCurrency(finalTotal, currency, rates)})`
+                    : `Place COD Order (${formatCurrency(finalTotal, currency, rates)})`}
             </button>
           </form>
         </div>
