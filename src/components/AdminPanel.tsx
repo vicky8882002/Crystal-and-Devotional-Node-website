@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   BarChart3,
@@ -581,6 +582,55 @@ export function AdminPanel({
   const [loadingReadme, setLoadingReadme] = useState(false);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+
+  function resolveNextUniqueProductSlug(rawInput: string, editingId?: string): string {
+    const base = slugify(rawInput).replace(/^-+|-+$/g, '');
+    if (!base) return '';
+    const taken = new Set(
+      products
+        .filter((p) => !editingId || p.id !== editingId)
+        .map((p) => String(p.slug || '').trim().toLowerCase())
+        .filter(Boolean),
+    );
+    if (!taken.has(base.toLowerCase())) return base;
+    let counter = 1;
+    while (taken.has(`${base}-${counter}`.toLowerCase())) {
+      counter++;
+    }
+    return `${base}-${counter}`;
+  }
+
+  const normalizedEditorName = form.name.trim().toLowerCase();
+  const editorDuplicateNameMatches = normalizedEditorName
+    ? products.filter(
+        (p) => p.id !== form.id && p.name.trim().toLowerCase() === normalizedEditorName,
+      )
+    : [];
+  const editorBaseSlugRaw = form.slug.trim() || slugify(form.name);
+  const editorBaseSlugNormalized = editorBaseSlugRaw
+    ? slugify(editorBaseSlugRaw).replace(/^-+|-+$/g, '')
+    : '';
+  const editorDuplicateSlugMatches = editorBaseSlugNormalized
+    ? products.filter(
+        (p) =>
+          p.id !== form.id &&
+          String(p.slug || '').trim().toLowerCase() === editorBaseSlugNormalized.toLowerCase(),
+      )
+    : [];
+  const editorPredictedSavedSlug = editorBaseSlugRaw
+    ? resolveNextUniqueProductSlug(editorBaseSlugRaw, form.id)
+    : '';
+  const editorWillAutoNumberSlug = Boolean(
+    editorPredictedSavedSlug &&
+      editorBaseSlugNormalized &&
+      editorPredictedSavedSlug.toLowerCase() !== editorBaseSlugNormalized.toLowerCase(),
+  );
+  const editorHasAutoNumberedNameSlug = Boolean(
+    editorDuplicateNameMatches.length > 0 &&
+      form.slug &&
+      /-\d+$/.test(form.slug),
+  );
   const [lightboxState, setLightboxState] = useState<{
     open: boolean;
     images: string[];
@@ -1319,6 +1369,7 @@ export function AdminPanel({
       // ignore storage error
     }
     setForm({...EMPTY_FORM, sku: `ADV-${Math.floor(100 + Math.random() * 899)}`});
+    setSlugManuallyEdited(false);
     setOfferSearchQuery('');
     setOfferActiveCurrencyByRow({});
     setFeedbackMsg('');
@@ -1332,6 +1383,7 @@ export function AdminPanel({
     } catch {
       // ignore storage error
     }
+    setSlugManuallyEdited(Boolean(product.slug && product.slug !== slugify(product.name)));
     setOfferSearchQuery('');
     setOfferActiveCurrencyByRow({});
     setForm({
@@ -1555,18 +1607,27 @@ export function AdminPanel({
           body: JSON.stringify(payload),
         },
       );
-      const data = (await res.json()) as {product?: Product; error?: string};
+      const data = (await res.json()) as {
+        product?: Product;
+        slugAdjusted?: boolean;
+        duplicateNameCount?: number;
+        error?: string;
+      };
       if (!res.ok || !data.product) {
         setErrorMsg(data.error || 'Could not save product.');
         return;
       }
       await fetchAdminData(token);
       onCatalogUpdated();
-      setFeedbackMsg(
-        isEdit
-          ? `Updated "${data.product.name}" in catalog.`
-          : `Published "${data.product.name}" to storefront.`,
-      );
+      const baseSaveMsg = isEdit
+        ? `Updated "${data.product.name}" in catalog.`
+        : `Published "${data.product.name}" to storefront.`;
+      const slugNote = data.slugAdjusted
+        ? ` URL slug auto-numbered to "/product/${data.product.slug}" to avoid duplicate URLs.`
+        : data.duplicateNameCount
+          ? ` Saved with unique URL slug "/product/${data.product.slug}" (${data.duplicateNameCount} other item(s) share this name).`
+          : '';
+      setFeedbackMsg(`${baseSaveMsg}${slugNote}`);
       setActiveTab('products');
     } catch {
       setErrorMsg('Network error while saving product.');
@@ -3178,88 +3239,163 @@ export function AdminPanel({
               </div>
             )}
 
-            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E4D9C8] bg-[#FAF7F2] text-xs font-semibold text-[#6B5E52]">
-                    <th className="py-3 px-4 w-8">
-                      <input
-                        type="checkbox"
-                        checked={
-                          products.length > 0 && selectedProductIds.length === products.length
-                        }
-                        onChange={(e) =>
-                          setSelectedProductIds(
-                            e.target.checked ? products.map((p) => p.id) : [],
-                          )
-                        }
-                        className="accent-[#7A241D]"
-                      />
-                    </th>
-                    <th className="py-3 px-4">Product</th>
-                    <th className="py-3 px-4">SKU &amp; Type</th>
-                    <th className="py-3 px-4">Stock</th>
-                    <th className="py-3 px-4">Price (INR)</th>
-                    <th className="py-3 px-4">Category</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F3ECE1] text-sm">
-                  {products.map((product) => {
-                    const isLow =
-                      product.stock > (product.outOfStockThreshold ?? 0) &&
-                      product.stock <= (product.lowStockThreshold ?? 5);
-                    return (
-                      <tr key={product.id} className="hover:bg-[#FAF7F2]/60">
-                        <td className="py-3.5 px-4">
-                          <input
-                            type="checkbox"
-                            checked={selectedProductIds.includes(product.id)}
-                            onChange={(e) =>
-                              setSelectedProductIds((prev) =>
-                                e.target.checked
-                                  ? [...prev, product.id]
-                                  : prev.filter((id) => id !== product.id),
-                              )
-                            }
-                            className="accent-[#7A241D]"
-                          />
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-11 h-11 rounded bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
-                              <ResilientImage
-                                src={product.imageUrl}
-                                alt={product.name}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => startEditProduct(product)}
-                                className="font-semibold text-[#1F1A16] hover:text-[#7A241D] text-left cursor-pointer"
-                              >
-                                {product.name}
-                              </button>
-                              <div className="flex items-center gap-2 text-xs text-[#6B5E52]">
-                                <button
-                                  type="button"
-                                  onClick={() => onViewProduct(product.slug)}
-                                  className="hover:underline cursor-pointer"
-                                >
-                                  View on storefront
-                                </button>
-                                {product.featured && (
-                                  <span className="text-[10px] font-semibold text-[#9A6F26]">
-                                    · Featured
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
+            {(() => {
+              const nameCounts = new Map<string, number>();
+              const slugCounts = new Map<string, number>();
+              for (const p of products) {
+                const nn = p.name.trim().toLowerCase();
+                if (nn) nameCounts.set(nn, (nameCounts.get(nn) ?? 0) + 1);
+                const ns = String(p.slug || '').trim().toLowerCase();
+                if (ns) slugCounts.set(ns, (slugCounts.get(ns) ?? 0) + 1);
+              }
+              const duplicateNameRows = products.filter(
+                (p) => (nameCounts.get(p.name.trim().toLowerCase()) ?? 0) > 1,
+              ).length;
+              const duplicateSlugRows = products.filter(
+                (p) => (slugCounts.get(String(p.slug || '').trim().toLowerCase()) ?? 0) > 1,
+              ).length;
+
+              return (
+                <>
+                  {(duplicateNameRows > 0 || duplicateSlugRows > 0) && (
+                    <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">
+                          {duplicateNameRows > 0
+                            ? `${duplicateNameRows} products share a duplicate Product Name`
+                            : 'Duplicate product slugs detected'}
+                          {duplicateSlugRows > 0 ? ` · ${duplicateSlugRows} duplicate slugs` : ''}
+                        </p>
+                        <p className="text-amber-800 mt-0.5">
+                          Publishing remains enabled — duplicate names and their auto-numbered URL slugs (-1, -2, -3) are highlighted below for visibility.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E4D9C8] bg-[#FAF7F2] text-xs font-semibold text-[#6B5E52]">
+                          <th className="py-3 px-4 w-8">
+                            <input
+                              type="checkbox"
+                              checked={
+                                products.length > 0 && selectedProductIds.length === products.length
+                              }
+                              onChange={(e) =>
+                                setSelectedProductIds(
+                                  e.target.checked ? products.map((p) => p.id) : [],
+                                )
+                              }
+                              className="accent-[#7A241D]"
+                            />
+                          </th>
+                          <th className="py-3 px-4">Product</th>
+                          <th className="py-3 px-4">SKU &amp; Type</th>
+                          <th className="py-3 px-4">Stock</th>
+                          <th className="py-3 px-4">Price (INR)</th>
+                          <th className="py-3 px-4">Category</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F3ECE1] text-sm">
+                        {products.map((product) => {
+                          const isLow =
+                            product.stock > (product.outOfStockThreshold ?? 0) &&
+                            product.stock <= (product.lowStockThreshold ?? 5);
+                          const nameCount =
+                            nameCounts.get(product.name.trim().toLowerCase()) ?? 1;
+                          const slugCount =
+                            slugCounts.get(String(product.slug || '').trim().toLowerCase()) ?? 1;
+                          const isDupName = nameCount > 1;
+                          const isDupSlug = slugCount > 1;
+                          const isAutoNumberedDupSlug =
+                            isDupName && /-\d+$/.test(String(product.slug || ''));
+                          const highlightRow = isDupName || isDupSlug;
+                          return (
+                            <tr
+                              key={product.id}
+                              className={
+                                highlightRow
+                                  ? 'bg-amber-50/55 hover:bg-amber-50/90 border-l-4 border-l-amber-500'
+                                  : 'hover:bg-[#FAF7F2]/60'
+                              }
+                            >
+                              <td className="py-3.5 px-4">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedProductIds.includes(product.id)}
+                                  onChange={(e) =>
+                                    setSelectedProductIds((prev) =>
+                                      e.target.checked
+                                        ? [...prev, product.id]
+                                        : prev.filter((id) => id !== product.id),
+                                    )
+                                  }
+                                  className="accent-[#7A241D]"
+                                />
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-11 h-11 rounded bg-[#F3ECE1] overflow-hidden shrink-0 border border-[#E4D9C8]">
+                                    <ResilientImage
+                                      src={product.imageUrl}
+                                      alt={product.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditProduct(product)}
+                                        className={`font-semibold hover:text-[#7A241D] text-left cursor-pointer ${
+                                          isDupName
+                                            ? 'text-amber-950 underline decoration-amber-400 decoration-wavy underline-offset-2'
+                                            : 'text-[#1F1A16]'
+                                        }`}
+                                      >
+                                        {product.name}
+                                      </button>
+                                      {isDupName && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                          <AlertTriangle className="w-2.5 h-2.5 text-amber-700" />
+                                          Duplicate Name ({nameCount})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B5E52] mt-0.5">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono-tabular text-[10px] border ${
+                                          isDupSlug || isAutoNumberedDupSlug || isDupName
+                                            ? 'bg-amber-100/90 text-amber-950 border-amber-300 font-semibold'
+                                            : 'bg-[#FAF7F2] text-[#6B5E52] border-[#E4D9C8]'
+                                        }`}
+                                        title={`Saved URL slug: ${product.slug}`}
+                                      >
+                                        /product/{product.slug}
+                                        {isDupSlug && ' (Duplicate Slug)'}
+                                        {!isDupSlug && isAutoNumberedDupSlug && ' (Auto-numbered)'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => onViewProduct(product.slug)}
+                                        className="hover:underline cursor-pointer"
+                                      >
+                                        View on storefront
+                                      </button>
+                                      {product.featured && (
+                                        <span className="text-[10px] font-semibold text-[#9A6F26]">
+                                          · Featured
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
                         <td className="py-3.5 px-4 font-mono-tabular text-xs text-[#6B5E52]">
                           {product.sku}
                           <span className="block text-[10px] uppercase text-[#8C7E70]">
@@ -3334,6 +3470,9 @@ export function AdminPanel({
                 </tbody>
               </table>
             </div>
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -3367,6 +3506,29 @@ export function AdminPanel({
               </div>
             </div>
 
+            {(editorDuplicateNameMatches.length > 0 ||
+              editorDuplicateSlugMatches.length > 0 ||
+              editorWillAutoNumberSlug ||
+              editorHasAutoNumberedNameSlug) && (
+              <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    {editorDuplicateNameMatches.length > 0
+                      ? `Duplicate Product Name (${editorDuplicateNameMatches.length} existing item${editorDuplicateNameMatches.length > 1 ? 's' : ''} with this title)`
+                      : 'Duplicate URL Slug Detected'}
+                  </p>
+                  <p className="text-amber-800 mt-0.5">
+                    Publishing is NOT blocked. Your product will be saved in the database with unique URL slug{' '}
+                    <span className="font-mono-tabular font-semibold bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">
+                      /product/{editorPredictedSavedSlug || form.slug || 'product'}
+                    </span>
+                    .
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-8 space-y-6">
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
@@ -3374,11 +3536,19 @@ export function AdminPanel({
                     Product Title, Type &amp; Sacred Copy
                   </h2>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        Product Name *
-                      </label>
+                  <div className="space-y-4">
+                    <div className="w-full">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-[#4A3F35]">
+                          Product Name *
+                        </label>
+                        {editorDuplicateNameMatches.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-900 border border-amber-300">
+                            <AlertTriangle className="w-2.5 h-2.5 text-amber-700" />
+                            Duplicate ({editorDuplicateNameMatches.length})
+                          </span>
+                        )}
+                      </div>
                       <input
                         required
                         type="text"
@@ -3388,41 +3558,86 @@ export function AdminPanel({
                           setForm((prev) => ({
                             ...prev,
                             name: val,
-                            slug: prev.id ? prev.slug : slugify(val),
+                            slug:
+                              !prev.id && !slugManuallyEdited
+                                ? resolveNextUniqueProductSlug(val, '')
+                                : prev.slug,
                           }));
                         }}
                         placeholder="e.g., 1 Mukhi Savar Rudraksha"
-                        className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                        className={`w-full px-3 py-2 text-sm rounded-md focus:outline-none ${
+                          editorDuplicateNameMatches.length > 0
+                            ? 'border-2 border-amber-500 bg-amber-50/75 text-amber-950 focus:bg-amber-50 focus:border-amber-600'
+                            : 'border border-[#E4D9C8] bg-[#FAF7F2] focus:bg-white focus:border-[#9A6F26]'
+                        }`}
                       />
+                      {editorDuplicateNameMatches.length > 0 && (
+                        <p className="text-[10px] text-amber-800 font-medium mt-1">
+                          Already used by {editorDuplicateNameMatches.length} catalog product(s) — publish still allowed.
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        URL Slug / Custom Permalink (SEO &amp; Sitemap)
-                      </label>
+                    <div className="w-full">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-[#4A3F35]">
+                          URL Slug / Custom Permalink
+                        </label>
+                        {(editorDuplicateSlugMatches.length > 0 ||
+                          editorWillAutoNumberSlug ||
+                          editorHasAutoNumberedNameSlug) && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-900 border border-amber-300">
+                            {editorDuplicateSlugMatches.length > 0
+                              ? 'Duplicate Slug'
+                              : 'Auto -1/-2/-3'}
+                          </span>
+                        )}
+                      </div>
                       <input
                         type="text"
                         value={formatUnifiedSlugPermalink(form.slug, form.customPermalink)}
                         onChange={(e) => {
-                          const parsed = parseUnifiedSlugPermalink(e.target.value, form.slug);
+                          const rawVal = e.target.value;
+                          const hasManual = Boolean(rawVal.trim());
+                          const parsed = parseUnifiedSlugPermalink(rawVal, '');
+                          setSlugManuallyEdited(hasManual);
                           setForm((prev) => ({
                             ...prev,
-                            slug: parsed.slug,
-                            customPermalink: parsed.customPermalink,
+                            slug: hasManual ? parsed.slug : '',
+                            customPermalink: hasManual ? parsed.customPermalink : '',
                           }));
                         }}
-                        placeholder="e.g. 1-mukhi-rudraksha or /p/rare-1-mukhi-rudraksha"
-                        className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                        placeholder="Auto-generated from Product Name (e.g. product-name-1)"
+                        className={`w-full px-3 py-2 text-xs font-mono-tabular rounded-md focus:outline-none ${
+                          editorDuplicateSlugMatches.length > 0 ||
+                          editorWillAutoNumberSlug ||
+                          editorHasAutoNumberedNameSlug
+                            ? 'border-2 border-amber-500 bg-amber-50/75 text-amber-950 font-semibold focus:bg-amber-50 focus:border-amber-600'
+                            : 'border border-[#E4D9C8] bg-[#FAF7F2] focus:bg-white focus:border-[#9A6F26]'
+                        }`}
                       />
-                      <p className="text-[10px] text-[#6B5E52] mt-0.5 font-mono-tabular truncate">
-                        Live &amp; Sitemap URL:{' '}
-                        {form.customPermalink?.trim()
-                          ? form.customPermalink.startsWith('/')
-                            ? form.customPermalink
-                            : `/${form.customPermalink}`
-                          : `/product/${form.slug || slugify(form.name) || 'product'}`}
+                      <p
+                        className={`text-[11px] mt-1 font-mono-tabular break-all ${
+                          editorDuplicateSlugMatches.length > 0 ||
+                          editorWillAutoNumberSlug ||
+                          editorHasAutoNumberedNameSlug
+                            ? 'text-amber-900 font-semibold'
+                            : 'text-[#6B5E52]'
+                        }`}
+                      >
+                        {editorDuplicateSlugMatches.length > 0
+                          ? `Will auto-save as: /product/${editorPredictedSavedSlug}`
+                          : form.customPermalink?.trim()
+                            ? `Live & Sitemap URL: ${
+                                form.customPermalink.startsWith('/')
+                                  ? form.customPermalink
+                                  : `/${form.customPermalink}`
+                              }`
+                            : `Live & Sitemap URL: /product/${
+                                editorPredictedSavedSlug || form.slug || slugify(form.name) || 'product'
+                              }`}
                       </p>
                     </div>
-                    <div>
+                    <div className="w-full">
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                         Product Type
                       </label>

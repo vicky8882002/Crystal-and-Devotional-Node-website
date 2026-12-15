@@ -138,6 +138,11 @@ export interface ExtendedRoutesContext {
   isValidEmail: (email: string) => boolean;
   isSafeImageUrl: (url: string) => boolean;
   sanitizeSlug: (input: string) => string;
+  resolveUniqueProductSlug: (
+    products: Product[],
+    rawSlugOrName: string,
+    excludeProductId?: string,
+  ) => string;
   escapeHtml: (text: string) => string;
   dispatchEmail: (
     db: ExtendedStoreDatabase,
@@ -344,6 +349,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     isValidEmail,
     isSafeImageUrl,
     sanitizeSlug,
+    resolveUniqueProductSlug,
     escapeHtml,
     dispatchEmail,
     getShiprocketToken,
@@ -2627,11 +2633,11 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
           match.updatedAt = now;
           updated++;
         } else if (row.name) {
-          const slugBase = sanitizeSlug(row.name);
+          const resolvedSlug = resolveUniqueProductSlug(db.products, row.slug || row.name);
           db.products.unshift({
             id: row.id || `prod-${crypto.randomUUID().slice(0, 8)}`,
             name: row.name,
-            slug: `${slugBase}-${crypto.randomBytes(2).toString('hex')}`,
+            slug: resolvedSlug,
             sku: row.sku || `SKU-${Date.now().toString().slice(-5)}`,
             category: row.category || 'Rudraksha',
             productType: (row.productType as Product['productType']) || 'simple',

@@ -332,6 +332,11 @@ export interface VendorRoutesContext {
   isValidEmail: (email: string) => boolean;
   isSafeImageUrl: (url: string) => boolean;
   sanitizeSlug: (input: string) => string;
+  resolveUniqueProductSlug: (
+    products: Product[],
+    rawSlugOrName: string,
+    excludeProductId?: string,
+  ) => string;
 }
 
 function toPublicVendor(v: VendorAccountRecord): VendorProfile {
@@ -352,6 +357,7 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
     isValidEmail,
     isSafeImageUrl,
     sanitizeSlug,
+    resolveUniqueProductSlug,
   } = ctx;
 
   function verifyVendorAuth(req: Request): VendorAccountRecord | null {
@@ -932,7 +938,7 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
     const product: Product = {
       id: `prod-${crypto.randomUUID().slice(0, 8)}`,
       name,
-      slug: `${sanitizeSlug(name) || 'item'}-${Date.now().toString(36).slice(-4)}`,
+      slug: resolveUniqueProductSlug(db.products, String(body.slug || '').trim() || name),
       sku: String(body.sku || `VND-${Date.now().toString(36).toUpperCase().slice(-5)}`),
       category: String(body.category || 'Rudraksha'),
       productType: variants.length > 1 ? 'variable' : 'simple',
@@ -1131,7 +1137,7 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
       db.products.unshift({
         id: `prod-${crypto.randomUUID().slice(0, 8)}`,
         name,
-        slug: `${sanitizeSlug(name) || 'item'}-${Date.now().toString(36).slice(-4)}-${r}`,
+        slug: resolveUniqueProductSlug(db.products, rec.slug || name),
         sku: rec.sku || `VND-${Date.now().toString(36).toUpperCase().slice(-4)}-${r}`,
         category: rec.category || 'Rudraksha',
         productType: 'simple',

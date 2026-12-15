@@ -3299,6 +3299,29 @@ function sanitizeSlug(input: string): string {
   );
 }
 
+function resolveUniqueProductSlug(
+  products: Product[],
+  rawSlugOrName: string,
+  excludeProductId?: string,
+): string {
+  const base =
+    sanitizeSlug(rawSlugOrName).replace(/^-+|-+$/g, '') || `product-${Date.now()}`;
+  const existingSlugs = new Set(
+    products
+      .filter((p) => !excludeProductId || p.id !== excludeProductId)
+      .map((p) => String(p.slug || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (!existingSlugs.has(base.toLowerCase())) {
+    return base;
+  }
+  let counter = 1;
+  while (existingSlugs.has(`${base}-${counter}`.toLowerCase())) {
+    counter++;
+  }
+  return `${base}-${counter}`;
+}
+
 function sanitizeHexColor(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -8012,10 +8035,12 @@ async function startServer() {
     }
 
     const db = loadDatabase();
-    let slug = sanitizeSlug(String(body.slug || name));
-    if (db.products.some((p) => p.slug === slug)) {
-      slug = `${slug}-${Date.now().toString().slice(-4)}`;
-    }
+    const requestedSlugRaw = String(body.slug || '').trim() || name;
+    const normalizedRequested = sanitizeSlug(requestedSlugRaw).replace(/^-+|-+$/g, '');
+    const slug = resolveUniqueProductSlug(db.products, requestedSlugRaw);
+    const duplicateNameCount = db.products.filter(
+      (p) => p.name.trim().toLowerCase() === name.toLowerCase(),
+    ).length;
 
     const galleryInput = Array.isArray(body.galleryUrls)
       ? body.galleryUrls.map((u) => String(u).trim()).filter((u) => isSafeImageUrl(u))
@@ -8122,7 +8147,11 @@ async function startServer() {
     db.products.unshift(newProduct);
     saveDatabase(db);
     void triggerWebhooks(db, 'product.updated', newProduct);
-    res.status(201).json({product: newProduct});
+    res.status(201).json({
+      product: newProduct,
+      slugAdjusted: slug !== normalizedRequested,
+      duplicateNameCount,
+    });
   });
 
   app.put('/api/admin/products/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
@@ -8153,10 +8182,22 @@ async function startServer() {
       : existing.galleryUrls;
     const galleryUrls = [imageUrl, ...galleryInput.filter((u) => u !== imageUrl)].slice(0, 8);
 
+    const requestedSlugRaw =
+      typeof body.slug === 'string' && body.slug.trim()
+        ? body.slug.trim()
+        : body.slug !== undefined
+          ? name
+          : existing.slug || name;
+    const normalizedRequested = sanitizeSlug(requestedSlugRaw).replace(/^-+|-+$/g, '');
+    const finalSlug = resolveUniqueProductSlug(db.products, requestedSlugRaw, existing.id);
+    const duplicateNameCount = db.products.filter(
+      (p) => p.id !== existing.id && p.name.trim().toLowerCase() === name.toLowerCase(),
+    ).length;
+
     const updated: Product = {
       ...existing,
       name,
-      slug: body.slug ? sanitizeSlug(String(body.slug)) : existing.slug,
+      slug: finalSlug,
       customPermalink:
         body.customPermalink !== undefined
           ? sanitizeCustomPermalink(body.customPermalink)
@@ -8325,7 +8366,11 @@ async function startServer() {
     db.products[index] = updated;
     saveDatabase(db);
     void triggerWebhooks(db, 'product.updated', updated);
-    res.json({product: updated});
+    res.json({
+      product: updated,
+      slugAdjusted: finalSlug !== normalizedRequested,
+      duplicateNameCount,
+    });
   });
 
   app.delete('/api/admin/products/:id', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
@@ -8349,12 +8394,26 @@ async function startServer() {
     }
     const now = new Date().toISOString();
     const copySuffix = Date.now().toString().slice(-4);
+    const dupSlug = resolveUniqueProductSlug(db.products, src.slug || src.name);
+    let dupCustomPermalink = src.customPermalink;
+    if (dupCustomPermalink) {
+      const usedPermalinks = new Set(
+        db.products.map((p) => String(p.customPermalink || '').trim().toLowerCase()).filter(Boolean),
+      );
+      if (usedPermalinks.has(dupCustomPermalink.toLowerCase())) {
+        let pCounter = 1;
+        while (usedPermalinks.has(`${dupCustomPermalink}-${pCounter}`.toLowerCase())) {
+          pCounter++;
+        }
+        dupCustomPermalink = `${dupCustomPermalink}-${pCounter}`;
+      }
+    }
     const dup: Product = {
       ...JSON.parse(JSON.stringify(src)) as Product,
       id: `prod-${crypto.randomUUID().slice(0, 8)}`,
       name: `${src.name} (Copy)`,
-      slug: `${src.slug}-copy-${copySuffix}`,
-      customPermalink: src.customPermalink ? `${src.customPermalink}-copy-${copySuffix}` : undefined,
+      slug: dupSlug,
+      customPermalink: dupCustomPermalink,
       sku: `${src.sku}-COPY-${copySuffix}`,
       createdAt: now,
       updatedAt: now,
@@ -10109,6 +10168,7 @@ async function startServer() {
     isValidEmail,
     isSafeImageUrl,
     sanitizeSlug,
+    resolveUniqueProductSlug,
     escapeHtml,
     dispatchEmail,
     getShiprocketToken,
@@ -10128,6 +10188,7 @@ async function startServer() {
     isValidEmail,
     isSafeImageUrl,
     sanitizeSlug,
+    resolveUniqueProductSlug,
   });
 
   if (process.env.NODE_ENV !== 'production') {
