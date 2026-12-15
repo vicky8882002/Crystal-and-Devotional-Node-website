@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {Express, NextFunction, Request, Response} from 'express';
 import {
   DEFAULT_COURIER_PARTNERS,
+  ORDER_STATUS_LABELS,
   type AdminRole,
   type AdminUserProfile,
   type CartItem,
@@ -15,7 +16,6 @@ import {
   type IndianGatewayId,
   type MarketplaceDispute,
   type Order,
-  type OrderNote,
   type OrderRefund,
   type OrderStatus,
   type PaymentMethod,
@@ -37,6 +37,12 @@ import {
   validateAntiSpamPhone,
 } from '../src/lib/validationAndPricing.ts';
 import {generateConfigurationManualPdfBuffer} from './configGuide.ts';
+import {
+  appendOrderNote,
+  renderBrandedOrderEmail,
+  syncOrderWithCourierApi,
+  type EmailAttachmentPayload,
+} from './emailAndOrderHelpers.ts';
 import {generateOrderInvoicePdfBuffer} from './invoicePdf.ts';
 import {getHposStats} from './sqliteStore.ts';
 
@@ -140,9 +146,11 @@ export interface ExtendedRoutesContext {
       subject: string;
       text: string;
       html?: string;
+      attachments?: EmailAttachmentPayload[];
       type: EmailDispatchLog['type'];
     },
   ) => Promise<EmailDispatchLog>;
+  getShiprocketToken: (db: ExtendedStoreDatabase) => Promise<string | null>;
   triggerWebhooks: (
     db: ExtendedStoreDatabase,
     event: WebhookConfig['event'],
@@ -338,6 +346,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     sanitizeSlug,
     escapeHtml,
     dispatchEmail,
+    getShiprocketToken,
     triggerWebhooks,
     getBaseAppUrl,
   } = ctx;
@@ -1621,14 +1630,37 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         createdAt: new Date().toISOString(),
       };
 
+      appendOrderNote(newOrder, {
+        author: 'Admin Manual Desk',
+        message: `Manual order recorded (${newOrder.orderNumber}) for ₹${calc.totalAmount}.${initialShipment ? ` Courier: ${initialShipment.courierName} (${initialShipment.awbCode}).` : ''}`,
+        visibility: 'private',
+        eventType: 'order_created',
+        createdAt: newOrder.createdAt,
+      });
+
       db.orders.unshift(newOrder);
 
       if (email && isValidEmail(email) && db.settings.email.sendOrderConfirmation) {
-        await dispatchEmail(db, {
+        const rendered = renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order: newOrder,
+          scenario: 'order_confirmation',
+          renderMode: 'cid',
+        });
+        const log = await dispatchEmail(db, {
           to: email,
-          subject: `Order ${orderNumber} Confirmed — ${db.settings.websiteName}`,
-          text: `Namaste ${customerName},\n\nYour phone/WhatsApp order ${orderNumber} has been recorded at ${db.settings.websiteName}.\nTotal: ₹${calc.totalAmount}\n\nWarm regards,\n${db.settings.websiteName}`,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments: rendered.attachments,
           type: 'order_confirmation',
+        });
+        appendOrderNote(newOrder, {
+          author: 'Auto Emailer',
+          message: `Sent confirmation email to ${email} (${log.status}).`,
+          visibility: 'private',
+          eventType: 'email_sent',
         });
       }
 
@@ -1667,6 +1699,8 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         customEmailMessage?: string;
       };
 
+      const edits: string[] = [];
+
       if (typeof body.orderNumber === 'string' && body.orderNumber.trim()) {
         const cleanedNo = body.orderNumber.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
         if (cleanedNo && cleanedNo !== order.orderNumber.toUpperCase()) {
@@ -1674,48 +1708,83 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
             res.status(409).json({error: `Order ID "${cleanedNo}" is already used by another order.`});
             return;
           }
+          edits.push(`Order ID ${order.orderNumber} -> ${cleanedNo}`);
           order.orderNumber = cleanedNo;
         }
       }
 
-      if (typeof body.customerName === 'string' && body.customerName.trim()) {
+      if (typeof body.customerName === 'string' && body.customerName.trim() && body.customerName.trim() !== order.customerName) {
+        edits.push(`Customer "${order.customerName}" -> "${body.customerName.trim()}"`);
         order.customerName = body.customerName.trim();
       }
-      if (typeof body.phone === 'string' && body.phone.trim()) {
+      if (typeof body.phone === 'string' && body.phone.trim() && body.phone.trim() !== order.phone) {
+        edits.push(`Phone ${order.phone} -> ${body.phone.trim()}`);
         order.phone = body.phone.trim();
       }
-      if (typeof body.email === 'string') order.email = body.email.trim();
-      if (typeof body.address === 'string' && body.address.trim()) order.address = body.address.trim();
+      if (typeof body.email === 'string' && body.email.trim() !== order.email) {
+        edits.push(`Email ${order.email || 'empty'} -> ${body.email.trim()}`);
+        order.email = body.email.trim();
+      }
+      if (typeof body.address === 'string' && body.address.trim() && body.address.trim() !== order.address) {
+        edits.push('Shipping address updated');
+        order.address = body.address.trim();
+      }
       if (typeof body.city === 'string' && body.city.trim()) order.city = body.city.trim();
       if (typeof body.state === 'string') order.state = body.state.trim();
       if (typeof body.pinCode === 'string' && body.pinCode.trim()) order.pinCode = body.pinCode.trim();
       if (typeof body.shippingMethodName === 'string') order.shippingMethodName = body.shippingMethodName.trim();
-      if (body.status) {
+      if (body.status && body.status !== order.status) {
+        edits.push(`Status "${ORDER_STATUS_LABELS[order.status] || order.status}" -> "${ORDER_STATUS_LABELS[body.status] || body.status}"`);
         order.status = body.status;
         if (body.status === 'delivered' && !order.deliveredAt) {
           order.deliveredAt = new Date().toISOString();
         }
       }
       if (typeof body.shippingFee === 'number' && Number.isFinite(body.shippingFee)) {
-        order.shippingFee = Math.max(0, body.shippingFee);
+        const nextShip = Math.max(0, body.shippingFee);
+        if (nextShip !== order.shippingFee) edits.push(`Shipping ₹${order.shippingFee} -> ₹${nextShip}`);
+        order.shippingFee = nextShip;
       }
       if (typeof body.totalAmount === 'number' && Number.isFinite(body.totalAmount)) {
-        order.totalAmount = Math.max(0, body.totalAmount);
+        const nextTotal = Math.max(0, body.totalAmount);
+        if (nextTotal !== order.totalAmount) edits.push(`Total ₹${order.totalAmount} -> ₹${nextTotal}`);
+        order.totalAmount = nextTotal;
       }
       order.updatedAt = new Date().toISOString();
 
+      if (edits.length > 0) {
+        appendOrderNote(order, {
+          author: 'Admin Order Editor',
+          message: `Order details edited: ${edits.join(' · ')}`,
+          visibility: 'private',
+          eventType: 'order_edited',
+          createdAt: order.updatedAt,
+        });
+      }
+
       if (body.sendEmailNotification && order.email && isValidEmail(order.email)) {
-        const subject =
-          body.customEmailSubject?.trim() ||
-          `Update Regarding Order ${order.orderNumber} — ${db.settings.websiteName}`;
-        const text =
-          body.customEmailMessage?.trim() ||
-          `Namaste ${order.customerName},\n\nYour order ${order.orderNumber} has been updated by our team at ${db.settings.websiteName}. Please contact support if you have any questions regarding item availability or shipping.\n\nWarm regards,\n${db.settings.websiteName}`;
-        await dispatchEmail(db, {
+        const rendered = renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order,
+          scenario: 'custom_order_email',
+          customSubject: body.customEmailSubject?.trim(),
+          customBody: body.customEmailMessage?.trim(),
+          renderMode: 'cid',
+        });
+        const log = await dispatchEmail(db, {
           to: order.email,
-          subject,
-          text,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments: rendered.attachments,
           type: 'manual_order_edit',
+        });
+        appendOrderNote(order, {
+          author: 'Admin Emailer',
+          message: `Sent edit notification email "${rendered.subject}" to ${order.email} (${log.status}).`,
+          visibility: 'private',
+          eventType: 'email_sent',
         });
       }
 
@@ -1742,6 +1811,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         awbCode?: string;
         trackingUrl?: string;
         estimatedDays?: string;
+        status?: OrderStatus;
         shipmentStatus?: 'scheduled' | 'in_transit' | 'delivered';
         orderNumber?: string;
         notifyCustomer?: boolean;
@@ -1754,6 +1824,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
             res.status(409).json({error: `Order ID "${cleanedNo}" already exists.`});
             return;
           }
+          appendOrderNote(order, {
+            author: 'Admin Dispatch',
+            message: `Order ID changed ${order.orderNumber} -> ${cleanedNo}`,
+            visibility: 'private',
+            eventType: 'order_edited',
+          });
           order.orderNumber = cleanedNo;
         }
       }
@@ -1769,9 +1845,17 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         matched?.trackingUrlTemplate || 'https://shiprocket.co/tracking/{{awb}}';
       const trackingUrl =
         String(body.trackingUrl || '').trim() ||
-        template.replace('{{awb}}', encodeURIComponent(awbCode));
+        template.replace('{{awb}}', encodeURIComponent(awbCode)).replace('{awb}', encodeURIComponent(awbCode));
       const courierName =
         String(body.courierName || '').trim() || matched?.name || carrierId.toUpperCase();
+
+      const nextShipStatus =
+        body.shipmentStatus ||
+        (body.status === 'delivered'
+          ? 'delivered'
+          : body.status === 'shipped'
+            ? 'in_transit'
+            : order.shipment?.status || 'scheduled');
 
       order.shipment = {
         provider: matched?.name || courierName,
@@ -1781,41 +1865,248 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         courierName,
         estimatedDays: String(body.estimatedDays || order.shipment?.estimatedDays || '3–5 business days'),
         trackingUrl,
-        status: body.shipmentStatus || order.shipment?.status || 'scheduled',
+        status: nextShipStatus,
         syncedWithLiveApi: Boolean(matched?.secretConfigured || order.shipment?.syncedWithLiveApi),
         updatedAt: new Date().toISOString(),
       };
-      if (body.shipmentStatus === 'delivered') {
+      if (body.status) {
+        order.status = body.status;
+        if (body.status === 'delivered' && !order.deliveredAt) {
+          order.deliveredAt = new Date().toISOString();
+        }
+      } else if (body.shipmentStatus === 'delivered') {
         order.status = 'delivered';
         if (!order.deliveredAt) {
           order.deliveredAt = new Date().toISOString();
         }
-      } else if (order.status === 'processing') {
+      } else if (order.status === 'processing' || order.status === 'pending') {
         order.status = 'shipped';
       }
-      order.notes = order.notes || [];
-      order.notes.unshift({
-        id: crypto.randomUUID(),
-        author: 'Admin Dispatch',
-        message: `Courier updated to ${courierName} (AWB: ${awbCode})`,
-        visibility: 'private',
-        createdAt: new Date().toISOString(),
-      });
       order.updatedAt = new Date().toISOString();
+      appendOrderNote(order, {
+        author: 'Admin Dispatch',
+        message: `Courier assigned/updated to ${courierName} (AWB: ${awbCode}, Order Status: ${ORDER_STATUS_LABELS[order.status] || order.status}).`,
+        visibility: 'private',
+        eventType: 'courier_assigned',
+        createdAt: order.updatedAt,
+      });
 
       if (body.notifyCustomer && order.email && isValidEmail(order.email)) {
-        const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
-        await dispatchEmail(db, {
+        const rendered = renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order,
+          scenario: order.status === 'delivered' ? 'delivered' : 'shipped',
+          renderMode: 'cid',
+        });
+        const log = await dispatchEmail(db, {
           to: order.email,
-          subject: `Courier Tracking Updated for ${order.orderNumber} — ${storeBrand}`,
-          text: `Namaste ${order.customerName},\n\nYour shipment for order ${order.orderNumber} has been assigned/updated to ${courierName}.\nAWB Tracking Code: ${awbCode}\nTrack here: ${trackingUrl}\n\nWarm regards,\n${storeBrand}`,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments: rendered.attachments,
           type: 'shipping_update',
+        });
+        appendOrderNote(order, {
+          author: 'Admin Emailer',
+          message: `Sent courier tracking update email to ${order.email} (${log.status}).`,
+          visibility: 'private',
+          eventType: 'email_sent',
         });
       }
 
       saveDatabase(db);
       void triggerWebhooks(db, 'order.updated', order);
       res.json({order});
+    },
+  );
+
+  // 10B-2. Manual Status Email, Custom Order Email, & Courier API Tracking Sync Endpoints
+  app.post(
+    '/api/admin/orders/:id/send-status-email',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      if (!order.email || !isValidEmail(order.email)) {
+        res.status(400).json({error: 'Customer order does not have a valid email address.'});
+        return;
+      }
+      const body = (req.body || {}) as {
+        status?: OrderStatus;
+        customNote?: string;
+        updateOrderStatus?: boolean;
+      };
+      const targetStatus: OrderStatus = body.status || order.status;
+      if (body.updateOrderStatus && body.status && body.status !== order.status) {
+        const prev = order.status;
+        order.status = body.status;
+        order.updatedAt = new Date().toISOString();
+        if (body.status === 'delivered' && !order.deliveredAt) {
+          order.deliveredAt = order.updatedAt;
+        }
+        appendOrderNote(order, {
+          author: 'Admin',
+          message: `Status changed "${ORDER_STATUS_LABELS[prev] || prev}" -> "${ORDER_STATUS_LABELS[body.status] || body.status}".`,
+          visibility: 'private',
+          eventType: 'status_change',
+        });
+      }
+
+      const rendered = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir, uploadsDir, assetsImagesDir},
+        order,
+        scenario: targetStatus,
+        extraTextLines: body.customNote?.trim() ? [body.customNote.trim()] : undefined,
+        renderMode: 'cid',
+      });
+      const log = await dispatchEmail(db, {
+        to: order.email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: rendered.attachments,
+        type: 'order_status_manual',
+      });
+      appendOrderNote(order, {
+        author: 'Admin Emailer',
+        message: `Manually sent "${ORDER_STATUS_LABELS[targetStatus] || targetStatus}" email to ${order.email} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'email_sent',
+      });
+      saveDatabase(db);
+      res.json({order, log});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/send-custom-email',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      if (!order.email || !isValidEmail(order.email)) {
+        res.status(400).json({error: 'Customer order does not have a valid email address.'});
+        return;
+      }
+      const body = (req.body || {}) as {
+        subject?: string;
+        message?: string;
+        includeProductTable?: boolean;
+      };
+      const subject = String(body.subject || '').trim();
+      const message = String(body.message || '').trim();
+      if (!subject || !message) {
+        res.status(400).json({error: 'Email subject and message are required.'});
+        return;
+      }
+      const currentLayout = db.settings.email?.emailLayout;
+      const rendered = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir, uploadsDir, assetsImagesDir},
+        order,
+        scenario: 'custom_order_email',
+        customSubject: subject,
+        customBody: message,
+        renderMode: 'cid',
+        ...(body.includeProductTable === false && currentLayout
+          ? {layoutOverride: {...currentLayout, showOrderItemsTable: false}}
+          : {}),
+      });
+      const log = await dispatchEmail(db, {
+        to: order.email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: rendered.attachments,
+        type: 'custom_email',
+      });
+      appendOrderNote(order, {
+        author: 'Admin Custom Email',
+        message: `Sent custom email "${subject}" to ${order.email} (${log.status}). Message preview: ${message.slice(0, 140)}`,
+        visibility: 'private',
+        eventType: 'email_sent',
+      });
+      saveDatabase(db);
+      res.json({order, log});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/sync-tracking',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const syncResult = await syncOrderWithCourierApi({
+        db,
+        dirs: {dataDir, uploadsDir, assetsImagesDir},
+        order,
+        getShiprocketToken,
+        dispatchEmail,
+        actorName: 'Courier API Sync',
+      });
+      saveDatabase(db);
+      if (syncResult.statusChanged) {
+        void triggerWebhooks(db, 'order.updated', order);
+      }
+      res.json(syncResult);
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/sync-all-tracking',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (_req, res) => {
+      const db = loadDatabase();
+      const activeOrders = db.orders.filter(
+        (o) =>
+          o.shipment?.awbCode &&
+          (o.status === 'pending' ||
+            o.status === 'on_hold' ||
+            o.status === 'processing' ||
+            o.status === 'shipped'),
+      );
+      let updatedCount = 0;
+      let emailedCount = 0;
+      const summaries: Array<{orderNumber: string; summary: string; statusChanged: boolean}> = [];
+      for (const order of activeOrders) {
+        const result = await syncOrderWithCourierApi({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order,
+          getShiprocketToken,
+          dispatchEmail,
+          actorName: 'Bulk Courier Sync',
+        });
+        if (result.statusChanged) updatedCount++;
+        if (result.emailSent) emailedCount++;
+        summaries.push({
+          orderNumber: order.orderNumber,
+          summary: result.summary,
+          statusChanged: result.statusChanged,
+        });
+      }
+      saveDatabase(db);
+      res.json({
+        checkedCount: activeOrders.length,
+        updatedCount,
+        emailedCount,
+        summaries,
+      });
     },
   );
 
@@ -2052,7 +2343,17 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       order.refundedAmount = alreadyRefunded + amount;
       if (order.refundedAmount >= order.totalAmount) {
         order.status = 'refunded';
+      } else {
+        order.status = 'partial_refund';
       }
+      order.updatedAt = refund.createdAt;
+      appendOrderNote(order, {
+        author: 'Admin Refund Desk',
+        message: `Processed ${order.status === 'partial_refund' ? 'partial' : 'full'} refund of ₹${amount}. Reason: ${refund.reason}${body.restock ? ' · Items restocked' : ''}.`,
+        visibility: 'private',
+        eventType: 'refund',
+        createdAt: refund.createdAt,
+      });
 
       if (body.restock) {
         for (const it of order.items) {
@@ -2063,11 +2364,27 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       }
 
       if (order.email && isValidEmail(order.email)) {
-        await dispatchEmail(db, {
+        const rendered = renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order,
+          scenario: order.status === 'partial_refund' ? 'partial_refund' : 'refunded',
+          extraTextLines: [`Refund Amount: ₹${amount}`, `Reason: ${refund.reason}`],
+          renderMode: 'cid',
+        });
+        const log = await dispatchEmail(db, {
           to: order.email,
-          subject: `Refund Processed for Order ${order.orderNumber} — ${db.settings.websiteName}`,
-          text: `Namaste ${order.customerName},\n\nA refund of ₹${amount} has been issued for order ${order.orderNumber}.\nReason: ${refund.reason}\n\nWarm regards,\n${db.settings.websiteName}`,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments: rendered.attachments,
           type: 'refund',
+        });
+        appendOrderNote(order, {
+          author: 'Admin Emailer',
+          message: `Sent refund notification email to ${order.email} (${log.status}).`,
+          visibility: 'private',
+          eventType: 'email_sent',
         });
       }
 
@@ -2094,26 +2411,34 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         return;
       }
       const visibility = body.visibility === 'customer' ? 'customer' : 'private';
-      const note: OrderNote = {
-        id: `note-${crypto.randomUUID().slice(0, 8)}`,
+      const note = appendOrderNote(order, {
         author: 'Admin',
         message,
         visibility,
-        createdAt: new Date().toISOString(),
-      };
-      order.notes = order.notes || [];
-      order.notes.unshift(note);
+        eventType: visibility === 'customer' ? 'customer_note' : 'private_note',
+      });
 
       if (visibility === 'customer' && order.email && isValidEmail(order.email)) {
+        const rendered = renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir, uploadsDir, assetsImagesDir},
+          order,
+          scenario: 'custom_order_email',
+          customSubject: `Note on Order ${order.orderNumber} — ${db.settings.websiteName}`,
+          customBody: `Namaste ${order.customerName},\n\nNote regarding your order ${order.orderNumber}:\n${message}`,
+          renderMode: 'cid',
+        });
         await dispatchEmail(db, {
           to: order.email,
-          subject: `Note on Order ${order.orderNumber} — ${db.settings.websiteName}`,
-          text: `Namaste ${order.customerName},\n\nNote from ${db.settings.websiteName} regarding ${order.orderNumber}:\n\n${message}`,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments: rendered.attachments,
           type: 'shipping_update',
         });
       }
       saveDatabase(db);
-      res.json({order});
+      res.json({order, note});
     },
   );
 
@@ -2132,12 +2457,27 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       }
       order.reviewVerificationSentAt = new Date().toISOString();
       const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
-      await dispatchEmail(db, {
+      const rendered = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir, uploadsDir, assetsImagesDir},
+        order,
+        scenario: 'review_verification',
+        customBody: `Namaste ${order.customerName},\n\nWe hope your sacred items from order ${order.orderNumber} arrived safely!\nSubmit your verified buyer review here:\n${verifyUrl}`,
+        renderMode: 'cid',
+      });
+      const log = await dispatchEmail(db, {
         to: order.email,
-        subject: `Share Your Verified Review for Order ${order.orderNumber} — ${db.settings.websiteName}`,
-        text: `Namaste ${order.customerName},\n\nWe hope your sacred items from order ${order.orderNumber} arrived safely!\nPlease submit your verified buyer review using this verification link:\n${verifyUrl}\n\nThank you for supporting ${db.settings.websiteName}.`,
-        html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>We hope your sacred items from order <strong>${escapeHtml(order.orderNumber)}</strong> arrived safely!</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#ffffff;text-decoration:none;border-radius:6px;">Submit Verified Product Review</a></p><p>Warm regards,<br/>${escapeHtml(db.settings.websiteName)}</p>`,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: rendered.attachments,
         type: 'review_verification',
+      });
+      appendOrderNote(order, {
+        author: 'Admin Emailer',
+        message: `Sent review verification email to ${order.email} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'email_sent',
       });
       saveDatabase(db);
       res.json({sent: true, verifyUrl, order});
@@ -2467,9 +2807,17 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
           }
           if (
             row.status &&
-            ['processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'failed'].includes(
-              row.status,
-            )
+            [
+              'pending',
+              'on_hold',
+              'processing',
+              'shipped',
+              'delivered',
+              'cancelled',
+              'refunded',
+              'partial_refund',
+              'failed',
+            ].includes(row.status)
           ) {
             existing.status = row.status as OrderStatus;
             if (row.status === 'delivered' && !existing.deliveredAt) {

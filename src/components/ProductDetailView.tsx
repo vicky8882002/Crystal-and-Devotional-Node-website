@@ -22,8 +22,9 @@ import {
   Store,
   Truck,
   X,
+  ZoomIn,
 } from 'lucide-react';
-import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type FormEvent, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {
   getProductDescriptionStylePreset,
@@ -57,6 +58,7 @@ import {
 } from '../lib/storeTypes.ts';
 import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
+import {ImageLightboxModal} from './ImageLightboxModal.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 
 function getNormalizedTerms(attr: ProductAttribute): AttributeOptionTerm[] {
@@ -179,8 +181,10 @@ export function ProductDetailView({
     product.variants.find((v) => v.enabled !== false)?.imageUrl || product.imageUrl,
   );
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState<'significance' | 'specs' | 'vidhi'>('significance');
+  const [activeTab, setActiveTab] = useState<string>('significance');
   const [openAccordion, setOpenAccordion] = useState<string>('significance');
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
   const [sizeChartModal, setSizeChartModal] = useState<{
     chart: ProductSizeChart;
     sourceLabel: string;
@@ -388,6 +392,13 @@ export function ProductDetailView({
     }
     return urls.length > 0 ? urls : [product.imageUrl];
   }, [product, activeVariant, selectedTermList]);
+
+  const openImageLightbox = (url?: string) => {
+    const target = url || selectedImage || gallery[0];
+    const idx = Math.max(0, gallery.indexOf(target));
+    setLightboxIndex(idx);
+    setLightboxOpen(true);
+  };
 
   function handleSelectVariant(variantId: string) {
     setSelectedVariantId(variantId);
@@ -912,14 +923,34 @@ export function ProductDetailView({
                 </div>
               )}
               <div
+                role="button"
+                tabIndex={0}
+                onClick={() => openImageLightbox(selectedImage)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openImageLightbox(selectedImage);
+                  }
+                }}
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`store-fit-frame flex-1 aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                className={`store-fit-frame relative group flex-1 aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
               >
                 <ResilientImage
                   src={selectedImage}
                   alt={product.name}
                   className="w-full h-full object-contain"
                 />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openImageLightbox(selectedImage);
+                  }}
+                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>Full Image</span>
+                </button>
               </div>
             </div>
           ) : pdpStyle.archetype.galleryMode === 'grid_2x2' ? (
@@ -928,18 +959,24 @@ export function ProductDetailView({
                 <button
                   key={`${imgUrl}-${idx}`}
                   type="button"
-                  onClick={() => setSelectedImage(imgUrl)}
+                  onClick={() => {
+                    setSelectedImage(imgUrl);
+                    openImageLightbox(imgUrl);
+                  }}
                   style={{
                     backgroundColor: pdpPal.surface,
                     borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                   }}
-                  className={`store-fit-frame aspect-square w-full p-2 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-pointer`}
+                  className={`store-fit-frame relative group aspect-square w-full p-2 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
                 >
                   <ResilientImage
                     src={imgUrl}
                     alt={`${product.name} lookbook ${idx + 1}`}
                     className="w-full h-full object-contain hover:scale-[1.02] transition-transform"
                   />
+                  <span className="absolute top-2 right-2 p-1 rounded bg-white/85 text-[#1F1A16] border border-[#E4D9C8] opacity-85 group-hover:opacity-100">
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </span>
                 </button>
               ))}
             </div>
@@ -948,30 +985,66 @@ export function ProductDetailView({
               {gallery.slice(0, 4).map((imgUrl, idx) => (
                 <div
                   key={`${imgUrl}-${idx}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedImage(imgUrl);
+                    openImageLightbox(imgUrl);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openImageLightbox(imgUrl);
+                    }
+                  }}
                   style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                  className={`store-fit-frame aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                  className={`store-fit-frame relative group aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
                 >
                   <ResilientImage
                     src={imgUrl}
                     alt={`${product.name} angle ${idx + 1}`}
                     className="w-full h-full object-contain"
                   />
+                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs">
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span>Full Image</span>
+                  </span>
                 </div>
               ))}
             </div>
           ) : (
             <>
               <div
+                role="button"
+                tabIndex={0}
+                onClick={() => openImageLightbox(selectedImage)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openImageLightbox(selectedImage);
+                  }
+                }}
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`store-fit-frame ${
+                className={`store-fit-frame relative group ${
                   pdpStyle.archetype.galleryMode === 'wide_stage' ? 'aspect-[16/10]' : 'aspect-[4/3]'
-                } w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden`}
+                } w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
               >
                 <ResilientImage
                   src={selectedImage}
                   alt={product.name}
                   className="w-full h-full object-contain"
                 />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openImageLightbox(selectedImage);
+                  }}
+                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>Full Image</span>
+                </button>
               </div>
 
               {gallery.length > 1 && (
@@ -1160,7 +1233,7 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* WordPress-Style Option Groups (Size, Color, Swatches) & Variation Dropdowns */}
+          {/* Option Groups (Size, Color, Swatches) & Variation Dropdowns */}
           {(selectableAttributes.length > 0 || enabledVariants.length > 0) && (
             <div
               style={{
@@ -2350,52 +2423,78 @@ export function ProductDetailView({
             };
             const dKey = descStyle.archetype.key;
 
+            const baseSpecRows: Array<{label: string; value: string; mono?: boolean}> = [
+              {label: 'Origin', value: (product.origin || '').trim()},
+              {label: 'Dimensions / Grade', value: (product.weightOrSize || '').trim()},
+              {label: 'Catalog SKU', value: (activeVariant?.sku || product.sku || '').trim(), mono: true},
+              {label: 'Category', value: (product.category || '').trim()},
+            ].filter((r) => Boolean(r.value));
+
+            const visibleAttrRows = (product.attributes || [])
+              .filter((attr) => attr.visibleInSpecs !== false && attr.name?.trim())
+              .map((attr) => ({
+                label: attr.name.trim(),
+                value: getNormalizedTerms(attr)
+                  .map((t) => t.label.trim())
+                  .filter(Boolean)
+                  .join(', '),
+              }))
+              .filter((row) => Boolean(row.value));
+
+            const cleanCustomSpecs = (product.customSpecs || [])
+              .map((sp) => ({label: (sp.label || '').trim(), value: (sp.value || '').trim()}))
+              .filter((sp) => Boolean(sp.label && sp.value));
+
+            const cleanTags = (product.tags || []).map((t) => t.trim()).filter(Boolean);
+            const hasAnySpecs =
+              baseSpecRows.length > 0 ||
+              visibleAttrRows.length > 0 ||
+              cleanCustomSpecs.length > 0 ||
+              cleanTags.length > 0;
+
             const specsGridNode = (
               <div className="space-y-4">
-                <dl className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs">
-                  <div>
-                    <dt style={{color: dPal.muted}}>Origin</dt>
-                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
-                      {product.origin}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt style={{color: dPal.muted}}>Dimensions / Grade</dt>
-                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
-                      {product.weightOrSize}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt style={{color: dPal.muted}}>Catalog SKU</dt>
-                    <dd style={{color: dPal.text}} className="font-mono-tabular font-semibold mt-0.5">
-                      {activeVariant?.sku || product.sku}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt style={{color: dPal.muted}}>Category</dt>
-                    <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
-                      {product.category}
-                    </dd>
-                  </div>
-                  {product.attributes
-                    ?.filter((attr) => attr.visibleInSpecs !== false)
-                    .map((attr) => (
-                      <div key={attr.name}>
-                        <dt style={{color: dPal.muted}}>{attr.name}</dt>
-                        <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
-                          {getNormalizedTerms(attr)
-                            .map((t) => t.label)
-                            .join(', ')}
+                {(baseSpecRows.length > 0 || visibleAttrRows.length > 0 || cleanCustomSpecs.length > 0) && (
+                  <dl className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs">
+                    {baseSpecRows.map((row) => (
+                      <div key={row.label}>
+                        <dt style={{color: dPal.muted}}>{row.label}</dt>
+                        <dd
+                          style={{color: dPal.text}}
+                          className={`${row.mono ? 'font-mono-tabular ' : ''}font-semibold mt-0.5`}
+                        >
+                          {row.value}
                         </dd>
                       </div>
                     ))}
-                </dl>
-                {product.tags && product.tags.length > 0 && (
+                    {visibleAttrRows.map((row) => (
+                      <div key={row.label}>
+                        <dt style={{color: dPal.muted}}>{row.label}</dt>
+                        <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                          {row.value}
+                        </dd>
+                      </div>
+                    ))}
+                    {cleanCustomSpecs.map((sp, sIdx) => (
+                      <div key={`${sp.label}-${sIdx}`}>
+                        <dt style={{color: dPal.muted}}>{sp.label}</dt>
+                        <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                          {sp.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {cleanTags.length > 0 && (
                   <div
                     style={{borderColor: dPal.border}}
-                    className="flex flex-wrap gap-1.5 pt-2 border-t"
+                    className={`flex flex-wrap gap-1.5 ${
+                      baseSpecRows.length > 0 || visibleAttrRows.length > 0 || cleanCustomSpecs.length > 0
+                        ? 'pt-2 border-t'
+                        : ''
+                    }`}
                   >
-                    {product.tags.map((tag) => (
+                    {cleanTags.map((tag) => (
                       <span
                         key={tag}
                         style={{
@@ -2413,15 +2512,79 @@ export function ProductDetailView({
               </div>
             );
 
+            const cleanCustomTabs = (product.customTabs || [])
+              .map((tab) => ({
+                id: tab.id,
+                title: (tab.title || '').trim(),
+                content: (tab.content || '').trim(),
+                specs: (tab.specs || [])
+                  .map((s) => ({label: (s.label || '').trim(), value: (s.value || '').trim()}))
+                  .filter((s) => Boolean(s.label && s.value)),
+              }))
+              .filter((tab) => Boolean(tab.title && (tab.content || tab.specs.length > 0)));
+
+            const tabEntries: Array<{id: string; label: string; node: ReactNode}> = [];
+            if ((product.description || '').trim()) {
+              tabEntries.push({
+                id: 'significance',
+                label: 'Sacred Significance',
+                node: <p className="whitespace-pre-line">{product.description}</p>,
+              });
+            }
+            if (hasAnySpecs) {
+              tabEntries.push({
+                id: 'specs',
+                label: 'Specifications & Tags',
+                node: specsGridNode,
+              });
+            }
+            if ((product.ritualNote || '').trim()) {
+              tabEntries.push({
+                id: 'vidhi',
+                label: 'Wearing Vidhi',
+                node: <p className="whitespace-pre-line">{product.ritualNote}</p>,
+              });
+            }
+            for (const cTab of cleanCustomTabs) {
+              tabEntries.push({
+                id: `custom-${cTab.id}`,
+                label: cTab.title,
+                node: (
+                  <div className="space-y-3">
+                    {cTab.content && <p className="whitespace-pre-line">{cTab.content}</p>}
+                    {cTab.specs.length > 0 && (
+                      <dl
+                        style={{borderColor: dPal.border}}
+                        className={`grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-4 text-xs ${
+                          cTab.content ? 'pt-2.5 border-t' : ''
+                        }`}
+                      >
+                        {cTab.specs.map((sp, spIdx) => (
+                          <div key={`${sp.label}-${spIdx}`}>
+                            <dt style={{color: dPal.muted}}>{sp.label}</dt>
+                            <dd style={{color: dPal.text}} className="font-semibold mt-0.5">
+                              {sp.value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                ),
+              });
+            }
+
+            if (tabEntries.length === 0) return null;
+            const resolvedActiveTab = tabEntries.some((t) => t.id === activeTab)
+              ? activeTab
+              : tabEntries[0].id;
+            const activeTabEntry =
+              tabEntries.find((t) => t.id === resolvedActiveTab) || tabEntries[0];
+
             if (dKey === 'accordion_cards') {
-              const items = [
-                {id: 'significance', title: 'Sacred Significance & Description', body: <p>{product.description}</p>},
-                {id: 'specs', title: 'Specifications & Tags', body: specsGridNode},
-                {id: 'vidhi', title: 'Wearing & Care Vidhi', body: <p>{product.ritualNote}</p>},
-              ];
               return (
                 <div className="space-y-2.5">
-                  {items.map((item) => {
+                  {tabEntries.map((item) => {
                     const isOpen = openAccordion === item.id;
                     return (
                       <div
@@ -2434,7 +2597,7 @@ export function ProductDetailView({
                           onClick={() => setOpenAccordion(isOpen ? '' : item.id)}
                           className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-left cursor-pointer"
                         >
-                          <span>{item.title}</span>
+                          <span>{item.label}</span>
                           <ChevronDown
                             className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                           />
@@ -2444,7 +2607,7 @@ export function ProductDetailView({
                             style={{borderColor: dPal.border, color: dPal.text}}
                             className="px-4 pb-4 pt-2 border-t text-sm leading-relaxed"
                           >
-                            {item.body}
+                            {item.node}
                           </div>
                         )}
                       </div>
@@ -2460,33 +2623,21 @@ export function ProductDetailView({
                   style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
                   className="border rounded-xl p-5 space-y-5"
                 >
-                  <div className="space-y-1.5">
-                    <span
-                      style={{color: dPal.accent}}
-                      className="text-[10px] font-bold uppercase tracking-wider"
+                  {tabEntries.map((entry, idx) => (
+                    <div
+                      key={entry.id}
+                      style={idx > 0 ? {borderColor: dPal.border} : undefined}
+                      className={idx > 0 ? 'pt-4 border-t space-y-1.5 text-sm leading-relaxed' : 'space-y-1.5 text-sm leading-relaxed'}
                     >
-                      01 · Product Story
-                    </span>
-                    <p className="text-sm leading-relaxed">{product.description}</p>
-                  </div>
-                  <div style={{borderColor: dPal.border}} className="pt-4 border-t space-y-2">
-                    <span
-                      style={{color: dPal.accent}}
-                      className="text-[10px] font-bold uppercase tracking-wider"
-                    >
-                      02 · Specifications
-                    </span>
-                    {specsGridNode}
-                  </div>
-                  <div style={{borderColor: dPal.border}} className="pt-4 border-t space-y-1.5">
-                    <span
-                      style={{color: dPal.accent}}
-                      className="text-[10px] font-bold uppercase tracking-wider"
-                    >
-                      03 · Usage &amp; Care Guide
-                    </span>
-                    <p className="text-sm leading-relaxed">{product.ritualNote}</p>
-                  </div>
+                      <span
+                        style={{color: dPal.accent}}
+                        className="text-[10px] font-bold uppercase tracking-wider block"
+                      >
+                        {String(idx + 1).padStart(2, '0')} · {entry.label}
+                      </span>
+                      {entry.node}
+                    </div>
+                  ))}
                 </div>
               );
             }
@@ -2498,32 +2649,64 @@ export function ProductDetailView({
               dKey === 'editorial_lead' ||
               dKey === 'boxed_spec_table'
             ) {
+              const storyTabs = tabEntries.filter((e) => e.id !== 'specs');
               return (
                 <div
                   style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
                   className="border rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
                 >
-                  <div className="md:col-span-7 space-y-3">
+                  <div className={`${hasAnySpecs ? 'md:col-span-7' : 'md:col-span-12'} space-y-3`}>
                     <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
-                      Product Story &amp; Usage
+                      Product Story &amp; Details
                     </h3>
-                    <p className="text-sm leading-relaxed">{product.description}</p>
-                    <p
-                      style={{backgroundColor: dPal.bg, borderColor: dPal.border, color: dPal.muted}}
-                      className="text-xs p-3 rounded-lg border leading-relaxed"
+                    {(product.description || '').trim() && (
+                      <p className="text-sm leading-relaxed whitespace-pre-line">{product.description}</p>
+                    )}
+                    {(product.ritualNote || '').trim() && (
+                      <p
+                        style={{backgroundColor: dPal.bg, borderColor: dPal.border, color: dPal.muted}}
+                        className="text-xs p-3 rounded-lg border leading-relaxed whitespace-pre-line"
+                      >
+                        <strong style={{color: dPal.text}}>Vidhi &amp; Care:</strong> {product.ritualNote}
+                      </p>
+                    )}
+                    {cleanCustomTabs.map((ct) => (
+                      <div
+                        key={ct.id}
+                        style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                        className="p-3 rounded-lg border space-y-1.5 text-xs"
+                      >
+                        <p style={{color: dPal.accent}} className="font-bold uppercase tracking-wider text-[11px]">
+                          {ct.title}
+                        </p>
+                        {ct.content && <p className="text-sm leading-relaxed whitespace-pre-line">{ct.content}</p>}
+                        {ct.specs.length > 0 && (
+                          <dl className="grid grid-cols-2 gap-2 pt-1">
+                            {ct.specs.map((sp, sIdx) => (
+                              <div key={`${sp.label}-${sIdx}`}>
+                                <dt style={{color: dPal.muted}}>{sp.label}</dt>
+                                <dd style={{color: dPal.text}} className="font-semibold">
+                                  {sp.value}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                      </div>
+                    ))}
+                    {storyTabs.length === 0 && !hasAnySpecs && null}
+                  </div>
+                  {hasAnySpecs && (
+                    <div
+                      style={{borderColor: dPal.border}}
+                      className="md:col-span-5 md:border-l md:pl-4 space-y-2"
                     >
-                      <strong style={{color: dPal.text}}>Vidhi &amp; Care:</strong> {product.ritualNote}
-                    </p>
-                  </div>
-                  <div
-                    style={{borderColor: dPal.border}}
-                    className="md:col-span-5 md:border-l md:pl-4 space-y-2"
-                  >
-                    <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
-                      Specifications
-                    </h3>
-                    {specsGridNode}
-                  </div>
+                      <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
+                        Specifications
+                      </h3>
+                      {specsGridNode}
+                    </div>
+                  )}
                 </div>
               );
             }
@@ -2535,21 +2718,15 @@ export function ProductDetailView({
               >
                 <div
                   style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
-                  className={`flex border-b ${dKey === 'pill_tabs_clean' ? 'p-1.5 gap-1.5' : ''}`}
+                  className={`flex flex-wrap border-b ${dKey === 'pill_tabs_clean' ? 'p-1.5 gap-1.5' : ''}`}
                 >
-                  {(
-                    [
-                      ['significance', 'Sacred Significance'],
-                      ['specs', 'Specifications & Tags'],
-                      ['vidhi', 'Wearing Vidhi'],
-                    ] as const
-                  ).map(([tabKey, tabLabel]) => {
-                    const active = activeTab === tabKey;
+                  {tabEntries.map((entry) => {
+                    const active = resolvedActiveTab === entry.id;
                     return (
                       <button
-                        key={tabKey}
+                        key={entry.id}
                         type="button"
-                        onClick={() => setActiveTab(tabKey)}
+                        onClick={() => setActiveTab(entry.id)}
                         style={
                           active
                             ? dKey === 'pill_tabs_clean'
@@ -2569,17 +2746,13 @@ export function ProductDetailView({
                               : ''
                         }`}
                       >
-                        {tabLabel}
+                        {entry.label}
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="p-5 text-sm leading-relaxed">
-                  {activeTab === 'significance' && <p>{product.description}</p>}
-                  {activeTab === 'specs' && specsGridNode}
-                  {activeTab === 'vidhi' && <p>{product.ritualNote}</p>}
-                </div>
+                <div className="p-5 text-sm leading-relaxed">{activeTabEntry.node}</div>
               </div>
             );
           })()}
@@ -3185,6 +3358,14 @@ export function ProductDetailView({
           </div>,
           document.body,
         )}
+
+      <ImageLightboxModal
+        open={lightboxOpen}
+        images={gallery}
+        initialIndex={lightboxIndex}
+        title={product.name}
+        onClose={() => setLightboxOpen(false)}
+      />
     </main>
   );
 }

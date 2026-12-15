@@ -858,7 +858,7 @@ const PLATFORM_LAYOUT_TEMPLATES_20: PlatformLayoutTemplate20[] = [
   {
     variantName: '04 Famita Home-3 Minimal Atelier',
     platformFamily: 'myntra_famita_zara',
-    platformLabel: 'Famita Home-3 WordPress',
+    platformLabel: 'Famita Home-3 Editorial',
     architecture: 'famita_editorial_lookbook',
     heroLayoutMode: 'lookbook_mosaic',
     cardStyle: 'fashion_lookbook',
@@ -1067,7 +1067,7 @@ const PLATFORM_LAYOUT_TEMPLATES_20: PlatformLayoutTemplate20[] = [
   {
     variantName: '12 Flatsome UX Studio & Triptych Grid',
     platformFamily: 'woodmart_flatsome',
-    platformLabel: 'Flatsome UX WordPress Theme',
+    platformLabel: 'Flatsome UX Flagship Theme',
     architecture: 'woodmart_tabbed_showroom',
     heroLayoutMode: 'split_showcase',
     cardStyle: 'fashion_lookbook',

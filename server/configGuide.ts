@@ -12,7 +12,7 @@ function esc(str: string): string {
 /**
  * Generates an illustrated, multi-page PDF configuration manual for store owners:
  * 1. Architecture & Third-Party API Integration Flow (with vector diagrams)
- * 2. Product Creation, WordPress-Style Option Groups, Color Swatches & Shiprocket SKU Sync
+ * 2. Product Creation, Storefront Option Groups, Color Swatches & Shiprocket SKU Sync
  * 3. Shiprocket & India/Global Courier Partners Setup, Manual Order ID & Courier Swapping
  * 4. Invoices, Payment Gateways, SMTP, OAuth & PHP + MySQL Deployment Guide
  */
@@ -87,7 +87,7 @@ export function generateConfigurationManualPdfBuffer(settings: StoreSettings): P
 
     const productSteps = [
       ['Step A — Basic Info & SKU', 'Open /login-admin -> Catalog Manager -> Add Product. Fill Title, Category, SKU (e.g. ADV-RUD-001), Regular Price, Sale Price, Stock, Low-Stock Threshold, and Weight (kg). Weights are used automatically for carrier quotes.'],
-      ['Step B — Option Groups (Size, Color)', 'Scroll to Product Option Groups (WordPress Style). Click "+ Preset Size" (Small, Medium, Large) or "+ Preset Color" (Red, Blue, Yellow). Tick "Show on Product to Select" so buyers see dropdowns & color swatches on the storefront.'],
+      ['Step B — Option Groups (Size, Color)', 'Scroll to Product Option Groups (Size, Color & Swatches). Click "+ Preset Size" (Small, Medium, Large) or "+ Preset Color" (Red, Blue, Yellow). Tick "Show on Product to Select" so buyers see dropdowns & color swatches on the storefront.'],
       ['Step C — Color Codes & Variation Gallery', 'For each color/option value, pick an inbuilt color swatch or custom hex color and click "Upload Option Img" or "+ Option Gallery". Selecting that color on the storefront automatically swaps the main product gallery!'],
       ['Step D — Generate Variation Matrix', 'Click "Generate Combinations from Options" to auto-create variations with individual SKUs, price differences (+/-), stock quantities, and galleries. Untick any variation toggle to hide it temporarily without deleting.'],
       ['Step E — Shiprocket Product Fields', 'Fill HSN Code, Length/Breadth/Height (cm), and enable "Sync to Shiprocket". Click "Sync Product to Shiprocket" or "Sync All Products" in Shipping & Couriers to keep catalog dimensions & inventory aligned.'],
@@ -238,7 +238,7 @@ export function generateConfigurationGuideHtml(settings: StoreSettings): string 
         <svg viewBox="0 0 880 210" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Arial,sans-serif;">
           <rect x="16" y="20" width="190" height="72" rx="10" fill="#FFFFFF" stroke="#B58938" stroke-width="2"/>
           <text x="111" y="48" text-anchor="middle" font-size="13" font-weight="bold" fill="#1F1A16">Storefront &amp; Checkout</text>
-          <text x="111" y="68" text-anchor="middle" font-size="10" fill="#6B5E52">WordPress Swatches, Shipping Price</text>
+          <text x="111" y="68" text-anchor="middle" font-size="10" fill="#6B5E52">Variant Swatches, Shipping Price</text>
           <line x1="206" y1="56" x2="262" y2="56" stroke="#7A241D" stroke-width="2"/>
           <polygon points="262,56 254,51 254,61" fill="#7A241D"/>
           <rect x="264" y="20" width="210" height="72" rx="10" fill="#7A241D" stroke="#B58938" stroke-width="2"/>
@@ -263,7 +263,7 @@ export function generateConfigurationGuideHtml(settings: StoreSettings): string 
     </div>
 
     <div class="card">
-      <h2>2. Visual UI Guide: How to Create Products with WordPress Variations</h2>
+      <h2>2. Visual UI Guide: How to Create Products with Variant Swatches</h2>
       <div class="diagram">
         <svg viewBox="0 0 880 180" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Arial,sans-serif;">
           <rect x="14" y="16" width="250" height="145" rx="8" fill="#fff" stroke="#CDBEAA"/>

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Copy, Plus, Ruler, Search, Trash2} from 'lucide-react';
 import type {ProductSizeChart, SavedSizeChartEntry, StoreSettings} from '../../lib/storeTypes';
 import {SizeChartEditorPanel} from './CommerceStudioAndSizeChartEditors';
@@ -91,7 +91,20 @@ export function SizeChartsLibraryTab({
   onFeedback,
 }: SizeChartsLibraryTabProps) {
   const savedCharts: SavedSizeChartEntry[] = settings.savedSizeCharts || [];
-  const [selectedId, setSelectedId] = useState<string>(savedCharts[0]?.id || '');
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('advitya_admin_size_chart_id') || savedCharts[0]?.id || '';
+    } catch {
+      return savedCharts[0]?.id || '';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (selectedId) localStorage.setItem('advitya_admin_size_chart_id', selectedId);
+    } catch {
+      // ignore storage error
+    }
+  }, [selectedId]);
   const [search, setSearch] = useState('');
 
   const activeEntry = savedCharts.find((c) => c.id === selectedId) || savedCharts[0] || null;

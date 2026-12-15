@@ -780,7 +780,7 @@ export default function App() {
       .catch(() => {});
   }, [geolocationEnabled, enabledCurrencies]);
 
-  // Resolve WordPress-style custom permalinks for products, categories & CMS pages on load
+  // Resolve custom permalinks for products, categories & CMS pages on load
   useEffect(() => {
     if (typeof window === 'undefined' || permalinkMatchedOnce || products.length === 0) return;
     const currentSeg = normalizePathSegment(window.location.pathname);
@@ -857,7 +857,7 @@ export default function App() {
 
     if (activePage === 'admin') {
       if (currentSeg !== adminSlug) {
-        window.history.pushState({}, '', `/${adminSlug}`);
+        window.history.pushState({}, '', `/${adminSlug}${window.location.search}`);
       }
       return;
     }

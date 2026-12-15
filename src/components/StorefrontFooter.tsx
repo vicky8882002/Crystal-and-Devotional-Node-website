@@ -589,7 +589,7 @@ export function StorefrontFooter({
         </div>
       )}
 
-      {/* Elementor Multi-Row / Multi-Column Footer Content */}
+      {/* Multi-Row / Multi-Column Footer Content */}
       {cfg.useElementorRows !== false && cfg.rows.length > 0 && (
         <div className="w-full">
           {cfg.rows.map((row: FooterRowConfig) => {

@@ -370,6 +370,61 @@ export interface EmailTemplateSet {
   refundBody: string;
   manualEditSubject: string;
   manualEditBody: string;
+  pendingSubject?: string;
+  pendingBody?: string;
+  onHoldSubject?: string;
+  onHoldBody?: string;
+  shippedSubject?: string;
+  shippedBody?: string;
+  cancelledSubject?: string;
+  cancelledBody?: string;
+  partialRefundSubject?: string;
+  partialRefundBody?: string;
+  failedSubject?: string;
+  failedBody?: string;
+}
+
+export type EmailLayoutBlockType =
+  | 'logo_badge'
+  | 'brand_title'
+  | 'accent_banner'
+  | 'order_badge'
+  | 'support_strip'
+  | 'closing_note'
+  | 'support_contact'
+  | 'store_address'
+  | 'order_help'
+  | 'legal_notice'
+  | 'custom_text';
+
+export interface EmailLayoutBlock {
+  id: string;
+  type: EmailLayoutBlockType;
+  label: string;
+  text: string;
+  subtext?: string;
+  align?: 'left' | 'center' | 'right';
+  bgColor?: string;
+  textColor?: string;
+  enabled: boolean;
+}
+
+export interface EmailTemplateLayoutConfig {
+  presetId: string;
+  accentColor: string;
+  bodyBgColor: string;
+  cardBgColor: string;
+  textColor: string;
+  tableHeaderBgColor: string;
+  tableHeaderTextColor: string;
+  headerBgColor: string;
+  headerTextColor: string;
+  footerBgColor: string;
+  footerTextColor: string;
+  showOrderItemsTable: boolean;
+  showProductThumbnails: boolean;
+  headerBlocks: EmailLayoutBlock[];
+  footerBlocks: EmailLayoutBlock[];
 }
 
 export interface EmailConfig {
@@ -394,6 +449,7 @@ export interface EmailConfig {
   notifyAdminOnPaymentFailed: boolean;
   notifyAdminOnAbandonedCheckout: boolean;
   templates?: EmailTemplateSet;
+  emailLayout?: EmailTemplateLayoutConfig;
 }
 
 export type BannerMediaType = 'image' | 'video';
@@ -1622,8 +1678,10 @@ export interface MediaAssetItem {
   title: string;
   filename: string;
   url: string;
-  mediaType: 'image' | 'video';
+  mediaType: 'image' | 'video' | 'document';
   mimeType?: string;
+  fileExt?: string;
+  sha256?: string;
   altText?: string;
   folder?: string;
   sizeBytes?: number;
@@ -1637,6 +1695,37 @@ export interface SavedSizeChartEntry {
   chart: ProductSizeChart;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProductSpecFieldTemplate {
+  key: string;
+  label: string;
+  placeholder?: string;
+  defaultValue?: string;
+}
+
+export interface SavedProductSpecTemplate {
+  id: string;
+  name: string;
+  categoryHint?: string;
+  tabTitle?: string;
+  fields: ProductSpecFieldTemplate[];
+  defaultTags?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductCustomSpecItem {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface ProductCustomTabItem {
+  id: string;
+  title: string;
+  content: string;
+  specs?: ProductCustomSpecItem[];
 }
 
 export type FrontPageLayoutArchitecture =
@@ -1854,6 +1943,7 @@ export interface StoreSettings {
   upiDirectConfig?: UpiDirectConfig;
   mediaLibrary?: MediaAssetItem[];
   savedSizeCharts?: SavedSizeChartEntry[];
+  savedProductSpecTemplates?: SavedProductSpecTemplate[];
   contactPageStyleId?: number; // 1..100
   contactPageConfig?: ContactPageConfig;
   defaultPageStyleId?: number; // 1..100
@@ -1982,6 +2072,9 @@ export interface Product {
   };
   sizeChartId?: string;
   sizeChart?: ProductSizeChart;
+  specTemplateId?: string;
+  customSpecs?: ProductCustomSpecItem[];
+  customTabs?: ProductCustomTabItem[];
   showAddToCartOverride?: ProductCtaOverride;
   showBuyNowOverride?: ProductCtaOverride;
   productPageStyleId?: number;
@@ -2005,7 +2098,28 @@ export interface CartItem {
 }
 
 export type PaymentMethod = 'prepaid' | 'cod';
-export type OrderStatus = 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded' | 'failed';
+export type OrderStatus =
+  | 'pending'
+  | 'on_hold'
+  | 'processing'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled'
+  | 'refunded'
+  | 'partial_refund'
+  | 'failed';
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  pending: 'Pending Payment',
+  on_hold: 'On Hold',
+  processing: 'Processing',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+  refunded: 'Refunded',
+  partial_refund: 'Partial Refund',
+  failed: 'Failed',
+};
 
 export interface OrderLineItem {
   productId: string;
@@ -2043,6 +2157,8 @@ export interface ShipmentInfo {
   trackingUrl: string;
   status: 'scheduled' | 'in_transit' | 'delivered';
   syncedWithLiveApi: boolean;
+  lastSyncedAt?: string;
+  lastSyncSummary?: string;
   updatedAt?: string;
 }
 
@@ -2051,6 +2167,7 @@ export interface OrderNote {
   author: string;
   message: string;
   visibility: 'private' | 'customer';
+  eventType?: string;
   createdAt: string;
 }
 
@@ -2172,6 +2289,9 @@ export interface EmailDispatchLog {
   type:
     | 'order_confirmation'
     | 'shipping_update'
+    | 'order_status_manual'
+    | 'custom_email'
+    | 'upi_update'
     | 'product_alert'
     | 'contact'
     | 'password_reset'

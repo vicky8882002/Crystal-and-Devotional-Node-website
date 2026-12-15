@@ -335,7 +335,21 @@ export function ReviewAndTestimonialStylePicker({
   savingSettings,
   onJumpToColorSection,
 }: SettingsEditorProps) {
-  const [subMode, setSubMode] = useState<'google' | 'testimonials'>('google');
+  const [subMode, setSubMode] = useState<'google' | 'testimonials'>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_admin_review_picker_submode');
+      return saved === 'testimonials' ? 'testimonials' : 'google';
+    } catch {
+      return 'google';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_review_picker_submode', subMode);
+    } catch {
+      // ignore storage error
+    }
+  }, [subMode]);
   const [archFilter, setArchFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -865,7 +879,7 @@ export function FooterStudioAndBuilderTab({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            Footer Studio (100 Styles) &amp; Elementor Row/Column Builder
+            Footer Studio (100 Styles) &amp; Multi-Row Column Builder
           </h1>
           <p className="text-sm text-[#6B5E52]">
             Pick from 100 footer styles, customize every color, add multiple rows &amp; 1–6 columns,
@@ -1080,7 +1094,7 @@ export function FooterStudioAndBuilderTab({
               onChange={(e) => updateFooter({useElementorRows: e.target.checked})}
               className="accent-[#7A241D]"
             />
-            <span>Enable Multi-Row Elementor Footer Blocks</span>
+            <span>Enable Multi-Row Column Footer Blocks</span>
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1119,7 +1133,7 @@ export function FooterStudioAndBuilderTab({
           <div>
             <h2 className="font-display text-2xl font-semibold text-[#1F1A16] flex items-center gap-2">
               <LayoutGrid className="w-5 h-5 text-[#7A241D]" />
-              <span>Elementor-Style Footer Rows &amp; Columns Builder ({footerCfg.rows.length} Rows)</span>
+              <span>Footer Multi-Row &amp; Column Builder ({footerCfg.rows.length} Rows)</span>
             </h2>
             <p className="text-xs text-[#6B5E52]">
               Add rows with 1–6 columns, customize row colors/padding, and drop Videos, Pictures,
@@ -1844,7 +1858,30 @@ export function MultiSellerAdminTab({
   onError,
   onCatalogUpdated,
 }: MultiSellerAdminTabProps) {
-  const [subTab, setSubTab] = useState<'controls' | 'sellers' | 'catalog' | 'payouts' | 'disputes'>('controls');
+  const [subTab, setSubTab] = useState<'controls' | 'sellers' | 'catalog' | 'payouts' | 'disputes'>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_admin_multiseller_subtab');
+      if (
+        saved === 'controls' ||
+        saved === 'sellers' ||
+        saved === 'catalog' ||
+        saved === 'payouts' ||
+        saved === 'disputes'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return 'controls';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_multiseller_subtab', subTab);
+    } catch {
+      // ignore storage error
+    }
+  }, [subTab]);
   const [sellerFilter, setSellerFilter] = useState<'all' | 'pending' | 'active' | 'suspended' | 'banned'>('all');
   const [data, setData] = useState<AdminVendorsPayload | null>(null);
   const [loading, setLoading] = useState(false);

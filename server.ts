@@ -15,6 +15,7 @@ import {
   DEFAULT_SHIPPING_METHODS,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   DEFAULT_UPI_DIRECT_CONFIG,
+  ORDER_STATUS_LABELS,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
@@ -77,7 +78,10 @@ import {
   type ProductStatus,
   type ProductVariant,
   type ProductCtaOverride,
+  type ProductCustomSpecItem,
+  type ProductCustomTabItem,
   type ProductSizeChart,
+  type SavedProductSpecTemplate,
   type SavedSizeChartEntry,
   type SellerReview,
   type SizeChartPresetKey,
@@ -115,6 +119,18 @@ import {
   DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   THEME_COLOR_OVERRIDE_KEYS,
 } from './src/lib/themeAndBuilder.ts';
+import {
+  DEFAULT_EMAIL_LAYOUT_CONFIG,
+  DEFAULT_EMAIL_TEMPLATES,
+  sanitizeEmailLayoutConfig,
+  type EmailTestScenarioId,
+} from './src/lib/emailLayoutPresets.ts';
+import {
+  appendOrderNote,
+  renderBrandedOrderEmail,
+  renderTestEmailForScenario,
+  type EmailAttachmentPayload,
+} from './server/emailAndOrderHelpers.ts';
 import {
   generateConfigurationGuideHtml,
   generateConfigurationManualPdfBuffer,
@@ -776,6 +792,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   upiDirectConfig: DEFAULT_UPI_DIRECT_CONFIG,
   mediaLibrary: [],
   savedSizeCharts: [],
+  savedProductSpecTemplates: [],
   globalShowAddToCart: true,
   globalShowBuyNow: true,
   theme: DEFAULT_THEME_CONFIG,
@@ -819,17 +836,9 @@ const DEFAULT_SETTINGS: StoreSettings = {
     notifyAdminOnPaymentFailed: true,
     notifyAdminOnAbandonedCheckout: true,
     templates: {
-      newOrderSubject: 'Order {{orderNumber}} Confirmed — {{storeName}}',
-      newOrderBody: 'Namaste {{customerName}}, thank you for your sacred order {{orderNumber}} totaling ₹{{totalAmount}}.',
-      processingSubject: 'Order {{orderNumber}} is Being Prepared — {{storeName}}',
-      processingBody: 'Namaste {{customerName}}, your sacred items for order {{orderNumber}} are undergoing quality inspection & Prana-Pratishtha.',
-      completedSubject: 'Order {{orderNumber}} Delivered — {{storeName}}',
-      completedBody: 'Namaste {{customerName}}, your parcel {{orderNumber}} has been delivered. We would be honored by your verified review.',
-      refundSubject: 'Refund Processed for {{orderNumber}} — {{storeName}}',
-      refundBody: 'Namaste {{customerName}}, a refund has been processed for order {{orderNumber}}.',
-      manualEditSubject: 'Important Update on Order {{orderNumber}} — {{storeName}}',
-      manualEditBody: 'Namaste {{customerName}}, our team updated order {{orderNumber}} regarding item availability or shipping.',
+      ...DEFAULT_EMAIL_TEMPLATES,
     },
+    emailLayout: DEFAULT_EMAIL_LAYOUT_CONFIG,
   },
   auth: DEFAULT_AUTH_CONFIG,
   homepage: {
@@ -1493,16 +1502,21 @@ function sanitizeStoryBanners(
 function sanitizeMediaLibrary(raw: unknown): MediaAssetItem[] {
   if (!Array.isArray(raw)) return [];
   const out: MediaAssetItem[] = [];
-  for (let i = 0; i < raw.length && out.length < 500; i++) {
+  for (let i = 0; i < raw.length && out.length < 1000; i++) {
     const m = raw[i] as Partial<MediaAssetItem>;
     if (!m || typeof m !== 'object' || typeof m.url !== 'string' || !m.url.trim()) continue;
     if (!isSafeImageUrl(m.url.trim()) && !isSafeExternalUrl(m.url.trim())) continue;
+    const mediaType: MediaAssetItem['mediaType'] =
+      m.mediaType === 'video' ? 'video' : m.mediaType === 'document' ? 'document' : 'image';
     out.push({
       id: typeof m.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 80) : `media-${crypto.randomUUID().slice(0, 8)}`,
       title: String(m.title || 'Uploaded Media').trim().slice(0, 140),
       filename: String(m.filename || '').trim().slice(0, 160),
       url: m.url.trim(),
-      mediaType: m.mediaType === 'video' ? 'video' : 'image',
+      mediaType,
+      mimeType: typeof m.mimeType === 'string' && m.mimeType.trim() ? m.mimeType.trim().slice(0, 120) : undefined,
+      fileExt: typeof m.fileExt === 'string' && m.fileExt.trim() ? m.fileExt.trim().slice(0, 16) : undefined,
+      sha256: typeof m.sha256 === 'string' && m.sha256.trim() ? m.sha256.trim().slice(0, 64) : undefined,
       altText: String(m.altText || '').trim().slice(0, 220),
       folder: String(m.folder || 'uploads').trim().slice(0, 60),
       sizeBytes: typeof m.sizeBytes === 'number' && Number.isFinite(m.sizeBytes) ? Math.max(0, m.sizeBytes) : undefined,
@@ -1528,6 +1542,51 @@ function sanitizeSavedSizeCharts(raw: unknown): SavedSizeChartEntry[] {
       name: String(item.name || parsedChart.title || 'Size Chart').trim().slice(0, 120),
       categoryHint: hint ? String(hint).trim().slice(0, 80) : undefined,
       chart: parsedChart,
+      createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nowIso,
+      updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso,
+    });
+  }
+  return out;
+}
+
+function sanitizeSavedProductSpecTemplates(raw: unknown): SavedProductSpecTemplate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SavedProductSpecTemplate[] = [];
+  for (let i = 0; i < raw.length && out.length < 150; i++) {
+    const item = raw[i] as Partial<SavedProductSpecTemplate>;
+    if (!item || typeof item !== 'object') continue;
+    const name = String(item.name || '').trim().slice(0, 120);
+    if (!name) continue;
+    const fields = Array.isArray(item.fields)
+      ? item.fields
+          .map((f, fIdx) => {
+            const label = String((f as {label?: unknown})?.label || '').trim().slice(0, 80);
+            if (!label) return null;
+            const rawKey = String((f as {key?: unknown})?.key || '').trim();
+            return {
+              key: rawKey ? rawKey.slice(0, 60) : `spec_${fIdx + 1}`,
+              label,
+              placeholder: String((f as {placeholder?: unknown})?.placeholder || '').trim().slice(0, 120) || undefined,
+              defaultValue: String((f as {defaultValue?: unknown})?.defaultValue || '').trim().slice(0, 300) || undefined,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          .slice(0, 40)
+      : [];
+    const defaultTags = Array.isArray(item.defaultTags)
+      ? item.defaultTags.map((t) => String(t || '').trim().slice(0, 50)).filter(Boolean).slice(0, 30)
+      : undefined;
+    const nowIso = new Date().toISOString();
+    out.push({
+      id:
+        typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 80)
+          : `spec-tpl-${crypto.randomUUID().slice(0, 8)}`,
+      name,
+      categoryHint: item.categoryHint ? String(item.categoryHint).trim().slice(0, 80) : undefined,
+      tabTitle: item.tabTitle ? String(item.tabTitle).trim().slice(0, 80) : undefined,
+      fields,
+      defaultTags: defaultTags && defaultTags.length > 0 ? defaultTags : undefined,
       createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nowIso,
       updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso,
     });
@@ -2052,6 +2111,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     upiDirectConfig: sanitizeUpiDirectConfig(saved?.upiDirectConfig),
     mediaLibrary: sanitizeMediaLibrary(saved?.mediaLibrary),
     savedSizeCharts: sanitizeSavedSizeCharts(saved?.savedSizeCharts),
+    savedProductSpecTemplates: sanitizeSavedProductSpecTemplates(saved?.savedProductSpecTemplates),
     globalShowAddToCart:
       typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
     globalShowBuyNow:
@@ -2131,9 +2191,12 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
           ? saved.email.zohoAccountId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
           : '',
       templates: {
-        ...DEFAULT_SETTINGS.email.templates!,
+        ...DEFAULT_EMAIL_TEMPLATES,
         ...(saved?.email?.templates || {}),
       },
+      emailLayout: sanitizeEmailLayoutConfig(
+        saved?.email?.emailLayout || DEFAULT_SETTINGS.email.emailLayout,
+      ),
     },
     auth: {
       ...DEFAULT_AUTH_CONFIG,
@@ -2649,29 +2712,499 @@ function isSafeExternalUrl(url: string): boolean {
   }
 }
 
-function detectImageExtension(buf: Buffer): 'png' | 'jpg' | 'webp' | null {
+function detectImageExtension(buf: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | 'svg' | null {
   if (buf.length < 12) return null;
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
   if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
     return 'webp';
   }
+  const head6 = buf.toString('ascii', 0, 6);
+  if (head6 === 'GIF87a' || head6 === 'GIF89a') return 'gif';
+  const headText = buf.slice(0, Math.min(buf.length, 512)).toString('utf8').trimStart();
+  if (
+    headText.startsWith('<svg') ||
+    (headText.startsWith('<?xml') && headText.includes('<svg'))
+  ) {
+    return 'svg';
+  }
   return null;
 }
 
-function detectMediaExtension(buf: Buffer): {ext: 'png' | 'jpg' | 'webp' | 'mp4' | 'webm'; kind: 'image' | 'video'} | null {
+type DetectedMediaExt =
+  | 'png'
+  | 'jpg'
+  | 'webp'
+  | 'gif'
+  | 'svg'
+  | 'mp4'
+  | 'webm'
+  | 'pdf'
+  | 'doc'
+  | 'docx'
+  | 'xls'
+  | 'xlsx'
+  | 'csv'
+  | 'txt';
+
+function detectMediaExtension(
+  buf: Buffer,
+  originalFilename?: string,
+): {ext: DetectedMediaExt; kind: 'image' | 'video' | 'document'; mimeType: string} | null {
   const imgExt = detectImageExtension(buf);
-  if (imgExt) return {ext: imgExt, kind: 'image'};
-  if (buf.length < 16) return null;
-  // MP4 / MOV ISO BMFF box header ('ftyp' at bytes 4..8)
-  if (buf.toString('ascii', 4, 8) === 'ftyp') {
-    return {ext: 'mp4', kind: 'video'};
+  if (imgExt) {
+    const mime =
+      imgExt === 'png'
+        ? 'image/png'
+        : imgExt === 'webp'
+          ? 'image/webp'
+          : imgExt === 'gif'
+            ? 'image/gif'
+            : imgExt === 'svg'
+              ? 'image/svg+xml'
+              : 'image/jpeg';
+    return {ext: imgExt, kind: 'image', mimeType: mime};
   }
-  // WebM EBML header (1A 45 DF A3)
-  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
-    return {ext: 'webm', kind: 'video'};
+  if (buf.length >= 16) {
+    // MP4 / MOV ISO BMFF box header ('ftyp' at bytes 4..8)
+    if (buf.toString('ascii', 4, 8) === 'ftyp') {
+      return {ext: 'mp4', kind: 'video', mimeType: 'video/mp4'};
+    }
+    // WebM EBML header (1A 45 DF A3)
+    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+      return {ext: 'webm', kind: 'video', mimeType: 'video/webm'};
+    }
+  }
+  // PDF (%PDF-)
+  if (buf.length >= 5 && buf.toString('ascii', 0, 5) === '%PDF-') {
+    return {ext: 'pdf', kind: 'document', mimeType: 'application/pdf'};
+  }
+  const origExt = path.extname(String(originalFilename || '')).toLowerCase();
+  // ZIP-based Office docs (DOCX / XLSX)
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+    if (origExt === '.xlsx') {
+      return {
+        ext: 'xlsx',
+        kind: 'document',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      };
+    }
+    if (origExt === '.docx') {
+      return {
+        ext: 'docx',
+        kind: 'document',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+    }
+  }
+  // Legacy OLE2 Word/Excel (.doc / .xls)
+  if (buf.length >= 8 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0) {
+    if (origExt === '.xls') {
+      return {ext: 'xls', kind: 'document', mimeType: 'application/vnd.ms-excel'};
+    }
+    return {ext: 'doc', kind: 'document', mimeType: 'application/msword'};
+  }
+  // Plain text / CSV documents when explicitly named .csv or .txt without binary NUL bytes
+  if ((origExt === '.csv' || origExt === '.txt') && buf.length > 0 && !buf.includes(0x00)) {
+    return {
+      ext: origExt === '.csv' ? 'csv' : 'txt',
+      kind: 'document',
+      mimeType: origExt === '.csv' ? 'text/csv' : 'text/plain',
+    };
   }
   return null;
+}
+
+function classifyUrlMediaType(urlOrFilename: string): {
+  mediaType: 'image' | 'video' | 'document';
+  fileExt: string;
+  mimeType: string;
+} {
+  const clean = urlOrFilename.split('?')[0].split('#')[0].toLowerCase();
+  const ext = path.extname(clean).replace(/^\./, '');
+  if (ext === 'mp4' || ext === 'webm' || ext === 'mov') {
+    return {mediaType: 'video', fileExt: ext, mimeType: ext === 'webm' ? 'video/webm' : 'video/mp4'};
+  }
+  if (['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt'].includes(ext)) {
+    const mime =
+      ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'doc'
+          ? 'application/msword'
+          : ext === 'docx'
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : ext === 'xls'
+              ? 'application/vnd.ms-excel'
+              : ext === 'xlsx'
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : ext === 'csv'
+                  ? 'text/csv'
+                  : 'text/plain';
+    return {mediaType: 'document', fileExt: ext, mimeType: mime};
+  }
+  const imgExt = ext || 'jpg';
+  const imgMime =
+    imgExt === 'png'
+      ? 'image/png'
+      : imgExt === 'webp'
+        ? 'image/webp'
+        : imgExt === 'gif'
+          ? 'image/gif'
+          : imgExt === 'svg'
+            ? 'image/svg+xml'
+            : 'image/jpeg';
+  return {mediaType: 'image', fileExt: imgExt, mimeType: imgMime};
+}
+
+function syncStoreAssetsToMediaLibrary(
+  db: StoreDatabase,
+  options?: {includeStoreImages?: boolean},
+): {addedCount: number; media: MediaAssetItem[]} {
+  ingestExistingDiskUploadsIntoSqlite(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+  const vaultMeta = listUploadedFilesMetaFromSqlite(DATA_DIR);
+  const vaultByUrl = new Map<string, (typeof vaultMeta)[number]>();
+  for (const vf of vaultMeta) {
+    vaultByUrl.set(`/uploads/${vf.filename}`, vf);
+  }
+
+  // Also hash bundled /src/assets/images files so duplicate detection works seamlessly
+  const assetMetaByUrl = new Map<string, {sizeBytes: number; sha256: string; createdAt: string}>();
+  if (fs.existsSync(ASSETS_IMAGES_DIR)) {
+    for (const file of fs.readdirSync(ASSETS_IMAGES_DIR)) {
+      const fullPath = path.resolve(ASSETS_IMAGES_DIR, file);
+      if (!fullPath.startsWith(ASSETS_IMAGES_DIR + path.sep)) continue;
+      try {
+        const st = fs.statSync(fullPath);
+        if (!st.isFile() || st.size === 0) continue;
+        const buf = fs.readFileSync(fullPath);
+        const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+        assetMetaByUrl.set(`/src/assets/images/${file}`, {
+          sizeBytes: st.size,
+          sha256,
+          createdAt: st.mtime.toISOString(),
+        });
+      } catch {
+        // skip
+      }
+    }
+  }
+
+  const list = [...(db.settings.mediaLibrary || [])];
+  const existingUrls = new Set(list.map((m) => m.url));
+
+  // Enrich existing entries with accurate sha256, fileExt, sizeBytes, and mimeType
+  for (const item of list) {
+    const info = classifyUrlMediaType(item.filename || item.url);
+    if (!item.fileExt) item.fileExt = info.fileExt;
+    if (!item.mimeType) item.mimeType = info.mimeType;
+    const vf = vaultByUrl.get(item.url);
+    if (vf) {
+      item.sha256 = vf.sha256 || item.sha256;
+      item.sizeBytes = vf.sizeBytes || item.sizeBytes;
+      item.mimeType = vf.mimeType || item.mimeType;
+    } else {
+      const af = assetMetaByUrl.get(item.url);
+      if (af) {
+        item.sha256 = af.sha256;
+        item.sizeBytes = af.sizeBytes;
+      }
+    }
+  }
+
+  let addedCount = 0;
+  const pushUrl = (
+    url: string,
+    titleHint: string,
+    folder: string,
+    explicitMeta?: {sizeBytes?: number; sha256?: string; mimeType?: string; createdAt?: string},
+  ) => {
+    const cleanUrl = (url || '').trim();
+    if (!cleanUrl || existingUrls.has(cleanUrl)) return;
+    if (!isSafeImageUrl(cleanUrl) && !isSafeExternalUrl(cleanUrl)) return;
+    const fname = path.basename(cleanUrl.split('?')[0]) || 'media';
+    const cls = classifyUrlMediaType(fname);
+    list.push({
+      id: `media-${crypto.randomUUID().slice(0, 8)}`,
+      title: (titleHint || fname.replace(/\.[^.]+$/, '')).trim().slice(0, 140),
+      filename: fname.slice(0, 160),
+      url: cleanUrl,
+      mediaType: cls.mediaType,
+      mimeType: explicitMeta?.mimeType || cls.mimeType,
+      fileExt: cls.fileExt,
+      sha256: explicitMeta?.sha256,
+      folder,
+      sizeBytes: explicitMeta?.sizeBytes,
+      createdAt: explicitMeta?.createdAt || new Date().toISOString(),
+    });
+    existingUrls.add(cleanUrl);
+    addedCount += 1;
+  };
+
+  // Always ensure uploaded vault files are visible in Media Library unless explicitly deleted in this pass
+  if (options?.includeStoreImages) {
+    for (const vf of vaultMeta) {
+      pushUrl(`/uploads/${vf.filename}`, vf.filename.replace(/\.[^.]+$/, ''), 'uploads', {
+        sizeBytes: vf.sizeBytes,
+        sha256: vf.sha256,
+        mimeType: vf.mimeType,
+        createdAt: vf.createdAt,
+      });
+    }
+    for (const [assetUrl, af] of assetMetaByUrl.entries()) {
+      const rawName = path.basename(assetUrl).replace(/_\d+(?=\.[^.]+$)/, '').replace(/[_-]+/g, ' ').replace(/\.[^.]+$/, '');
+      pushUrl(assetUrl, rawName, 'store-assets', {
+        sizeBytes: af.sizeBytes,
+        sha256: af.sha256,
+        createdAt: af.createdAt,
+      });
+    }
+    for (const prod of db.products || []) {
+      if (prod.imageUrl) {
+        const am = assetMetaByUrl.get(prod.imageUrl) || vaultByUrl.get(prod.imageUrl);
+        pushUrl(prod.imageUrl, prod.name, 'products', am ? {sizeBytes: am.sizeBytes, sha256: am.sha256} : undefined);
+      }
+      for (const gUrl of prod.galleryUrls || []) {
+        const am = assetMetaByUrl.get(gUrl) || vaultByUrl.get(gUrl);
+        pushUrl(gUrl, `${prod.name} Gallery`, 'products', am ? {sizeBytes: am.sizeBytes, sha256: am.sha256} : undefined);
+      }
+    }
+    if (db.settings.homepage?.brandLogoUrl) {
+      pushUrl(db.settings.homepage.brandLogoUrl, 'Store Brand Logo', 'branding');
+    }
+    for (const slide of db.settings.homepage?.summerBanner?.slides || []) {
+      if (slide.imageUrl) pushUrl(slide.imageUrl, slide.title || 'Hero Slide', 'banners');
+      if (slide.videoUrl) pushUrl(slide.videoUrl, slide.title || 'Hero Video', 'videos');
+    }
+    for (const cat of db.settings.homepage?.categories || []) {
+      if (cat.imageUrl) pushUrl(cat.imageUrl, cat.name || 'Category', 'categories');
+    }
+    for (const sb of db.settings.homepage?.storyBanners || []) {
+      if (sb.imageUrl) pushUrl(sb.imageUrl, sb.title || 'Story Banner', 'banners');
+      if (sb.videoUrl) pushUrl(sb.videoUrl, sb.title || 'Story Video', 'videos');
+    }
+  }
+
+  db.settings.mediaLibrary = list.slice(0, 1000);
+  return {addedCount, media: db.settings.mediaLibrary};
+}
+
+function collectReferencedMediaUrls(db: StoreDatabase): Set<string> {
+  const used = new Set<string>();
+  const add = (u?: string) => {
+    if (u && typeof u === 'string' && u.trim()) used.add(u.trim());
+  };
+  for (const p of db.products || []) {
+    add(p.imageUrl);
+    for (const g of p.galleryUrls || []) add(g);
+    for (const v of p.variants || []) {
+      for (const vg of v.galleryUrls || []) add(vg);
+    }
+  }
+  const hp = db.settings.homepage;
+  if (hp) {
+    add(hp.brandLogoUrl);
+    add(hp.summerBanner?.imageUrl);
+    add(hp.summerBanner?.videoUrl);
+    for (const s of hp.summerBanner?.slides || []) {
+      add(s.imageUrl);
+      add(s.videoUrl);
+    }
+    add(hp.allSplitLeftBanner?.imageUrl);
+    add(hp.allSplitRightBanner?.imageUrl);
+    for (const r of hp.allSplitRows || []) {
+      for (const b of r.banners || []) {
+        add(b.imageUrl);
+        add(b.videoUrl);
+      }
+    }
+    for (const c of hp.categories || []) {
+      add(c.imageUrl);
+      add(c.splitLeftBanner?.imageUrl);
+      add(c.splitRightBanner?.imageUrl);
+      add(c.fullBanner?.imageUrl);
+      for (const r of c.bannerRows || []) {
+        for (const b of r.banners || []) {
+          add(b.imageUrl);
+          add(b.videoUrl);
+        }
+      }
+    }
+    add(hp.storyBanner?.imageUrl);
+    for (const sb of hp.storyBanners || []) {
+      add(sb.imageUrl);
+      add(sb.videoUrl);
+    }
+  }
+  add(db.settings.upiDirectConfig?.customQrImageUrl);
+  return used;
+}
+
+function remapUrlAcrossStore(db: StoreDatabase, fromUrl: string, toUrl: string): void {
+  if (!fromUrl || !toUrl || fromUrl === toUrl) return;
+  const swap = (u?: string) => (u === fromUrl ? toUrl : u);
+  for (const p of db.products || []) {
+    p.imageUrl = swap(p.imageUrl) || p.imageUrl;
+    if (Array.isArray(p.galleryUrls)) {
+      p.galleryUrls = p.galleryUrls.map((g) => (g === fromUrl ? toUrl : g));
+    }
+    for (const v of p.variants || []) {
+      if (Array.isArray(v.galleryUrls)) {
+        v.galleryUrls = v.galleryUrls.map((vg) => (vg === fromUrl ? toUrl : vg));
+      }
+    }
+  }
+  const hp = db.settings.homepage;
+  if (hp) {
+    hp.brandLogoUrl = swap(hp.brandLogoUrl);
+    if (hp.summerBanner) {
+      hp.summerBanner.imageUrl = swap(hp.summerBanner.imageUrl) || hp.summerBanner.imageUrl;
+      hp.summerBanner.videoUrl = swap(hp.summerBanner.videoUrl);
+      for (const s of hp.summerBanner.slides || []) {
+        s.imageUrl = swap(s.imageUrl) || s.imageUrl;
+        s.videoUrl = swap(s.videoUrl);
+      }
+    }
+    if (hp.allSplitLeftBanner) hp.allSplitLeftBanner.imageUrl = swap(hp.allSplitLeftBanner.imageUrl) || hp.allSplitLeftBanner.imageUrl;
+    if (hp.allSplitRightBanner) hp.allSplitRightBanner.imageUrl = swap(hp.allSplitRightBanner.imageUrl) || hp.allSplitRightBanner.imageUrl;
+    for (const r of hp.allSplitRows || []) {
+      for (const b of r.banners || []) {
+        b.imageUrl = swap(b.imageUrl) || b.imageUrl;
+        b.videoUrl = swap(b.videoUrl);
+      }
+    }
+    for (const c of hp.categories || []) {
+      c.imageUrl = swap(c.imageUrl) || c.imageUrl;
+      if (c.splitLeftBanner) c.splitLeftBanner.imageUrl = swap(c.splitLeftBanner.imageUrl) || c.splitLeftBanner.imageUrl;
+      if (c.splitRightBanner) c.splitRightBanner.imageUrl = swap(c.splitRightBanner.imageUrl) || c.splitRightBanner.imageUrl;
+      if (c.fullBanner) c.fullBanner.imageUrl = swap(c.fullBanner.imageUrl) || c.fullBanner.imageUrl;
+      for (const r of c.bannerRows || []) {
+        for (const b of r.banners || []) {
+          b.imageUrl = swap(b.imageUrl) || b.imageUrl;
+          b.videoUrl = swap(b.videoUrl);
+        }
+      }
+    }
+    if (hp.storyBanner) {
+      hp.storyBanner.imageUrl = swap(hp.storyBanner.imageUrl) || hp.storyBanner.imageUrl;
+      hp.storyBanner.videoUrl = swap(hp.storyBanner.videoUrl);
+    }
+    for (const sb of hp.storyBanners || []) {
+      sb.imageUrl = swap(sb.imageUrl) || sb.imageUrl;
+      sb.videoUrl = swap(sb.videoUrl);
+    }
+  }
+  if (db.settings.upiDirectConfig?.customQrImageUrl === fromUrl) {
+    db.settings.upiDirectConfig.customQrImageUrl = toUrl;
+  }
+}
+
+function purgeUploadFileIfUnreferenced(db: StoreDatabase, url: string): boolean {
+  if (!url || !url.startsWith('/uploads/')) return false;
+  const stillListed = (db.settings.mediaLibrary || []).some((m) => m.url === url);
+  if (stillListed) return false;
+  const fname = path.basename(url.split('?')[0]);
+  if (!isSafeStoredFilename(fname)) return false;
+  deleteUploadedFileFromSqlite(DATA_DIR, fname);
+  for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
+    const p = path.resolve(dir, fname);
+    if (p.startsWith(dir + path.sep) && fs.existsSync(p)) {
+      fs.unlinkSync(p);
+    }
+  }
+  return true;
+}
+
+function computeMediaDuplicateGroups(db: StoreDatabase) {
+  syncStoreAssetsToMediaLibrary(db, {includeStoreImages: false});
+  const list = db.settings.mediaLibrary || [];
+  const usedUrls = collectReferencedMediaUrls(db);
+  const buckets = new Map<
+    string,
+    {reason: 'identical_content' | 'same_url' | 'same_filename_size'; items: MediaAssetItem[]}
+  >();
+
+  for (const item of list) {
+    let key = '';
+    let reason: 'identical_content' | 'same_url' | 'same_filename_size' = 'identical_content';
+    if (item.sha256) {
+      key = `sha256:${item.sha256}`;
+      reason = 'identical_content';
+    } else if (item.filename && typeof item.sizeBytes === 'number' && item.sizeBytes > 0) {
+      key = `namesize:${item.filename.toLowerCase()}:${item.sizeBytes}`;
+      reason = 'same_filename_size';
+    } else {
+      key = `url:${item.url.trim()}`;
+      reason = 'same_url';
+    }
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      buckets.set(key, {reason, items: [item]});
+    }
+  }
+
+  // Also detect exact same URL across items that might have fallen into different buckets
+  const byUrl = new Map<string, MediaAssetItem[]>();
+  for (const item of list) {
+    const u = item.url.trim();
+    const arr = byUrl.get(u) || [];
+    arr.push(item);
+    byUrl.set(u, arr);
+  }
+  for (const [u, arr] of byUrl.entries()) {
+    if (arr.length > 1) {
+      buckets.set(`url:${u}`, {reason: 'same_url', items: arr});
+    }
+  }
+
+  const seenGroupSignatures = new Set<string>();
+  const groups: Array<{
+    groupKey: string;
+    reason: 'identical_content' | 'same_url' | 'same_filename_size';
+    primaryId: string;
+    primaryUrl: string;
+    duplicateIds: string[];
+    reclaimableBytes: number;
+    items: Array<MediaAssetItem & {inUse: boolean; isPrimary: boolean}>;
+  }> = [];
+
+  for (const [groupKey, bucket] of buckets.entries()) {
+    if (bucket.items.length < 2) continue;
+    const sorted = [...bucket.items].sort((a, b) => {
+      const aUsed = usedUrls.has(a.url) ? 1 : 0;
+      const bUsed = usedUrls.has(b.url) ? 1 : 0;
+      if (aUsed !== bUsed) return bUsed - aUsed;
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+    const sig = sorted
+      .map((i) => i.id)
+      .sort()
+      .join(',');
+    if (seenGroupSignatures.has(sig)) continue;
+    seenGroupSignatures.add(sig);
+
+    const primary = sorted[0];
+    const duplicateIds = sorted.slice(1).map((i) => i.id);
+    const reclaimableBytes = sorted.slice(1).reduce((acc, i) => acc + (i.sizeBytes || 0), 0);
+    groups.push({
+      groupKey,
+      reason: bucket.reason,
+      primaryId: primary.id,
+      primaryUrl: primary.url,
+      duplicateIds,
+      reclaimableBytes,
+      items: sorted.map((i, idx) => ({
+        ...i,
+        inUse: usedUrls.has(i.url),
+        isPrimary: idx === 0,
+      })),
+    });
+  }
+
+  const totalDuplicateCount = groups.reduce((acc, g) => acc + g.duplicateIds.length, 0);
+  const reclaimableBytes = groups.reduce((acc, g) => acc + g.reclaimableBytes, 0);
+  return {groups, totalDuplicateCount, reclaimableBytes};
 }
 
 function resolveServerFestivalTheme(
@@ -2812,6 +3345,95 @@ function parseSizeChart(raw: unknown): ProductSizeChart | undefined {
       ? String(sc.linkedOptionName).trim().slice(0, 60)
       : undefined,
   };
+}
+
+function parseCustomSpecs(raw: unknown): ProductCustomSpecItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProductCustomSpecItem[] = [];
+  for (let i = 0; i < raw.length && out.length < 60; i++) {
+    const item = raw[i] as Partial<ProductCustomSpecItem>;
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label || '').trim().slice(0, 80);
+    if (!label) continue;
+    out.push({
+      id:
+        typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 80)
+          : `cspec-${i + 1}-${crypto.randomUUID().slice(0, 6)}`,
+      label,
+      value: String(item.value || '').trim().slice(0, 600),
+    });
+  }
+  return out;
+}
+
+function parseCustomTabs(raw: unknown): ProductCustomTabItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProductCustomTabItem[] = [];
+  for (let i = 0; i < raw.length && out.length < 20; i++) {
+    const item = raw[i] as Partial<ProductCustomTabItem>;
+    if (!item || typeof item !== 'object') continue;
+    const title = String(item.title || '').trim().slice(0, 80);
+    if (!title) continue;
+    const content = String(item.content || '').trim().slice(0, 8000);
+    const specs = parseCustomSpecs(item.specs);
+    out.push({
+      id:
+        typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 80)
+          : `ctab-${i + 1}-${crypto.randomUUID().slice(0, 6)}`,
+      title,
+      content,
+      specs: specs.length > 0 ? specs : undefined,
+    });
+  }
+  return out;
+}
+
+function resolveUniqueUploadFilename(rawOriginalFilename: string, detectedExt: string): string {
+  const cleanDetectedExt = detectedExt.replace(/^\./, '').toLowerCase() || 'bin';
+  const baseRaw = path.basename(String(rawOriginalFilename || '').trim());
+  const rawExt = path.extname(baseRaw).replace(/^\./, '').toLowerCase();
+  const baseWithoutExt = rawExt ? baseRaw.slice(0, baseRaw.length - rawExt.length - 1) : baseRaw;
+
+  let safeBase = baseWithoutExt
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 90);
+  if (!safeBase) {
+    safeBase = `upload-${Date.now()}`;
+  }
+
+  // Keep .jpeg if original extension was .jpeg and detected is jpg, otherwise enforce safe detected ext
+  const finalExt =
+    cleanDetectedExt === 'jpg' && rawExt === 'jpeg' ? 'jpeg' : cleanDetectedExt;
+
+  const uploadDirs = Array.from(new Set([UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]));
+  const filenameExists = (candidate: string): boolean => {
+    if (!isSafeStoredFilename(candidate)) return true;
+    for (const dir of uploadDirs) {
+      const target = path.resolve(dir, candidate);
+      if (target.startsWith(dir + path.sep) && fs.existsSync(target)) {
+        return true;
+      }
+    }
+    if (getUploadedFileFromSqlite(DATA_DIR, candidate)) {
+      return true;
+    }
+    return false;
+  };
+
+  let candidate = `${safeBase}.${finalExt}`;
+  let counter = 1;
+  while (filenameExists(candidate) && counter < 5000) {
+    candidate = `${safeBase}-${counter}.${finalExt}`;
+    counter += 1;
+  }
+  return isSafeStoredFilename(candidate)
+    ? candidate
+    : `${safeBase.slice(0, 40)}-${Date.now()}.${finalExt}`;
 }
 
 function parseAttributes(raw: unknown): NonNullable<Product['attributes']> {
@@ -3612,6 +4234,7 @@ async function dispatchEmail(
     subject: string;
     text: string;
     html?: string;
+    attachments?: EmailAttachmentPayload[];
     type: EmailDispatchLog['type'];
   },
 ): Promise<EmailDispatchLog> {
@@ -3656,6 +4279,14 @@ async function dispatchEmail(
     return disabledEntry;
   }
 
+  let htmlForApi = params.html;
+  if (htmlForApi && params.attachments && params.attachments.length > 0) {
+    for (const att of params.attachments) {
+      const dataUri = `data:${att.contentType || 'image/jpeg'};base64,${att.content.toString('base64')}`;
+      htmlForApi = htmlForApi.split(`cid:${att.cid}`).join(dataUri);
+    }
+  }
+
   if (transportMode === 'api' && providerPreset.supportsHttpApi) {
     try {
       const apiRes = await sendViaCloudEmailApi({
@@ -3670,7 +4301,7 @@ async function dispatchEmail(
         to: params.to,
         subject: params.subject,
         text: params.text,
-        html: params.html,
+        html: htmlForApi,
       });
       if (apiRes.attempted) {
         const entry: EmailDispatchLog = {
@@ -3740,6 +4371,9 @@ async function dispatchEmail(
         subject: params.subject,
         text: params.text,
         ...(params.html ? {html: params.html} : {}),
+        ...(params.attachments && params.attachments.length > 0
+          ? {attachments: params.attachments}
+          : {}),
       });
       const entry: EmailDispatchLog = {
         id: crypto.randomUUID(),
@@ -4237,12 +4871,27 @@ async function processDueReviewInvitations(db: StoreDatabase): Promise<number> {
     order.reviewTokenMeta = order.reviewTokenMeta || {clickCount: 0, reviewSubmitted: false};
     order.reviewVerificationSentAt = new Date().toISOString();
     const verifyUrl = `${getBaseAppUrl()}/?reviewToken=${order.reviewVerificationToken}&order=${encodeURIComponent(order.orderNumber)}`;
+    const rendered = renderBrandedOrderEmail({
+      db,
+      dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+      order,
+      scenario: 'review_verification',
+      customBody: `Namaste ${order.customerName},\n\nIt has been 10 days since your order ${order.orderNumber} from ${db.settings.websiteName} was delivered.\nClick below to auto-login directly to your verified review page (valid for 30 minutes, up to 3 opens; expires after your first review submission):\n${verifyUrl}`,
+      renderMode: 'cid',
+    });
     await dispatchEmail(db, {
       to: order.email,
-      subject: `Share Your Verified Review for Order ${order.orderNumber} — ${db.settings.websiteName}`,
-      text: `Namaste ${order.customerName},\n\nIt has been 10 days since your order ${order.orderNumber} from ${db.settings.websiteName} was delivered.\nClick below to sign in automatically (valid 30 minutes, up to 3 opens; expires immediately once you submit your review):\n${verifyUrl}\n\nWarm regards,\n${db.settings.websiteName}`,
-      html: `<p>Namaste ${escapeHtml(order.customerName)},</p><p>It has been 10 days since your order <strong>${escapeHtml(order.orderNumber)}</strong> from <strong>${escapeHtml(db.settings.websiteName)}</strong> was delivered.</p><p>Click the button below to auto-login directly to your verified review page (valid for <strong>30 minutes</strong>, up to <strong>3 clicks</strong>; expires after your first review submission):</p><p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:10px 18px;background:#7A241D;color:#fff;text-decoration:none;border-radius:6px;">Write Your Verified Review</a></p><p>Warm regards,<br/>${escapeHtml(db.settings.websiteName)}</p>`,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      attachments: rendered.attachments,
       type: 'review_verification',
+    });
+    appendOrderNote(order, {
+      author: 'Review Scheduler',
+      message: `Sent 10-day post-delivery review invitation email to ${order.email}.`,
+      visibility: 'private',
+      eventType: 'email_sent',
     });
     dispatched++;
   }
@@ -4323,6 +4972,7 @@ async function startServer() {
     }
   }, 60 * 60 * 1000);
   reviewInviteTimer.unref?.();
+  app.use('/src/assets/images', express.static(ASSETS_IMAGES_DIR));
   app.use('/uploads', express.static(UPLOADS_DIR));
   if (MEDIA_VAULT_DIR !== UPLOADS_DIR) {
     app.use('/uploads', express.static(MEDIA_VAULT_DIR));
@@ -4447,6 +5097,7 @@ async function startServer() {
       typographySizes: db.settings.typographySizes || DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
       upiDirectConfig: db.settings.upiDirectConfig || DEFAULT_UPI_DIRECT_CONFIG,
       savedSizeCharts: db.settings.savedSizeCharts || [],
+      savedProductSpecTemplates: db.settings.savedProductSpecTemplates || [],
       globalShowAddToCart: db.settings.globalShowAddToCart !== false,
       globalShowBuyNow: db.settings.globalShowBuyNow !== false,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
@@ -6440,16 +7091,39 @@ async function startServer() {
       }
     }
 
+    appendOrderNote(newOrder, {
+      author: 'Store Checkout',
+      message: `Order placed via ${gatewayObj.name} (${paymentMethod.toUpperCase()}) for ₹${calc.totalAmount}.${upiTransactionId ? ` Submitted UPI Txn ID: ${upiTransactionId}` : ''}`,
+      visibility: 'private',
+      eventType: 'order_created',
+      createdAt: newOrder.createdAt,
+    });
+
     const storeName = db.settings.websiteName || 'Advitya Sanatani Store';
     const upiVerifyNote =
       gatewayObj.id === 'upi_direct'
-        ? `\nUPI Payment Notice (${upiAppUsed || 'BHIM UPI'}${upiTransactionId ? ` — Txn ID: ${upiTransactionId}` : ''}): We will verify your payment within 24 hours and will proceed with your order.\n`
+        ? `UPI Payment Notice (${upiAppUsed || 'BHIM UPI'}${upiTransactionId ? ` — Txn ID: ${upiTransactionId}` : ''}): We will verify your payment within 24 hours and will proceed with your order.`
         : '';
     if (email && isValidEmail(email) && db.settings.email.sendOrderConfirmation) {
+      const renderedConfirm = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+        order: newOrder,
+        scenario: 'order_confirmation',
+        extraTextLines: [
+          upiVerifyNote,
+          autoCreatedAccount
+            ? `A customer account has been automatically created for ${email}.`
+            : '',
+        ].filter(Boolean),
+        renderMode: 'cid',
+      });
       await dispatchEmail(db, {
         to: email,
-        subject: `Order ${orderNumber} Confirmed — ${storeName}`,
-        text: `Namaste ${customerName},\n\nThank you for your sacred order ${orderNumber} via ${gatewayObj.name}.\nTotal: ₹${calc.totalAmount} (Tax: ₹${calc.taxAmount}, Shipping: ₹${calc.shippingFee})\nDispatch Address: ${address}, ${city} - ${pinCode}\n${upiVerifyNote}${autoCreatedAccount ? `\nA customer account has been automatically created for ${email}. Register or reset password anytime on My Account to view order history & saved addresses.\n` : ''}\nTrack anytime on our Track Order page using ${orderNumber} and your email/phone.\n\nWarm regards,\n${storeName}`,
+        subject: renderedConfirm.subject,
+        text: renderedConfirm.text,
+        html: renderedConfirm.html,
+        attachments: renderedConfirm.attachments,
         type: 'order_confirmation',
       });
     }
@@ -6884,24 +7558,26 @@ async function startServer() {
       res.status(400).json({error: 'No media data provided.'});
       return;
     }
-    const cleaned = body.dataBase64.replace(/^data:(image|video)\/[a-zA-Z0-9+.-]+;base64,/, '');
+    const cleaned = body.dataBase64.replace(/^data:[^;]+;base64,/, '');
     const buffer = Buffer.from(cleaned, 'base64');
     if (buffer.length === 0 || buffer.length > 20 * 1024 * 1024) {
       res.status(400).json({error: 'Uploaded media must be smaller than 20 MB.'});
       return;
     }
-    const detected = detectMediaExtension(buffer);
+    const rawOriginalFilename = String(body.filename || '').trim();
+    const detected = detectMediaExtension(buffer, rawOriginalFilename);
     if (!detected) {
-      res
-        .status(400)
-        .json({error: 'Only valid PNG, JPEG, WebP images or MP4 / WebM videos are supported.'});
+      res.status(400).json({
+        error:
+          'Supported formats: PNG, JPEG, WebP, GIF, SVG images, MP4 / WebM videos, and PDF, DOC, DOCX, XLS, XLSX, CSV, TXT documents.',
+      });
       return;
     }
-    if (detected.kind === 'image' && buffer.length > 5 * 1024 * 1024) {
-      res.status(400).json({error: 'Images must be smaller than 5 MB.'});
+    if (detected.kind === 'image' && buffer.length > 10 * 1024 * 1024) {
+      res.status(400).json({error: 'Images / GIFs must be smaller than 10 MB.'});
       return;
     }
-    const filename = `${crypto.randomUUID()}.${detected.ext}`;
+    const filename = resolveUniqueUploadFilename(rawOriginalFilename, detected.ext);
     const targetPath = path.resolve(UPLOADS_DIR, filename);
     if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
       res.status(400).json({error: 'Invalid upload path.'});
@@ -6909,17 +7585,8 @@ async function startServer() {
     }
     writeBufferToAllUploadDirs(filename, buffer);
     const publicUrl = `/uploads/${filename}`;
-    const mimeType =
-      detected.kind === 'video'
-        ? detected.ext === 'webm'
-          ? 'video/webm'
-          : 'video/mp4'
-        : detected.ext === 'png'
-          ? 'image/png'
-          : detected.ext === 'webp'
-            ? 'image/webp'
-            : 'image/jpeg';
-    saveUploadedFileToSqlite(DATA_DIR, {
+    const mimeType = detected.mimeType;
+    const savedMeta = saveUploadedFileToSqlite(DATA_DIR, {
       filename,
       mimeType,
       buffer,
@@ -6930,33 +7597,114 @@ async function startServer() {
     const mediaItem: MediaAssetItem = {
       id: `media-${crypto.randomUUID().slice(0, 8)}`,
       title:
-        String(body.title || body.filename || `${detected.kind === 'video' ? 'Video' : 'Image'} ${new Date().toLocaleDateString()}`)
+        String(
+          body.title ||
+            filename ||
+            `${detected.kind === 'video' ? 'Video' : detected.kind === 'document' ? 'Document' : 'Image'} ${new Date().toLocaleDateString()}`,
+        )
           .trim()
           .slice(0, 140),
-      filename: String(body.filename || filename).trim().slice(0, 160),
+      filename: filename.slice(0, 160),
       url: publicUrl,
       mediaType: detected.kind,
       mimeType,
+      fileExt: detected.ext,
+      sha256: savedMeta?.sha256,
       altText: String(body.altText || '').trim().slice(0, 220),
-      folder: String(body.folder || 'uploads').trim().slice(0, 60),
+      folder: String(
+        body.folder || (detected.kind === 'video' ? 'videos' : detected.kind === 'document' ? 'documents' : 'uploads'),
+      )
+        .trim()
+        .slice(0, 60),
       sizeBytes: buffer.length,
       createdAt: new Date().toISOString(),
     };
-    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 500);
+    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 1000);
     saveDatabase(db);
 
     res.status(201).json({url: publicUrl, mediaType: detected.kind, mediaItem});
   });
 
-  // WordPress-Style Media Library DB CRUD + GitHub-Safe Binary Vault (Images & Videos synced across SQLite / MySQL / PostgreSQL)
+  // WordPress-Style Media Library DB CRUD + GitHub-Safe Binary Vault (Images, GIF, Videos & Docs synced across SQLite / MySQL / PostgreSQL)
   app.get('/api/admin/media', requireAdmin, (_req, res) => {
     const db = loadDatabase();
+    const isInitialEmpty = !db.settings.mediaLibrary || db.settings.mediaLibrary.length === 0;
+    const syncRes = syncStoreAssetsToMediaLibrary(db, {includeStoreImages: isInitialEmpty});
+    if (isInitialEmpty && syncRes.addedCount > 0) {
+      saveDatabase(db);
+    }
     const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
     res.json({
       media: db.settings.mediaLibrary || [],
       vaultCount: vaultFiles.length,
       uploadsDir: UPLOADS_DIR,
       uploadsIsInsideRepo: UPLOADS_RESOLUTION.isInsideRepo,
+    });
+  });
+
+  app.post('/api/admin/media/sync-store', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const syncRes = syncStoreAssetsToMediaLibrary(db, {includeStoreImages: true});
+    saveDatabase(db);
+    res.json({
+      ok: true,
+      addedCount: syncRes.addedCount,
+      media: db.settings.mediaLibrary || [],
+    });
+  });
+
+  app.get('/api/admin/media/duplicates', requireAdmin, (_req, res) => {
+    const db = loadDatabase();
+    const report = computeMediaDuplicateGroups(db);
+    res.json(report);
+  });
+
+  app.post('/api/admin/media/bulk-delete', requireAdmin, (req, res) => {
+    const body = req.body as {
+      ids?: unknown;
+      purgeFiles?: unknown;
+      remapToUrlById?: Record<string, string>;
+    };
+    const ids = Array.isArray(body.ids)
+      ? body.ids.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
+      : [];
+    if (ids.length === 0) {
+      res.status(400).json({error: 'Select at least one media item to delete.'});
+      return;
+    }
+    const db = loadDatabase();
+    const idSet = new Set(ids);
+    const list = db.settings.mediaLibrary || [];
+    const deletedItems = list.filter((m) => idSet.has(m.id));
+    if (deletedItems.length === 0) {
+      res.status(404).json({error: 'No matching media items found to delete.'});
+      return;
+    }
+
+    if (body.remapToUrlById && typeof body.remapToUrlById === 'object') {
+      for (const item of deletedItems) {
+        const replacementUrl = body.remapToUrlById[item.id];
+        if (typeof replacementUrl === 'string' && replacementUrl.trim()) {
+          remapUrlAcrossStore(db, item.url, replacementUrl.trim());
+        }
+      }
+    }
+
+    db.settings.mediaLibrary = list.filter((m) => !idSet.has(m.id));
+    let purgedFilesCount = 0;
+    if (body.purgeFiles !== false) {
+      for (const item of deletedItems) {
+        if (purgeUploadFileIfUnreferenced(db, item.url)) {
+          purgedFilesCount += 1;
+        }
+      }
+    }
+    saveDatabase(db);
+    res.json({
+      ok: true,
+      deletedCount: deletedItems.length,
+      purgedFilesCount,
+      media: db.settings.mediaLibrary,
     });
   });
 
@@ -7186,18 +7934,23 @@ async function startServer() {
       return;
     }
     const db = loadDatabase();
+    const mediaType: MediaAssetItem['mediaType'] =
+      body.mediaType === 'video' ? 'video' : body.mediaType === 'document' ? 'document' : 'image';
+    const cls = classifyUrlMediaType(String(body.filename || url));
     const mediaItem: MediaAssetItem = {
       id: `media-${crypto.randomUUID().slice(0, 8)}`,
       title: String(body.title || 'Media Item').trim().slice(0, 140),
-      filename: String(body.filename || '').trim().slice(0, 160),
+      filename: String(body.filename || path.basename(url.split('?')[0]) || '').trim().slice(0, 160),
       url,
-      mediaType: body.mediaType === 'video' ? 'video' : 'image',
+      mediaType,
+      mimeType: String(body.mimeType || cls.mimeType).slice(0, 120),
+      fileExt: cls.fileExt,
       altText: String(body.altText || '').trim().slice(0, 220),
       folder: String(body.folder || 'external').trim().slice(0, 60),
       sizeBytes: typeof body.sizeBytes === 'number' ? body.sizeBytes : undefined,
       createdAt: new Date().toISOString(),
     };
-    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 500);
+    db.settings.mediaLibrary = [mediaItem, ...(db.settings.mediaLibrary || [])].slice(0, 1000);
     saveDatabase(db);
     res.status(201).json({mediaItem, media: db.settings.mediaLibrary});
   });
@@ -7226,17 +7979,8 @@ async function startServer() {
       return;
     }
     db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
-    if (String(req.query.purgeFile || '').toLowerCase() === 'true' && target.url.startsWith('/uploads/')) {
-      const fname = path.basename(target.url);
-      if (isSafeStoredFilename(fname)) {
-        deleteUploadedFileFromSqlite(DATA_DIR, fname);
-        for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
-          const p = path.resolve(dir, fname);
-          if (p.startsWith(dir + path.sep) && fs.existsSync(p)) {
-            fs.unlinkSync(p);
-          }
-        }
-      }
+    if (String(req.query.keepFile || '').toLowerCase() !== 'true') {
+      purgeUploadFileIfUnreferenced(db, target.url);
     }
     saveDatabase(db);
     res.json({deleted: true, media: db.settings.mediaLibrary});
@@ -7344,6 +8088,9 @@ async function startServer() {
             },
       sizeChart: parseSizeChart(body.sizeChart),
       sizeChartId: body.sizeChartId ? String(body.sizeChartId).trim().slice(0, 80) : undefined,
+      specTemplateId: body.specTemplateId ? String(body.specTemplateId).trim().slice(0, 80) : undefined,
+      customSpecs: parseCustomSpecs(body.customSpecs),
+      customTabs: parseCustomTabs(body.customTabs),
       showAddToCartOverride:
         body.showAddToCartOverride === 'show' || body.showAddToCartOverride === 'hide'
           ? (body.showAddToCartOverride as ProductCtaOverride)
@@ -7523,6 +8270,18 @@ async function startServer() {
         body.sizeChartId !== undefined
           ? String(body.sizeChartId || '').trim().slice(0, 80) || undefined
           : existing.sizeChartId,
+      specTemplateId:
+        body.specTemplateId !== undefined
+          ? String(body.specTemplateId || '').trim().slice(0, 80) || undefined
+          : existing.specTemplateId,
+      customSpecs:
+        body.customSpecs !== undefined
+          ? parseCustomSpecs(body.customSpecs)
+          : existing.customSpecs || [],
+      customTabs:
+        body.customTabs !== undefined
+          ? parseCustomTabs(body.customTabs)
+          : existing.customTabs || [],
       showAddToCartOverride:
         body.showAddToCartOverride === 'inherit' ||
         body.showAddToCartOverride === 'show' ||
@@ -7649,29 +8408,109 @@ async function startServer() {
     res.status(201).json({order: dup});
   });
 
-  app.patch('/api/admin/orders/:id/verify-upi', requireRoles('super_admin', 'order_fulfillment', 'support'), (req, res) => {
+  app.patch('/api/admin/orders/:id/verify-upi', requireRoles('super_admin', 'order_fulfillment', 'support'), async (req, res) => {
     const db = loadDatabase();
     const order = db.orders.find((o) => o.id === req.params.id);
     if (!order) {
       res.status(404).json({error: 'Order not found.'});
       return;
     }
-    const body = req.body as {paymentVerificationStatus?: string; note?: string};
-    const nextState =
-      body.paymentVerificationStatus === 'verified' || body.paymentVerificationStatus === 'rejected'
-        ? body.paymentVerificationStatus
-        : 'pending_verification';
-    order.paymentVerificationStatus = nextState;
-    order.updatedAt = new Date().toISOString();
-    order.notes = order.notes || [];
-    order.notes.unshift({
-      id: `note-${crypto.randomUUID().slice(0, 8)}`,
+    const body = req.body as {
+      paymentVerificationStatus?: string;
+      upiTransactionId?: string;
+      upiAppUsed?: string;
+      note?: string;
+      sendEmail?: boolean;
+    };
+    const nowIso = new Date().toISOString();
+    const changes: string[] = [];
+
+    if (typeof body.upiTransactionId === 'string') {
+      const nextTxn = body.upiTransactionId.trim().slice(0, 80);
+      const prevTxn = order.upiTransactionId || '';
+      if (nextTxn !== prevTxn) {
+        order.upiTransactionId = nextTxn;
+        changes.push(`UPI Transaction ID (UTR) changed from "${prevTxn || 'empty'}" to "${nextTxn || 'empty'}"`);
+      }
+    }
+    if (typeof body.upiAppUsed === 'string' && body.upiAppUsed.trim()) {
+      const nextApp = body.upiAppUsed.trim().slice(0, 60);
+      if (nextApp !== (order.upiAppUsed || '')) {
+        order.upiAppUsed = nextApp;
+        changes.push(`UPI App updated to ${nextApp}`);
+      }
+    }
+
+    if (
+      body.paymentVerificationStatus === 'verified' ||
+      body.paymentVerificationStatus === 'rejected' ||
+      body.paymentVerificationStatus === 'pending_verification'
+    ) {
+      const prevVerify = order.paymentVerificationStatus || 'pending_verification';
+      order.paymentVerificationStatus = body.paymentVerificationStatus;
+      if (prevVerify !== body.paymentVerificationStatus || changes.length === 0) {
+        const actionWord =
+          body.paymentVerificationStatus === 'verified'
+            ? 'VERIFIED'
+            : body.paymentVerificationStatus === 'rejected'
+              ? 'REJECTED'
+              : prevVerify === 'verified'
+                ? 'UNVERIFIED (reverted to Pending Verification)'
+                : prevVerify === 'rejected'
+                  ? 'UNREJECTED (reverted to Pending Verification)'
+                  : 'PENDING VERIFICATION';
+        changes.push(
+          `UPI payment ${actionWord}${order.upiTransactionId ? ` (UTR: ${order.upiTransactionId})` : ''}`,
+        );
+      }
+    }
+
+    order.updatedAt = nowIso;
+    const summaryNote =
+      body.note?.trim() ||
+      (changes.length > 0
+        ? changes.join(' · ')
+        : `UPI details reviewed for ${order.orderNumber}.`);
+    appendOrderNote(order, {
       author: 'Admin Payment Desk',
-      message: body.note?.trim() || `UPI Transaction ${order.upiTransactionId || ''} marked as ${nextState.toUpperCase()}.`,
+      message: summaryNote,
       visibility: 'private',
-      createdAt: order.updatedAt,
+      eventType: 'upi_update',
+      createdAt: nowIso,
     });
+
+    if (
+      body.sendEmail &&
+      order.email &&
+      isValidEmail(order.email) &&
+      (order.paymentVerificationStatus === 'verified' || order.paymentVerificationStatus === 'rejected')
+    ) {
+      const scenario = order.paymentVerificationStatus === 'verified' ? 'upi_verified' : 'upi_rejected';
+      const rendered = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+        order,
+        scenario,
+        renderMode: 'cid',
+      });
+      const log = await dispatchEmail(db, {
+        to: order.email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: rendered.attachments,
+        type: 'upi_update',
+      });
+      appendOrderNote(order, {
+        author: 'Admin Payment Desk',
+        message: `Sent UPI ${order.paymentVerificationStatus} email to ${order.email} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'email_sent',
+      });
+    }
+
     saveDatabase(db);
+    void triggerWebhooks(db, 'order.updated', order);
     res.json({order});
   });
 
@@ -7688,13 +8527,17 @@ async function startServer() {
       res.status(404).json({error: 'Order not found.'});
       return;
     }
-    const status = String((req.body as {status?: unknown}).status || '');
+    const body = req.body as {status?: unknown; sendStatusEmail?: boolean; note?: string};
+    const status = String(body.status || '');
     const allowed: OrderStatus[] = [
+      'pending',
+      'on_hold',
       'processing',
       'shipped',
       'delivered',
       'cancelled',
       'refunded',
+      'partial_refund',
       'failed',
     ];
     if (!allowed.includes(status as OrderStatus)) {
@@ -7713,6 +8556,42 @@ async function startServer() {
         order.reviewVerificationToken = crypto.randomBytes(16).toString('hex');
       }
       order.reviewTokenMeta = order.reviewTokenMeta || {clickCount: 0, reviewSubmitted: false};
+    }
+
+    if (prevStatus !== order.status) {
+      appendOrderNote(order, {
+        author: 'Admin',
+        message:
+          body.note?.trim() ||
+          `Order status changed from "${ORDER_STATUS_LABELS[prevStatus] || prevStatus}" to "${ORDER_STATUS_LABELS[order.status] || order.status}".`,
+        visibility: 'private',
+        eventType: 'status_change',
+        createdAt: nowIso,
+      });
+    }
+
+    if (body.sendStatusEmail && order.email && isValidEmail(order.email)) {
+      const rendered = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+        order,
+        scenario: order.status,
+        renderMode: 'cid',
+      });
+      const log = await dispatchEmail(db, {
+        to: order.email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        attachments: rendered.attachments,
+        type: 'order_status_manual',
+      });
+      appendOrderNote(order, {
+        author: 'Admin Emailer',
+        message: `Sent "${ORDER_STATUS_LABELS[order.status] || order.status}" email to ${order.email} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'email_sent',
+      });
     }
 
     saveDatabase(db);
@@ -7792,6 +8671,7 @@ async function startServer() {
 
     order.shipment = {
       provider: 'Shiprocket',
+      carrierId: 'shiprocket',
       shipmentId,
       awbCode,
       courierName,
@@ -7799,16 +8679,38 @@ async function startServer() {
       trackingUrl: `https://shiprocket.co/tracking/${awbCode}`,
       status: 'scheduled',
       syncedWithLiveApi,
+      updatedAt: new Date().toISOString(),
     };
     order.status = 'shipped';
+    order.updatedAt = new Date().toISOString();
+    appendOrderNote(order, {
+      author: 'Shiprocket Dispatch',
+      message: `Dispatched via ${courierName} (AWB: ${awbCode}, live API: ${syncedWithLiveApi ? 'yes' : 'local/manual'}). Status updated to Shipped.`,
+      visibility: 'private',
+      eventType: 'shiprocket_dispatch',
+    });
 
     if (order.email && isValidEmail(order.email) && db.settings.email.sendDispatchAlert) {
-      const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
-      await dispatchEmail(db, {
+      const renderedShip = renderBrandedOrderEmail({
+        db,
+        dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+        order,
+        scenario: 'shipped',
+        renderMode: 'cid',
+      });
+      const log = await dispatchEmail(db, {
         to: order.email,
-        subject: `Order ${order.orderNumber} Shipped via ${courierName}`,
-        text: `Namaste ${order.customerName},\n\nYour sacred parcel (${order.orderNumber}) has been scheduled with ${courierName}.\nAWB Tracking Code: ${awbCode}\nTrack here: https://shiprocket.co/tracking/${awbCode}\n\nWarm regards,\n${storeBrand}`,
+        subject: renderedShip.subject,
+        text: renderedShip.text,
+        html: renderedShip.html,
+        attachments: renderedShip.attachments,
         type: 'shipping_update',
+      });
+      appendOrderNote(order, {
+        author: 'Auto Emailer',
+        message: `Sent Shipped notification email to ${order.email} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'email_sent',
       });
     }
 
@@ -8625,6 +9527,9 @@ async function startServer() {
       savedSizeCharts: Array.isArray(body.savedSizeCharts)
         ? sanitizeSavedSizeCharts(body.savedSizeCharts)
         : db.settings.savedSizeCharts || [],
+      savedProductSpecTemplates: Array.isArray(body.savedProductSpecTemplates)
+        ? sanitizeSavedProductSpecTemplates(body.savedProductSpecTemplates)
+        : db.settings.savedProductSpecTemplates || [],
       globalShowAddToCart:
         typeof body.globalShowAddToCart === 'boolean'
           ? body.globalShowAddToCart
@@ -8660,7 +9565,22 @@ async function startServer() {
               body.storefrontShipping as Partial<StorefrontShippingDisplayConfig>,
             )
           : db.settings.storefrontShipping,
-      email: body.email ?? db.settings.email,
+      email:
+        body.email && typeof body.email === 'object'
+          ? {
+              ...db.settings.email,
+              ...(body.email as Partial<StoreSettings['email']>),
+              templates: {
+                ...DEFAULT_EMAIL_TEMPLATES,
+                ...(db.settings.email.templates || {}),
+                ...((body.email as Partial<StoreSettings['email']>)?.templates || {}),
+              },
+              emailLayout: sanitizeEmailLayoutConfig(
+                (body.email as Partial<StoreSettings['email']>)?.emailLayout ||
+                  db.settings.email.emailLayout,
+              ),
+            }
+          : db.settings.email,
       auth: nextAuth,
       homepage: body.homepage ?? db.settings.homepage,
       menu: sanitizedMenu ?? db.settings.menu,
@@ -8686,18 +9606,80 @@ async function startServer() {
     });
   });
 
+  app.post('/api/admin/email-preview', requireAdmin, (req, res) => {
+    const body = (req.body || {}) as {
+      scenario?: EmailTestScenarioId;
+      testNote?: string;
+      layoutOverride?: unknown;
+      orderId?: string;
+      customSubject?: string;
+      customBody?: string;
+    };
+    const db = loadDatabase();
+    const scenario: EmailTestScenarioId = body.scenario || 'order_confirmation';
+    const layoutOverride = body.layoutOverride
+      ? sanitizeEmailLayoutConfig(body.layoutOverride)
+      : undefined;
+    const matchedOrder = body.orderId ? db.orders.find((o) => o.id === body.orderId) : undefined;
+    const rendered = matchedOrder
+      ? renderBrandedOrderEmail({
+          db,
+          dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+          order: matchedOrder,
+          scenario,
+          customSubject: body.customSubject,
+          customBody: body.customBody,
+          customTestNote: body.testNote,
+          renderMode: 'inline_data',
+          layoutOverride,
+        })
+      : renderTestEmailForScenario({
+          db,
+          dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+          scenario,
+          testNote: body.testNote,
+          renderMode: 'inline_data',
+          layoutOverride,
+        });
+    res.json({
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+    });
+  });
+
   app.post('/api/admin/notifications/test', requireAdmin, async (req, res) => {
-    const to = String((req.body as {to?: unknown}).to || '').trim();
+    const body = (req.body || {}) as {
+      to?: unknown;
+      scenario?: EmailTestScenarioId;
+      testNote?: unknown;
+      layoutOverride?: unknown;
+    };
+    const to = String(body.to || '').trim();
     if (!isValidEmail(to)) {
       res.status(400).json({error: 'Enter a valid recipient email address.'});
       return;
     }
     const db = loadDatabase();
-    const storeBrand = db.settings.websiteName || 'Advitya Sanatani Store';
+    const scenario: EmailTestScenarioId = body.scenario || 'order_confirmation';
+    const testNote = typeof body.testNote === 'string' ? body.testNote.trim().slice(0, 600) : '';
+    const layoutOverride = body.layoutOverride
+      ? sanitizeEmailLayoutConfig(body.layoutOverride)
+      : undefined;
+    const rendered = renderTestEmailForScenario({
+      db,
+      dirs: {dataDir: DATA_DIR, uploadsDir: UPLOADS_DIR, assetsImagesDir: ASSETS_IMAGES_DIR},
+      scenario,
+      testNote,
+      renderMode: 'cid',
+      layoutOverride,
+    });
     const log = await dispatchEmail(db, {
       to,
-      subject: `Test Email — ${storeBrand} Notification System`,
-      text: `Namaste,\n\nYour ${storeBrand} email dispatch system is active and ready for order confirmations, contact inquiries, password resets, review verifications, and restock alerts.`,
+      subject: `[TEST] ${rendered.subject}`,
+      text: rendered.text,
+      html: rendered.html,
+      attachments: rendered.attachments,
       type: 'test',
     });
     saveDatabase(db);
@@ -9129,6 +10111,7 @@ async function startServer() {
     sanitizeSlug,
     escapeHtml,
     dispatchEmail,
+    getShiprocketToken,
     triggerWebhooks,
     getBaseAppUrl,
   });

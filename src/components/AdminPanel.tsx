@@ -54,6 +54,7 @@ import {
   Users,
   Webhook,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {
@@ -104,6 +105,8 @@ import {
   type Product,
   type ProductAttribute,
   type ProductCtaOverride,
+  type ProductCustomSpecItem,
+  type ProductCustomTabItem,
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
   type ProductQuestion,
@@ -176,9 +179,15 @@ import {
   getEcommerceThemeShift,
   type StoreIndustryKey,
 } from '../lib/ecommerceThemes200.ts';
-import {LOCALIZATION_LANGUAGES} from '../lib/validationAndPricing.ts';
+import {
+  LOCALIZATION_LANGUAGES,
+  formatUnifiedSlugPermalink,
+  parseUnifiedSlugPermalink,
+} from '../lib/validationAndPricing.ts';
+import {AutoExpandTextarea} from './AutoExpandTextarea.tsx';
 import {BannerMedia} from './BannerMedia.tsx';
 import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
+import {ImageLightboxModal} from './ImageLightboxModal.tsx';
 import {MENU_SHORTCODE_TEMPLATES} from './MenuShortcodeRenderer.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
@@ -214,9 +223,12 @@ import {
   SacredIconPicker,
 } from './admin/ElementorAndShortcodeEditors.tsx';
 import {CategoryPage200Tab} from './admin/CategoryPage200Tab.tsx';
+import {EmailTemplateBuilderCard} from './admin/EmailTemplateBuilderCard.tsx';
 import {FrontPageTheme500Tab} from './admin/FrontPageTheme500Tab.tsx';
 import {MediaLibraryTab, MediaPickerModal} from './admin/MediaLibraryTab.tsx';
 import {SizeChartsLibraryTab} from './admin/SizeChartsLibraryTab.tsx';
+import {SpecTemplatesLibraryTab} from './admin/SpecTemplatesLibraryTab.tsx';
+import {DEFAULT_EMAIL_TEMPLATES} from '../lib/emailLayoutPresets.ts';
 
 interface AdminPanelProps {
   language?: string;
@@ -238,6 +250,7 @@ type AdminTab =
   | 'footer_studio'
   | 'media'
   | 'size_charts'
+  | 'spec_templates'
   | 'orders'
   | 'reviews'
   | 'coupons'
@@ -266,6 +279,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'footer_studio',
     'media',
     'size_charts',
+    'spec_templates',
     'orders',
     'reviews',
     'coupons',
@@ -293,6 +307,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'footer_studio',
     'media',
     'size_charts',
+    'spec_templates',
     'reviews',
     'coupons',
     'cms',
@@ -303,6 +318,29 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
 
 function canAccessTab(role: AdminRole, tab: AdminTab): boolean {
   return (ROLE_TAB_MAP[role] || ROLE_TAB_MAP.super_admin).includes(tab);
+}
+
+const ALL_ADMIN_TABS: readonly AdminTab[] = ROLE_TAB_MAP.super_admin;
+
+function isValidAdminTab(value: string | null | undefined): value is AdminTab {
+  return Boolean(value && ALL_ADMIN_TABS.includes(value as AdminTab));
+}
+
+function resolveInitialAdminTab(): AdminTab {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const urlTab = new URLSearchParams(window.location.search).get('tab');
+    if (isValidAdminTab(urlTab)) return urlTab;
+  } catch {
+    // ignore URL parse issues
+  }
+  try {
+    const stored = localStorage.getItem('advitya_admin_active_tab');
+    if (isValidAdminTab(stored)) return stored;
+  } catch {
+    // ignore storage issues
+  }
+  return 'overview';
 }
 
 interface TotpSetupPayload {
@@ -443,6 +481,9 @@ const EMPTY_FORM = {
   },
   sizeChartId: '',
   sizeChart: undefined as ProductSizeChart | undefined,
+  specTemplateId: '',
+  customSpecs: [] as ProductCustomSpecItem[],
+  customTabs: [] as ProductCustomTabItem[],
   showAddToCartOverride: 'inherit' as ProductCtaOverride,
   showBuyNowOverride: 'inherit' as ProductCtaOverride,
   productPageStyleId: '',
@@ -490,7 +531,7 @@ export function AdminPanel({
   const [authNotice, setAuthNotice] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => resolveInitialAdminTab());
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
@@ -540,6 +581,21 @@ export function AdminPanel({
   const [loadingReadme, setLoadingReadme] = useState(false);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [lightboxState, setLightboxState] = useState<{
+    open: boolean;
+    images: string[];
+    initialIndex: number;
+    title: string;
+  }>({open: false, images: [], initialIndex: 0, title: 'Image Preview'});
+  const openAdminImageLightbox = (
+    images: string[],
+    initialIndex = 0,
+    title = 'Product Image Preview',
+  ) => {
+    const clean = images.filter(Boolean);
+    if (clean.length === 0) return;
+    setLightboxState({open: true, images: clean, initialIndex, title});
+  };
   const [offerSearchQuery, setOfferSearchQuery] = useState('');
   const [offerActiveCurrencyByRow, setOfferActiveCurrencyByRow] = useState<
     Record<string, CurrencyCode>
@@ -590,7 +646,13 @@ export function AdminPanel({
   const [dragHomeSectionIdx, setDragHomeSectionIdx] = useState<number | null>(null);
   const [dragCategoryIdx, setDragCategoryIdx] = useState<number | null>(null);
   const [dragMenuIdx, setDragMenuIdx] = useState<number | null>(null);
-  const [expandedBuilderSectionId, setExpandedBuilderSectionId] = useState<string | null>(null);
+  const [expandedBuilderSectionId, setExpandedBuilderSectionId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('advitya_admin_builder_section_id') || null;
+    } catch {
+      return null;
+    }
+  });
   const [quickHomeCatName, setQuickHomeCatName] = useState('');
   const [quickHomeCatSub, setQuickHomeCatSub] = useState('');
 
@@ -599,8 +661,8 @@ export function AdminPanel({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [focusColorSectionId, setFocusColorSectionId] = useState<string | null>(null);
   const [mediaPickerState, setMediaPickerState] = useState<{
-    filter: 'all' | 'image' | 'video';
-    onSelect: (url: string, mediaType?: 'image' | 'video') => void;
+    filter: 'all' | 'image' | 'video' | 'document';
+    onSelect: (url: string, mediaType?: BannerMediaType) => void;
   } | null>(null);
 
   const jumpToColorSection = (sectionId: string) => {
@@ -610,11 +672,16 @@ export function AdminPanel({
   };
 
   const openMediaPicker = (
-    filter: 'all' | 'image' | 'video',
-    onSelect: (url: string, mediaType?: 'image' | 'video') => void,
+    filter: 'all' | 'image' | 'video' | 'document',
+    onSelect: (url: string, mediaType?: BannerMediaType) => void,
   ) => {
     setMediaPickerState({filter, onSelect});
   };
+
+  const handleMediaLibraryUpdated = useCallback((mediaLibrary: MediaAssetItem[]) => {
+    setSettings((prev) => (prev ? {...prev, mediaLibrary} : prev));
+  }, []);
+
   const [adminBarLocked, setAdminBarLocked] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('advitya_admin_bar_locked');
@@ -631,6 +698,43 @@ export function AdminPanel({
       // ignore storage failure
     }
   }, [adminBarLocked]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_active_tab', activeTab);
+    } catch {
+      // ignore storage failure
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('tab') !== activeTab) {
+          params.set('tab', activeTab);
+          window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+        }
+      } catch {
+        // ignore URL update issues
+      }
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!canAccessTab(adminRole, activeTab)) {
+      setActiveTab('overview');
+    }
+  }, [adminRole, activeTab]);
+
+  useEffect(() => {
+    try {
+      if (expandedBuilderSectionId) {
+        localStorage.setItem('advitya_admin_builder_section_id', expandedBuilderSectionId);
+      } else {
+        localStorage.removeItem('advitya_admin_builder_section_id');
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, [expandedBuilderSectionId]);
 
   const loadAdminAuthStatus = useCallback(() => {
     fetch('/api/admin/status')
@@ -905,8 +1009,9 @@ export function AdminPanel({
         setAuthError(data.error || 'Authentication failed.');
         return;
       }
-      setAdminRole(data.role || 'super_admin');
-      setActiveTab('overview');
+      const nextRole = data.role || 'super_admin';
+      setAdminRole(nextRole);
+      setActiveTab((prev) => (canAccessTab(nextRole, prev) ? prev : 'overview'));
       setToken(data.token);
       setPasscodeInput('');
       loadAdminAuthStatus();
@@ -937,8 +1042,9 @@ export function AdminPanel({
         setAuthError(data.error || 'Incorrect 6-digit Authenticator App code.');
         return;
       }
-      setAdminRole(data.role || 'super_admin');
-      setActiveTab('overview');
+      const nextRole = data.role || 'super_admin';
+      setAdminRole(nextRole);
+      setActiveTab((prev) => (canAccessTab(nextRole, prev) ? prev : 'overview'));
       setToken(data.token);
       setAdminChallengeToken('');
       setAdminTotpCode('');
@@ -1207,6 +1313,11 @@ export function AdminPanel({
   }
 
   function startNewProduct() {
+    try {
+      localStorage.setItem('advitya_admin_editing_product_id', '__new__');
+    } catch {
+      // ignore storage error
+    }
     setForm({...EMPTY_FORM, sku: `ADV-${Math.floor(100 + Math.random() * 899)}`});
     setOfferSearchQuery('');
     setOfferActiveCurrencyByRow({});
@@ -1216,6 +1327,11 @@ export function AdminPanel({
   }
 
   function startEditProduct(product: Product) {
+    try {
+      localStorage.setItem('advitya_admin_editing_product_id', product.id);
+    } catch {
+      // ignore storage error
+    }
     setOfferSearchQuery('');
     setOfferActiveCurrencyByRow({});
     setForm({
@@ -1280,6 +1396,12 @@ export function AdminPanel({
       },
       sizeChartId: product.sizeChartId || '',
       sizeChart: product.sizeChart,
+      specTemplateId: product.specTemplateId || '',
+      customSpecs: (product.customSpecs || []).map((s) => ({...s})),
+      customTabs: (product.customTabs || []).map((t) => ({
+        ...t,
+        specs: (t.specs || []).map((s) => ({...s})),
+      })),
       showAddToCartOverride: product.showAddToCartOverride || 'inherit',
       showBuyNowOverride: product.showBuyNowOverride || 'inherit',
       productPageStyleId: product.productPageStyleId ? String(product.productPageStyleId) : '',
@@ -1299,6 +1421,21 @@ export function AdminPanel({
     setErrorMsg('');
     setActiveTab('editor');
   }
+
+  useEffect(() => {
+    if (activeTab !== 'editor' || form.id || products.length === 0) return;
+    try {
+      const savedProdId = localStorage.getItem('advitya_admin_editing_product_id');
+      if (!savedProdId || savedProdId === '__new__') return;
+      const found = products.find((p) => p.id === savedProdId);
+      if (found) {
+        startEditProduct(found);
+      }
+    } catch {
+      // ignore storage issues
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, products]);
 
   async function handleSaveProduct(e: FormEvent) {
     e.preventDefault();
@@ -1372,6 +1509,28 @@ export function AdminPanel({
         shiprocketSync: form.shiprocketSync,
         sizeChartId: form.sizeChartId || undefined,
         sizeChart: form.sizeChart,
+        specTemplateId: form.specTemplateId || undefined,
+        customSpecs: form.customSpecs
+          .map((s, idx) => ({
+            id: s.id || `cspec-${Date.now().toString(36)}-${idx}`,
+            label: s.label.trim(),
+            value: s.value.trim(),
+          }))
+          .filter((s) => s.label),
+        customTabs: form.customTabs
+          .map((t) => ({
+            id: t.id,
+            title: t.title.trim(),
+            content: t.content.trim(),
+            specs: (t.specs || [])
+              .map((sp, spIdx) => ({
+                id: sp.id || `tspec-${Date.now().toString(36)}-${spIdx}`,
+                label: sp.label.trim(),
+                value: sp.value.trim(),
+              }))
+              .filter((sp) => sp.label),
+          }))
+          .filter((t) => t.title || t.content || t.specs.length > 0),
         showAddToCartOverride: form.showAddToCartOverride,
         showBuyNowOverride: form.showBuyNowOverride,
         productPageStyleId: form.productPageStyleId ? Number(form.productPageStyleId) : undefined,
@@ -1696,13 +1855,17 @@ export function AdminPanel({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          name: newCatName.trim(),
-          slug: newCatSlug.trim() || slugify(newCatName.trim()),
-          subtitle: newCatSubtitle.trim() || `Handcrafted ${newCatName.trim()} offerings`,
-          imageUrl: newCatImage.trim(),
-          showOnHome: newCatShowOnHome,
-        }),
+        body: JSON.stringify((() => {
+          const parsedSlug = parseUnifiedSlugPermalink(newCatSlug, slugify(newCatName.trim()));
+          return {
+            name: newCatName.trim(),
+            slug: parsedSlug.slug || slugify(newCatName.trim()),
+            customPermalink: parsedSlug.customPermalink || undefined,
+            subtitle: newCatSubtitle.trim() || `Handcrafted ${newCatName.trim()} offerings`,
+            imageUrl: newCatImage.trim(),
+            showOnHome: newCatShowOnHome,
+          };
+        })()),
       });
       const data = (await res.json()) as {category?: CategoryHighlight; error?: string};
       if (!res.ok || !data.category) {
@@ -2560,6 +2723,7 @@ export function AdminPanel({
       {id: 'footer_studio', label: 'Footer (100 Styles & Builder)', icon: LayoutTemplate},
       {id: 'media', label: 'Media Library', icon: ImageIcon},
       {id: 'size_charts', label: 'Size Charts', icon: Ruler},
+      {id: 'spec_templates', label: 'Spec & Tab Templates', icon: ListTree},
       {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
       {id: 'reviews', label: `Review & Question (${reviews.length} / ${questions.length})`, icon: Star},
       {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
@@ -3233,14 +3397,30 @@ export function AdminPanel({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                        URL Slug
+                        URL Slug / Custom Permalink (SEO &amp; Sitemap)
                       </label>
                       <input
                         type="text"
-                        value={form.slug}
-                        onChange={(e) => setForm((prev) => ({...prev, slug: e.target.value}))}
-                        className="w-full px-3 py-2 text-sm font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
+                        value={formatUnifiedSlugPermalink(form.slug, form.customPermalink)}
+                        onChange={(e) => {
+                          const parsed = parseUnifiedSlugPermalink(e.target.value, form.slug);
+                          setForm((prev) => ({
+                            ...prev,
+                            slug: parsed.slug,
+                            customPermalink: parsed.customPermalink,
+                          }));
+                        }}
+                        placeholder="e.g. 1-mukhi-rudraksha or /p/rare-1-mukhi-rudraksha"
+                        className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
                       />
+                      <p className="text-[10px] text-[#6B5E52] mt-0.5 font-mono-tabular truncate">
+                        Live &amp; Sitemap URL:{' '}
+                        {form.customPermalink?.trim()
+                          ? form.customPermalink.startsWith('/')
+                            ? form.customPermalink
+                            : `/${form.customPermalink}`
+                          : `/product/${form.slug || slugify(form.name) || 'product'}`}
+                      </p>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
@@ -3261,21 +3441,6 @@ export function AdminPanel({
                         <option value="downloadable">Downloadable Digital File</option>
                       </select>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                      Custom Permalink (Optional SEO / Sitemap URL Path, e.g. /p/rare-1-mukhi-rudraksha)
-                    </label>
-                    <input
-                      type="text"
-                      value={form.customPermalink}
-                      onChange={(e) =>
-                        setForm((prev) => ({...prev, customPermalink: e.target.value}))
-                      }
-                      placeholder="/p/custom-product-link (leave blank to use default /product/... URL)"
-                      className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
-                    />
                   </div>
 
                   {form.productType === 'external' && (
@@ -3385,8 +3550,8 @@ export function AdminPanel({
                     <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                       Short Description
                     </label>
-                    <input
-                      type="text"
+                    <AutoExpandTextarea
+                      minRows={2}
                       value={form.shortDescription}
                       onChange={(e) =>
                         setForm((prev) => ({...prev, shortDescription: e.target.value}))
@@ -3399,8 +3564,8 @@ export function AdminPanel({
                     <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                       Full Product Description
                     </label>
-                    <textarea
-                      rows={4}
+                    <AutoExpandTextarea
+                      minRows={4}
                       value={form.description}
                       onChange={(e) => setForm((prev) => ({...prev, description: e.target.value}))}
                       className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
@@ -3411,8 +3576,8 @@ export function AdminPanel({
                     <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
                       Wearing Vidhi / Ritual Care Instructions
                     </label>
-                    <textarea
-                      rows={2}
+                    <AutoExpandTextarea
+                      minRows={2}
                       value={form.ritualNote}
                       onChange={(e) => setForm((prev) => ({...prev, ritualNote: e.target.value}))}
                       className="w-full px-3 py-2 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
@@ -3757,12 +3922,12 @@ export function AdminPanel({
                     </div>
                   </div>
 
-                  {/* WordPress-Style Option Groups (Attributes) + Variation Matrix & Galleries */}
+                  {/* Option Groups (Attributes) + Variation Matrix & Galleries */}
                   <div className="pt-4 border-t border-[#E4D9C8] space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-semibold text-[#1F1A16]">
-                          Product Option Groups (WordPress Style — Size, Color &amp; Swatches)
+                          Product Option Groups (Size, Color &amp; Swatches)
                         </h3>
                         <p className="text-[11px] text-[#6B5E52]">
                           Create separate options like Size (Small, Medium, Large) and Color (Red,
@@ -4519,7 +4684,20 @@ export function AdminPanel({
                               <div className="flex flex-wrap gap-1.5 pt-1">
                                 {(v.galleryUrls || []).map((gUrl, gIdx) => (
                                   <div key={`${gUrl}-${gIdx}`} className="relative w-11 h-11 rounded border border-[#E4D9C8] overflow-hidden bg-white">
-                                    <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openAdminImageLightbox(
+                                          v.galleryUrls || [],
+                                          gIdx,
+                                          `${form.name || 'Product'} · ${v.label}`,
+                                        )
+                                      }
+                                      className="w-full h-full block cursor-zoom-in"
+                                      title="View full variant image"
+                                    >
+                                      <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -4540,6 +4718,352 @@ export function AdminPanel({
                             )}
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Custom Product Specifications, Custom Product Tabs & Product Tags */}
+                  <div className="pt-4 border-t border-[#E4D9C8] space-y-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#1F1A16]">
+                          Custom Product Specifications, Tabs &amp; Tags
+                        </h3>
+                        <p className="text-[11px] text-[#6B5E52]">
+                          Pick a reusable Spec &amp; Tab Template or add custom specification rows, custom product tabs, and tags for this product. Any blank value is automatically hidden on the public product page.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('spec_templates')}
+                        className="text-[11px] font-semibold text-[#7A241D] hover:underline cursor-pointer"
+                      >
+                        Manage Spec Templates →
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                        <div className="sm:col-span-6">
+                          <label className="block font-semibold text-[#4A3F35] mb-1">
+                            Load Saved Spec &amp; Tab Template
+                          </label>
+                          <select
+                            value={form.specTemplateId}
+                            onChange={(e) => {
+                              const chosenId = e.target.value;
+                              const tpl = (settings?.savedProductSpecTemplates || []).find(
+                                (item) => item.id === chosenId,
+                              );
+                              if (!tpl) {
+                                setForm((prev) => ({...prev, specTemplateId: chosenId}));
+                                return;
+                              }
+                              setForm((prev) => {
+                                const mergedSpecs: ProductCustomSpecItem[] = [...prev.customSpecs];
+                                for (const fld of tpl.fields) {
+                                  if (!fld.label.trim()) continue;
+                                  const existingIdx = mergedSpecs.findIndex(
+                                    (s) => s.label.trim().toLowerCase() === fld.label.trim().toLowerCase(),
+                                  );
+                                  if (existingIdx === -1) {
+                                    mergedSpecs.push({
+                                      id: `cspec-${fld.key || Date.now().toString(36)}-${mergedSpecs.length}`,
+                                      label: fld.label.trim(),
+                                      value: (fld.defaultValue || '').trim(),
+                                    });
+                                  } else if (!mergedSpecs[existingIdx].value.trim() && fld.defaultValue) {
+                                    mergedSpecs[existingIdx] = {
+                                      ...mergedSpecs[existingIdx],
+                                      value: fld.defaultValue.trim(),
+                                    };
+                                  }
+                                }
+                                let nextTabs = [...prev.customTabs];
+                                if (
+                                  tpl.tabTitle?.trim() &&
+                                  !nextTabs.some(
+                                    (t) =>
+                                      t.title.trim().toLowerCase() ===
+                                      tpl.tabTitle!.trim().toLowerCase(),
+                                  )
+                                ) {
+                                  nextTabs = [
+                                    ...nextTabs,
+                                    {
+                                      id: `tab-${Date.now().toString(36)}`,
+                                      title: tpl.tabTitle.trim(),
+                                      content: '',
+                                      specs: [],
+                                    },
+                                  ];
+                                }
+                                const existingTags = prev.tagsText
+                                  .split(',')
+                                  .map((t) => t.trim())
+                                  .filter(Boolean);
+                                const mergedTags = Array.from(
+                                  new Set([
+                                    ...existingTags,
+                                    ...(tpl.defaultTags || []).map((t) => t.trim()).filter(Boolean),
+                                  ]),
+                                );
+                                return {
+                                  ...prev,
+                                  specTemplateId: chosenId,
+                                  customSpecs: mergedSpecs,
+                                  customTabs: nextTabs,
+                                  tagsText: mergedTags.join(', '),
+                                };
+                              });
+                            }}
+                            className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                          >
+                            <option value="">-- Select Reusable Spec Template (Optional) --</option>
+                            {(settings?.savedProductSpecTemplates || []).map((tpl) => (
+                              <option key={tpl.id} value={tpl.id}>
+                                {tpl.name}
+                                {tpl.categoryHint ? ` (${tpl.categoryHint})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-6">
+                          <label className="block font-semibold text-[#4A3F35] mb-1">
+                            Product Tags (comma-separated)
+                          </label>
+                          <input
+                            type="text"
+                            value={form.tagsText}
+                            onChange={(e) => setForm((prev) => ({...prev, tagsText: e.target.value}))}
+                            placeholder="nepal, shiva, meditation, lab-certified"
+                            className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Specification Key-Value Rows */}
+                      <div className="space-y-2 pt-2 border-t border-[#E4D9C8]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16]">
+                            Product Specification Fields ({form.customSpecs.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                customSpecs: [
+                                  ...prev.customSpecs,
+                                  {
+                                    id: `cspec-${Date.now().toString(36)}-${prev.customSpecs.length}`,
+                                    label: '',
+                                    value: '',
+                                  },
+                                ],
+                              }))
+                            }
+                            className="px-2.5 py-1 font-semibold bg-white border border-[#CDBEAA] hover:border-[#7A241D] rounded cursor-pointer"
+                          >
+                            + Add Spec Row
+                          </button>
+                        </div>
+
+                        {form.customSpecs.length === 0 ? (
+                          <p className="text-[11px] text-[#6B5E52] italic">
+                            No custom specification rows yet. Select a Spec Template above or click &quot;+ Add Spec Row&quot;.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {form.customSpecs.map((spec, sIdx) => (
+                              <div key={`cs-${sIdx}`} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                                <input
+                                  type="text"
+                                  value={spec.label}
+                                  onChange={(e) => {
+                                    const next = [...form.customSpecs];
+                                    next[sIdx] = {...spec, label: e.target.value};
+                                    setForm((prev) => ({...prev, customSpecs: next}));
+                                  }}
+                                  placeholder="Spec Label (e.g. Lab Report)"
+                                  className="sm:col-span-5 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white font-semibold"
+                                />
+                                <input
+                                  type="text"
+                                  value={spec.value}
+                                  onChange={(e) => {
+                                    const next = [...form.customSpecs];
+                                    next[sIdx] = {...spec, value: e.target.value};
+                                    setForm((prev) => ({...prev, customSpecs: next}));
+                                  }}
+                                  placeholder="Spec Value (leave blank to hide on product page)"
+                                  className="sm:col-span-6 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      customSpecs: prev.customSpecs.filter((_, idx) => idx !== sIdx),
+                                    }))
+                                  }
+                                  className="sm:col-span-1 px-2 py-1.5 bg-white border border-[#E4D9C8] text-[#7A241D] rounded cursor-pointer"
+                                  aria-label="Remove specification row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 mx-auto" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Custom Product Tabs */}
+                      <div className="space-y-2.5 pt-2 border-t border-[#E4D9C8]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16]">
+                            Custom Product Page Tabs ({form.customTabs.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                customTabs: [
+                                  ...prev.customTabs,
+                                  {
+                                    id: `ctab-${Date.now().toString(36)}`,
+                                    title: '',
+                                    content: '',
+                                    specs: [],
+                                  },
+                                ],
+                              }))
+                            }
+                            className="px-2.5 py-1 font-semibold bg-[#7A241D] text-white rounded cursor-pointer"
+                          >
+                            + Add Custom Tab
+                          </button>
+                        </div>
+
+                        {form.customTabs.length === 0 ? (
+                          <p className="text-[11px] text-[#6B5E52] italic">
+                            Add product-specific tabs (e.g. Authenticity Certificate, Wash Care, Box Contents). Blank tabs are hidden automatically on the storefront.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {form.customTabs.map((tab, tIdx) => (
+                              <div key={tab.id} className="p-3 rounded-lg bg-white border border-[#E4D9C8] space-y-2.5">
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={tab.title}
+                                    onChange={(e) => {
+                                      const next = [...form.customTabs];
+                                      next[tIdx] = {...tab, title: e.target.value};
+                                      setForm((prev) => ({...prev, customTabs: next}));
+                                    }}
+                                    placeholder="Tab Title (e.g. Material & Certification)"
+                                    className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-semibold"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...form.customTabs];
+                                      next[tIdx] = {
+                                        ...tab,
+                                        specs: [
+                                          ...(tab.specs || []),
+                                          {
+                                            id: `tspec-${Date.now().toString(36)}-${(tab.specs || []).length}`,
+                                            label: '',
+                                            value: '',
+                                          },
+                                        ],
+                                      };
+                                      setForm((prev) => ({...prev, customTabs: next}));
+                                    }}
+                                    className="px-2.5 py-1.5 border border-[#CDBEAA] rounded bg-[#FAF7F2] font-semibold cursor-pointer"
+                                  >
+                                    + Tab Spec
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        customTabs: prev.customTabs.filter((_, idx) => idx !== tIdx),
+                                      }))
+                                    }
+                                    className="px-2.5 py-1.5 border border-[#E4D9C8] rounded text-[#7A241D] cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                                <AutoExpandTextarea
+                                  minRows={2}
+                                  value={tab.content}
+                                  onChange={(e) => {
+                                    const next = [...form.customTabs];
+                                    next[tIdx] = {...tab, content: e.target.value};
+                                    setForm((prev) => ({...prev, customTabs: next}));
+                                  }}
+                                  placeholder="Tab description content (leave blank if only showing tab specs or hiding this tab)..."
+                                  className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                />
+                                {(tab.specs || []).length > 0 && (
+                                  <div className="space-y-1.5 pt-1">
+                                    {(tab.specs || []).map((sp, spIdx) => (
+                                      <div key={`${tab.id}-sp-${spIdx}`} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                                        <input
+                                          type="text"
+                                          value={sp.label}
+                                          onChange={(e) => {
+                                            const next = [...form.customTabs];
+                                            const specs = [...(tab.specs || [])];
+                                            specs[spIdx] = {...sp, label: e.target.value};
+                                            next[tIdx] = {...tab, specs};
+                                            setForm((prev) => ({...prev, customTabs: next}));
+                                          }}
+                                          placeholder="Label"
+                                          className="sm:col-span-5 px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={sp.value}
+                                          onChange={(e) => {
+                                            const next = [...form.customTabs];
+                                            const specs = [...(tab.specs || [])];
+                                            specs[spIdx] = {...sp, value: e.target.value};
+                                            next[tIdx] = {...tab, specs};
+                                            setForm((prev) => ({...prev, customTabs: next}));
+                                          }}
+                                          placeholder="Value (blank hidden)"
+                                          className="sm:col-span-6 px-2 py-1 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = [...form.customTabs];
+                                            next[tIdx] = {
+                                              ...tab,
+                                              specs: (tab.specs || []).filter((_, i) => i !== spIdx),
+                                            };
+                                            setForm((prev) => ({...prev, customTabs: next}));
+                                          }}
+                                          className="sm:col-span-1 px-2 py-1 border border-[#E4D9C8] rounded text-[#7A241D] cursor-pointer"
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -4626,7 +5150,8 @@ export function AdminPanel({
                       placeholder="SEO Meta Title"
                       className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                     />
-                    <input
+                    <AutoExpandTextarea
+                      minRows={2}
                       value={form.seoMetaDescription}
                       onChange={(e) =>
                         setForm((prev) => ({...prev, seoMetaDescription: e.target.value}))
@@ -4640,17 +5165,58 @@ export function AdminPanel({
 
               <div className="lg:col-span-4 space-y-6">
                 <div className="bg-white border border-[#E4D9C8] rounded-xl p-5 space-y-4">
-                  <h2 className="font-display text-xl font-semibold text-[#1F1A16] border-b border-[#F3ECE1] pb-2.5 flex items-center gap-2">
-                    <ImagePlus className="w-4 h-4 text-[#9A6F26]" />
-                    <span>Product Picture &amp; Gallery</span>
-                  </h2>
+                  <div className="flex items-center justify-between gap-2 border-b border-[#F3ECE1] pb-2.5">
+                    <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                      <ImagePlus className="w-4 h-4 text-[#9A6F26]" />
+                      <span>Product Picture &amp; Gallery</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAdminImageLightbox(
+                          [form.imageUrl, ...form.galleryUrls],
+                          0,
+                          form.name || 'Product Image Preview',
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] hover:border-[#7A241D] text-[11px] font-semibold text-[#1F1A16] cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5 text-[#7A241D]" />
+                      <span>Full Preview</span>
+                    </button>
+                  </div>
 
-                  <div className="aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1]">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      openAdminImageLightbox(
+                        [form.imageUrl, ...form.galleryUrls],
+                        0,
+                        form.name || 'Product Image Preview',
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openAdminImageLightbox(
+                          [form.imageUrl, ...form.galleryUrls],
+                          0,
+                          form.name || 'Product Image Preview',
+                        );
+                      }
+                    }}
+                    className="relative group aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1] cursor-zoom-in"
+                  >
                     <ResilientImage
                       src={form.imageUrl}
                       alt={form.name || 'Product preview'}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[10px] font-semibold shadow-xs">
+                      <ZoomIn className="w-3 h-3" />
+                      <span>Click to view full image</span>
+                    </span>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -4732,8 +5298,21 @@ export function AdminPanel({
                     {form.galleryUrls.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {form.galleryUrls.map((url, idx) => (
-                          <div key={`${url}-${idx}`} className="relative w-12 h-12 rounded border border-[#E4D9C8] overflow-hidden">
-                            <ResilientImage src={url} alt="Gallery" className="w-full h-full object-cover" />
+                          <div key={`${url}-${idx}`} className="relative w-12 h-12 rounded border border-[#E4D9C8] overflow-hidden bg-[#FAF7F2]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAdminImageLightbox(
+                                  [form.imageUrl, ...form.galleryUrls],
+                                  idx + 1,
+                                  form.name || 'Product Gallery',
+                                )
+                              }
+                              className="w-full h-full block cursor-zoom-in"
+                              title="Click to preview full image"
+                            >
+                              <ResilientImage src={url} alt="Gallery" className="w-full h-full object-cover" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -6397,10 +6976,10 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
                       <div>
                         <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
-                          Drag-and-Drop Homepage Layout, Categories, Banners &amp; Elementor Sections
+                          Drag-and-Drop Homepage Layout, Categories, Banners &amp; Visual Sections
                         </h2>
                         <p className="text-xs text-[#6B5E52]">
-                          Drag rows up or down (or use arrows) to reorder Homepage sections, toggle visibility, or insert new Categories, Full/Split Banners, and Elementor Visual Sections.
+                          Drag rows up or down (or use arrows) to reorder Homepage sections, toggle visibility, or insert new Categories, Full/Split Banners, and Visual Sections.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
@@ -6441,7 +7020,7 @@ export function AdminPanel({
                             const newSec: HomepageSectionItem = {
                               id: `sec-el-${Date.now().toString(36)}`,
                               type: 'elementor_section',
-                              title: `Elementor: ${sec.title}`,
+                              title: `Visual Section: ${sec.title}`,
                               enabled: true,
                               elementorSection: sec,
                             };
@@ -6450,7 +7029,7 @@ export function AdminPanel({
                           }}
                           className="px-3 py-1.5 rounded bg-[#7A241D] text-white font-semibold hover:bg-[#621B15] cursor-pointer"
                         >
-                          <option value="">+ Add Elementor Section (1–8)...</option>
+                          <option value="">+ Add Visual Section (1–8)...</option>
                           {ELEMENTOR_SECTION_PRESETS_8.map((tpl) => (
                             <option key={tpl.sectionNumber} value={tpl.sectionNumber}>
                               + {tpl.label}
@@ -6689,7 +7268,7 @@ export function AdminPanel({
                                     const copy = [...orderedSections];
                                     copy[idx] = {
                                       ...sec,
-                                      title: `Elementor: ${updatedList[0].title}`,
+                                      title: `Visual Section: ${updatedList[0].title}`,
                                       elementorSection: updatedList[0],
                                     };
                                     updateSectionsOrder(copy);
@@ -9239,15 +9818,15 @@ export function AdminPanel({
                     className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                   />
                 </div>
-                <div className="md:col-span-2">
+                <div className="md:col-span-3">
                   <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                    URL Slug
+                    URL Slug / Permalink
                   </label>
                   <input
                     type="text"
                     value={newCatSlug}
                     onChange={(e) => setNewCatSlug(e.target.value)}
-                    placeholder="temple-incense"
+                    placeholder="temple-incense or /c/incense"
                     className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                   />
                 </div>
@@ -9416,28 +9995,26 @@ export function AdminPanel({
                           className="w-full px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                         />
                       </div>
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-5">
                         <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                          Slug
+                          URL Slug / Custom Permalink (SEO &amp; Sitemap)
                         </label>
                         <input
                           type="text"
-                          value={cat.slug}
-                          onChange={(e) => updateCatField({slug: slugify(e.target.value)})}
+                          value={formatUnifiedSlugPermalink(cat.slug, cat.customPermalink)}
+                          onChange={(e) => {
+                            const parsed = parseUnifiedSlugPermalink(e.target.value, cat.slug);
+                            updateCatField({
+                              slug: parsed.slug,
+                              customPermalink: parsed.customPermalink,
+                            });
+                          }}
+                          placeholder={`e.g. ${cat.slug} or /c/${cat.slug}`}
                           className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                         />
-                      </div>
-                      <div className="md:col-span-3">
-                        <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
-                          Custom Permalink (SEO / Sitemap)
-                        </label>
-                        <input
-                          type="text"
-                          value={cat.customPermalink || ''}
-                          onChange={(e) => updateCatField({customPermalink: e.target.value})}
-                          placeholder={`/category/${cat.slug}`}
-                          className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                        />
+                        <p className="text-[10px] text-[#6B5E52] mt-0.5 font-mono-tabular truncate">
+                          Live &amp; Sitemap URL: {cat.customPermalink?.trim() ? cat.customPermalink : `/category/${cat.slug}`}
+                        </p>
                       </div>
                       <div className="md:col-span-4">
                         <label className="block text-xs font-semibold text-[#4A3F35] mb-1">
@@ -12695,63 +13272,70 @@ export function AdminPanel({
                     Placeholders: <code>{'{{orderNumber}}'}</code>, <code>{'{{customerName}}'}</code>,{' '}
                     <code>{'{{totalAmount}}'}</code>, <code>{'{{websiteName}}'}</code>
                   </p>
-                  {settings.email.templates && (
-                    <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                      {(
-                        [
-                          ['newOrder', 'New Order Confirmation'],
-                          ['processing', 'Processing Update'],
-                          ['completed', 'Completed / Delivered + Review Request'],
-                          ['refund', 'Refund Confirmation'],
-                          ['manualEdit', 'Manual Order Edit Notification'],
-                        ] as const
-                      ).map(([prefix, title]) => {
-                        const subjKey = `${prefix}Subject` as keyof NonNullable<typeof settings.email.templates>;
-                        const bodyKey = `${prefix}Body` as keyof NonNullable<typeof settings.email.templates>;
-                        return (
-                          <div key={prefix} className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded space-y-2">
-                            <p className="font-semibold text-[#1F1A16]">{title}</p>
-                            <input
-                              type="text"
-                              value={settings.email.templates?.[subjKey] || ''}
-                              onChange={(e) =>
-                                setSettings({
-                                  ...settings,
-                                  email: {
-                                    ...settings.email,
-                                    templates: {
-                                      ...settings.email.templates!,
-                                      [subjKey]: e.target.value,
-                                    },
+                  <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                    {(
+                      [
+                        ['newOrder', 'New Order Confirmation'],
+                        ['pending', 'Pending Payment'],
+                        ['onHold', 'Order On Hold'],
+                        ['processing', 'Processing Update'],
+                        ['shipped', 'Shipped / Dispatched'],
+                        ['completed', 'Delivered Confirmation + Review Request'],
+                        ['cancelled', 'Order Cancelled'],
+                        ['refund', 'Full Refund Confirmation'],
+                        ['partialRefund', 'Partial Refund Confirmation'],
+                        ['failed', 'Failed Payment / Order'],
+                        ['manualEdit', 'Custom / Manual Order Edit'],
+                      ] as const
+                    ).map(([prefix, title]) => {
+                      const subjKey = `${prefix}Subject` as keyof typeof DEFAULT_EMAIL_TEMPLATES;
+                      const bodyKey = `${prefix}Body` as keyof typeof DEFAULT_EMAIL_TEMPLATES;
+                      const currentTemplates = settings.email.templates || DEFAULT_EMAIL_TEMPLATES;
+                      return (
+                        <div key={prefix} className="p-3 bg-[#FAF7F2] border border-[#E4D9C8] rounded space-y-2">
+                          <p className="font-semibold text-[#1F1A16]">{title}</p>
+                          <input
+                            type="text"
+                            value={currentTemplates[subjKey] ?? DEFAULT_EMAIL_TEMPLATES[subjKey] ?? ''}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {
+                                  ...settings.email,
+                                  templates: {
+                                    ...DEFAULT_EMAIL_TEMPLATES,
+                                    ...settings.email.templates,
+                                    [subjKey]: e.target.value,
                                   },
-                                })
-                              }
-                              placeholder="Subject line"
-                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
-                            />
-                            <textarea
-                              rows={2}
-                              value={settings.email.templates?.[bodyKey] || ''}
-                              onChange={(e) =>
-                                setSettings({
-                                  ...settings,
-                                  email: {
-                                    ...settings.email,
-                                    templates: {
-                                      ...settings.email.templates!,
-                                      [bodyKey]: e.target.value,
-                                    },
+                                },
+                              })
+                            }
+                            placeholder="Subject line"
+                            className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                          />
+                          <textarea
+                            rows={2}
+                            value={currentTemplates[bodyKey] ?? DEFAULT_EMAIL_TEMPLATES[bodyKey] ?? ''}
+                            onChange={(e) =>
+                              setSettings({
+                                ...settings,
+                                email: {
+                                  ...settings.email,
+                                  templates: {
+                                    ...DEFAULT_EMAIL_TEMPLATES,
+                                    ...settings.email.templates,
+                                    [bodyKey]: e.target.value,
                                   },
-                                })
-                              }
-                              placeholder="Email body"
-                              className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                                },
+                              })
+                            }
+                            placeholder="Email body"
+                            className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Email Dispatch Log */}
@@ -12912,6 +13496,17 @@ export function AdminPanel({
                 </div>
               </div>
             </div>
+
+            <EmailTemplateBuilderCard
+              token={token}
+              settings={settings}
+              setSettings={setSettings}
+              savingSettings={savingSettings}
+              onSaveSettings={handleSaveSettings}
+              onRefreshAdminData={() => fetchAdminData(token)}
+              onFeedback={(msg) => setFeedbackMsg(msg)}
+              onError={(msg) => setErrorMsg(msg)}
+            />
           </div>
         )}
 
@@ -13908,14 +14503,12 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* TAB 3E: WordPress-Style Media Library */}
+        {/* TAB 3E: Media Library */}
         {activeTab === 'media' && settings && (
           <MediaLibraryTab
             token={token}
             initialItems={settings.mediaLibrary}
-            onMediaUpdated={(mediaLibrary) =>
-              setSettings((prev) => (prev ? {...prev, mediaLibrary} : prev))
-            }
+            onMediaUpdated={handleMediaLibraryUpdated}
             onFeedback={setFeedbackMsg}
             onError={setErrorMsg}
           />
@@ -13931,7 +14524,17 @@ export function AdminPanel({
           />
         )}
 
-        {/* TAB 6B2: Footer Studio (100 Styles & Elementor Row/Column Builder) */}
+        {/* TAB 3G: Reusable Product Spec & Custom Tab Templates */}
+        {activeTab === 'spec_templates' && settings && (
+          <SpecTemplatesLibraryTab
+            settings={settings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+          />
+        )}
+
+        {/* TAB 6B2: Footer Studio (100 Styles & Multi-Row Column Builder) */}
         {activeTab === 'footer_studio' && settings && (
           <FooterStudioAndBuilderTab
             settings={settings}
@@ -14214,10 +14817,19 @@ export function AdminPanel({
         mediaFilter={mediaPickerState?.filter || 'all'}
         initialItems={settings?.mediaLibrary}
         onSelect={(item) => {
-          mediaPickerState?.onSelect(item.url, item.mediaType);
+          const bannerMediaType: BannerMediaType = item.mediaType === 'video' ? 'video' : 'image';
+          mediaPickerState?.onSelect(item.url, bannerMediaType);
           setMediaPickerState(null);
         }}
         onClose={() => setMediaPickerState(null)}
+      />
+
+      <ImageLightboxModal
+        open={lightboxState.open}
+        images={lightboxState.images}
+        initialIndex={lightboxState.initialIndex}
+        title={lightboxState.title}
+        onClose={() => setLightboxState((prev) => ({...prev, open: false}))}
       />
     </div>
   );

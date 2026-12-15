@@ -456,7 +456,22 @@ export function DatabaseSyncAndBackupPanel({
   const [selectedSections, setSelectedSections] = useState<BackupRestoreSectionKey[]>([]);
   const [restoring, setRestoring] = useState(false);
 
-  const [activeHostingTab, setActiveHostingTab] = useState<HostingGuideId>('cpanel');
+  const [activeHostingTab, setActiveHostingTab] = useState<HostingGuideId>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_admin_hosting_tab');
+      if (saved) return saved as HostingGuideId;
+    } catch {
+      // ignore storage error
+    }
+    return 'cpanel';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_hosting_tab', activeHostingTab);
+    } catch {
+      // ignore storage error
+    }
+  }, [activeHostingTab]);
   const [copiedSnippetId, setCopiedSnippetId] = useState<string | null>(null);
 
   const [autoSyncMainToSqlite, setAutoSyncMainToSqlite] = useState(true);

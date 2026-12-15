@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   Smartphone,
 } from 'lucide-react';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   CATEGORY_PAGE_200_STYLES,
   CATEGORY_PAGE_ARCHETYPES_20,
@@ -237,8 +237,31 @@ export function CategoryPage200Tab({
   const [searchQuery, setSearchQuery] = useState('');
   const [archetypeFilter, setArchetypeFilter] = useState<string>('all');
   const [toneFilter, setToneFilter] = useState<'all' | 'light' | 'dark'>('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [previewMode, setPreviewMode] = useState<'mobile' | 'desktop'>('mobile');
+  const [currentPage, setCurrentPage] = useState(() => {
+    try {
+      const p = Number(localStorage.getItem('advitya_admin_cat200_page') || 1);
+      return Number.isFinite(p) && p >= 1 ? p : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [previewMode, setPreviewMode] = useState<'mobile' | 'desktop'>(() => {
+    try {
+      return localStorage.getItem('advitya_admin_cat200_preview_mode') === 'desktop'
+        ? 'desktop'
+        : 'mobile';
+    } catch {
+      return 'mobile';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_cat200_page', String(currentPage));
+      localStorage.setItem('advitya_admin_cat200_preview_mode', previewMode);
+    } catch {
+      // ignore storage error
+    }
+  }, [currentPage, previewMode]);
 
   const activeStyleId = Number(settings.categoryPageStyleId || 71);
   const activePreset = useMemo(() => getCategoryPageStylePreset(activeStyleId), [activeStyleId]);

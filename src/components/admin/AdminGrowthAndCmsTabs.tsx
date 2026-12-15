@@ -14,7 +14,14 @@ import {
   UploadCloud,
   Webhook,
 } from 'lucide-react';
-import {useState, type ChangeEvent, type Dispatch, type FormEvent, type SetStateAction} from 'react';
+import {
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import {
   formatINR,
   slugify,
@@ -35,6 +42,11 @@ import {
   PAGE_POST_100_STYLES,
   PAGE_POST_ARCHETYPES_10,
 } from '../../lib/contactAndPagePresets100.ts';
+import {
+  formatUnifiedSlugPermalink,
+  parseUnifiedSlugPermalink,
+} from '../../lib/validationAndPricing.ts';
+import {AutoExpandTextarea} from '../AutoExpandTextarea.tsx';
 import {ResilientImage} from '../ResilientImage.tsx';
 import {downloadAuthenticatedBlob} from './AdminOperationsTabs.tsx';
 import {
@@ -94,7 +106,22 @@ export function CmsPagesAndPostsTab({
   onFeedback,
   onError,
 }: CmsPagesAndPostsTabProps) {
-  const [cmsSubTab, setCmsSubTab] = useState<'pages' | 'contact_100' | 'page_post_100'>('pages');
+  const [cmsSubTab, setCmsSubTab] = useState<'pages' | 'contact_100' | 'page_post_100'>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_admin_cms_subtab');
+      if (saved === 'pages' || saved === 'contact_100' || saved === 'page_post_100') return saved;
+    } catch {
+      // ignore storage issues
+    }
+    return 'pages';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_admin_cms_subtab', cmsSubTab);
+    } catch {
+      // ignore storage issues
+    }
+  }, [cmsSubTab]);
   const [contactArchFilter, setContactArchFilter] = useState('all');
   const [contactSearch, setContactSearch] = useState('');
   const [pageArchFilter, setPageArchFilter] = useState('all');
@@ -663,24 +690,31 @@ export function CmsPagesAndPostsTab({
                 className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
               />
             </div>
-            <div>
-              <label className="block font-semibold mb-1">URL Slug</label>
-              <input
-                value={form.slug || ''}
-                onChange={(e) => setForm((prev) => ({...prev, slug: e.target.value}))}
-                className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
-              />
-            </div>
-            <div className="sm:col-span-2 lg:col-span-4">
+            <div className="sm:col-span-2">
               <label className="block font-semibold mb-1">
-                Custom Permalink Path (For Sitemap.xml &amp; Google Search Console, e.g. /guides/rudraksha-care)
+                URL Slug / Custom Permalink (SEO &amp; Sitemap)
               </label>
               <input
-                value={form.customPermalink || ''}
-                onChange={(e) => setForm((prev) => ({...prev, customPermalink: e.target.value}))}
-                placeholder={`/page/${form.slug || 'my-page'}`}
+                value={formatUnifiedSlugPermalink(form.slug, form.customPermalink)}
+                onChange={(e) => {
+                  const parsed = parseUnifiedSlugPermalink(e.target.value, form.slug || '');
+                  setForm((prev) => ({
+                    ...prev,
+                    slug: parsed.slug,
+                    customPermalink: parsed.customPermalink,
+                  }));
+                }}
+                placeholder="e.g. rudraksha-care or /guides/rudraksha-care"
                 className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-mono-tabular"
               />
+              <p className="text-[10px] text-[#6B5E52] mt-0.5 font-mono-tabular truncate">
+                Sitemap &amp; Public URL:{' '}
+                {form.customPermalink?.trim()
+                  ? form.customPermalink.startsWith('/')
+                    ? form.customPermalink
+                    : `/${form.customPermalink}`
+                  : `/page/${form.slug || 'my-page'}`}
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -766,7 +800,8 @@ export function CmsPagesAndPostsTab({
 
           <div>
             <label className="block font-semibold mb-1">Short Excerpt / Summary</label>
-            <input
+            <AutoExpandTextarea
+              minRows={2}
               value={form.excerpt || ''}
               onChange={(e) => setForm((prev) => ({...prev, excerpt: e.target.value}))}
               className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
@@ -775,8 +810,8 @@ export function CmsPagesAndPostsTab({
 
           <div>
             <label className="block font-semibold mb-1">Main Rich Content (Supports [video], [youtube], [vimeo], [icon], [cta] shortcodes)</label>
-            <textarea
-              rows={5}
+            <AutoExpandTextarea
+              minRows={5}
               value={form.content || ''}
               onChange={(e) => setForm((prev) => ({...prev, content: e.target.value}))}
               placeholder="Write paragraphs separated by blank lines or insert video shortcodes below..."
@@ -849,7 +884,7 @@ export function CmsPagesAndPostsTab({
             )}
           </div>
 
-          {/* Elementor Multi-Column Visual Sections for Page / Post */}
+          {/* Multi-Column Visual Sections for Page / Post */}
           <div className="pt-2 border-t border-[#F3ECE1]">
             <ElementorSectionsBuilder
               sections={form.elementorSections || []}
@@ -904,8 +939,8 @@ export function CmsPagesAndPostsTab({
                       placeholder="Block Heading"
                       className="w-full px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-white"
                     />
-                    <textarea
-                      rows={3}
+                    <AutoExpandTextarea
+                      minRows={3}
                       value={blk.text || ''}
                       onChange={(e) => {
                         const next = [...(form.blocks || [])];

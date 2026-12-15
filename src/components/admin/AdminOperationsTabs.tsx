@@ -1,5 +1,6 @@
 import {
   Check,
+  Columns,
   Copy,
   Download,
   Edit3,
@@ -8,6 +9,8 @@ import {
   Globe2,
   HelpCircle,
   KeyRound,
+  LayoutGrid,
+  List,
   Mail,
   MessageSquarePlus,
   PackageCheck,
@@ -15,6 +18,8 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Rows3,
+  Send,
   ShieldCheck,
   Star,
   Tag,
@@ -29,6 +34,7 @@ import {
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_SHIPPING_METHODS,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
+  ORDER_STATUS_LABELS,
   formatINR,
   type AdminRole,
   type CartItem,
@@ -52,6 +58,40 @@ import {
   type TaxMode,
 } from '../../lib/storeTypes.ts';
 import {validateAntiSpamPhone} from '../../lib/validationAndPricing.ts';
+
+type OrderViewMode = 'full' | 'detail' | 'grid' | 'list' | 'compact';
+
+const ALL_ORDER_STATUSES: OrderStatus[] = [
+  'pending',
+  'on_hold',
+  'processing',
+  'shipped',
+  'delivered',
+  'cancelled',
+  'refunded',
+  'partial_refund',
+  'failed',
+];
+
+function statusBadgeClasses(status: OrderStatus): string {
+  switch (status) {
+    case 'delivered':
+      return 'bg-[#2E6F40]/15 text-[#2E6F40] border-[#2E6F40]/30';
+    case 'shipped':
+      return 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/25';
+    case 'on_hold':
+    case 'pending':
+      return 'bg-[#B45309]/12 text-[#92400E] border-[#B45309]/30';
+    case 'cancelled':
+    case 'failed':
+      return 'bg-[#B91C1C]/10 text-[#991B1B] border-[#B91C1C]/25';
+    case 'refunded':
+    case 'partial_refund':
+      return 'bg-[#7A241D]/12 text-[#7A241D] border-[#7A241D]/30';
+    default:
+      return 'bg-[#9A6F26]/12 text-[#7A241D] border-[#9A6F26]/30';
+  }
+}
 
 const TAX_MODE_OPTIONS: Array<{value: TaxMode; label: string}> = [
   {value: 'exclusive', label: 'Exclusive of Tax (Tax added on top of price)'},
@@ -189,6 +229,54 @@ export function OrdersExtendedManager({
   const [labelPreviewHtml, setLabelPreviewHtml] = useState<string>('');
   const [labelOrderNumber, setLabelOrderNumber] = useState<string>('');
   const [busyId, setBusyId] = useState<string>('');
+
+  // View Switcher (Detail, Grid, List, Compact, Full) persisted locally
+  const [orderViewMode, setOrderViewMode] = useState<OrderViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('advitya_admin_order_view_mode');
+      if (
+        saved === 'full' ||
+        saved === 'detail' ||
+        saved === 'grid' ||
+        saved === 'list' ||
+        saved === 'compact'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return 'full';
+  });
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+
+  // Manual Status Email + Custom Order Email Modal + UPI UTR Editor + Tracking Sync State
+  const [statusEmailModalOrder, setStatusEmailModalOrder] = useState<Order | null>(null);
+  const [statusEmailTarget, setStatusEmailTarget] = useState<OrderStatus>('on_hold');
+  const [statusEmailNote, setStatusEmailNote] = useState('');
+  const [statusEmailAlsoUpdateOrder, setStatusEmailAlsoUpdateOrder] = useState(true);
+  const [sendingStatusEmail, setSendingStatusEmail] = useState(false);
+
+  const [customEmailOrder, setCustomEmailOrder] = useState<Order | null>(null);
+  const [customEmailSubject, setCustomEmailSubject] = useState('');
+  const [customEmailMessage, setCustomEmailMessage] = useState('');
+  const [customEmailIncludeTable, setCustomEmailIncludeTable] = useState(true);
+  const [sendingCustomEmail, setSendingCustomEmail] = useState(false);
+
+  const [editingUpiOrderId, setEditingUpiOrderId] = useState<string>('');
+  const [editUpiTxnId, setEditUpiTxnId] = useState('');
+  const [editUpiApp, setEditUpiApp] = useState('');
+  const [editUpiEmailCustomer, setEditUpiEmailCustomer] = useState(false);
+
+  const [bulkSyncingTracking, setBulkSyncingTracking] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('advitya_admin_order_view_mode', orderViewMode);
+    } catch {
+      // ignore
+    }
+  }, [orderViewMode]);
 
   const canModifyOrders = adminRole === 'super_admin' || adminRole === 'order_fulfillment' || adminRole === 'support';
   const canRefund = adminRole === 'super_admin' || adminRole === 'order_fulfillment';
@@ -532,7 +620,11 @@ export function OrdersExtendedManager({
     }
   }
 
-  async function handleVerifyUpiPayment(order: Order, nextStatus: 'verified' | 'rejected') {
+  async function handleVerifyUpiPayment(
+    order: Order,
+    nextStatus: 'verified' | 'rejected' | 'pending_verification',
+    opts?: {upiTransactionId?: string; upiAppUsed?: string; sendEmail?: boolean},
+  ) {
     setBusyId(`upi-${order.id}`);
     onError('');
     try {
@@ -542,19 +634,202 @@ export function OrdersExtendedManager({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({paymentVerificationStatus: nextStatus}),
+        body: JSON.stringify({
+          paymentVerificationStatus: nextStatus,
+          ...(opts?.upiTransactionId !== undefined ? {upiTransactionId: opts.upiTransactionId} : {}),
+          ...(opts?.upiAppUsed !== undefined ? {upiAppUsed: opts.upiAppUsed} : {}),
+          ...(opts?.sendEmail ? {sendEmail: true} : {}),
+        }),
       });
       const data = (await res.json()) as {order?: Order; error?: string};
       if (!res.ok || !data.order) {
-        onError(data.error || 'Could not update UPI verification status.');
+        onError(data.error || 'Could not update UPI details.');
+        return;
+      }
+      setEditingUpiOrderId('');
+      await onRefresh();
+      const label =
+        nextStatus === 'verified'
+          ? 'Verified'
+          : nextStatus === 'rejected'
+            ? 'Rejected'
+            : 'Pending Verification (Unverified / Unrejected)';
+      onFeedback(`BHIM UPI for ${order.orderNumber} updated (${label}).`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSaveUpiTransactionEdit(order: Order) {
+    setBusyId(`upi-${order.id}`);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/verify-upi`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          upiTransactionId: editUpiTxnId.trim(),
+          upiAppUsed: editUpiApp.trim(),
+          paymentVerificationStatus: order.paymentVerificationStatus || 'pending_verification',
+          sendEmail: editUpiEmailCustomer,
+        }),
+      });
+      const data = (await res.json()) as {order?: Order; error?: string};
+      if (!res.ok || !data.order) {
+        onError(data.error || 'Could not save Transaction ID update.');
+        return;
+      }
+      setEditingUpiOrderId('');
+      await onRefresh();
+      onFeedback(`Updated UPI Transaction ID (UTR) for ${order.orderNumber}.`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSyncSingleTracking(order: Order) {
+    setBusyId(`sync-${order.id}`);
+    onError('');
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/sync-tracking`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        order?: Order;
+        statusChanged?: boolean;
+        emailSent?: boolean;
+        summary?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Tracking sync failed.');
         return;
       }
       await onRefresh();
       onFeedback(
-        `BHIM UPI payment for ${order.orderNumber} marked ${nextStatus === 'verified' ? 'Verified' : 'Rejected'}.`,
+        `${order.orderNumber}: ${data.summary || 'Synced'}${data.statusChanged ? ` · Status -> ${ORDER_STATUS_LABELS[data.order?.status || order.status]}` : ''}${data.emailSent ? ' · Customer emailed automatically' : ''}`,
       );
     } finally {
       setBusyId('');
+    }
+  }
+
+  async function handleSyncAllActiveCouriers() {
+    setBulkSyncingTracking(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/orders/sync-all-tracking', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        checkedCount?: number;
+        updatedCount?: number;
+        emailedCount?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Bulk courier sync failed.');
+        return;
+      }
+      await onRefresh();
+      onFeedback(
+        `Courier sync finished: ${data.checkedCount || 0} active AWB shipments checked, ${data.updatedCount || 0} statuses updated, ${data.emailedCount || 0} emails sent.`,
+      );
+    } finally {
+      setBulkSyncingTracking(false);
+    }
+  }
+
+  function openStatusEmailModal(order: Order) {
+    setStatusEmailModalOrder(order);
+    setStatusEmailTarget(order.status);
+    setStatusEmailNote('');
+    setStatusEmailAlsoUpdateOrder(true);
+  }
+
+  async function handleSendStatusEmail(e: FormEvent) {
+    e.preventDefault();
+    if (!statusEmailModalOrder) return;
+    setSendingStatusEmail(true);
+    onError('');
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${encodeURIComponent(statusEmailModalOrder.id)}/send-status-email`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            status: statusEmailTarget,
+            customNote: statusEmailNote.trim(),
+            updateOrderStatus: statusEmailAlsoUpdateOrder,
+          }),
+        },
+      );
+      const data = (await res.json()) as {order?: Order; log?: {status?: string; detail?: string}; error?: string};
+      if (!res.ok) {
+        onError(data.error || 'Could not send status email.');
+        return;
+      }
+      setStatusEmailModalOrder(null);
+      await onRefresh();
+      onFeedback(
+        `Status email (${ORDER_STATUS_LABELS[statusEmailTarget]}) processed for ${statusEmailModalOrder.orderNumber}: ${data.log?.status || 'ok'}`,
+      );
+    } finally {
+      setSendingStatusEmail(false);
+    }
+  }
+
+  function openCustomEmailModal(order: Order) {
+    setCustomEmailOrder(order);
+    setCustomEmailSubject(
+      `Regarding Your Order ${order.orderNumber} — ${settings?.websiteName || 'Advitya Sanatani Store'}`,
+    );
+    setCustomEmailMessage(
+      `Namaste ${order.customerName},\n\nWe are reaching out regarding your order ${order.orderNumber}. Please find your item summary below.\n\n`,
+    );
+    setCustomEmailIncludeTable(true);
+  }
+
+  async function handleSendCustomOrderEmail(e: FormEvent) {
+    e.preventDefault();
+    if (!customEmailOrder) return;
+    setSendingCustomEmail(true);
+    onError('');
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${encodeURIComponent(customEmailOrder.id)}/send-custom-email`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            subject: customEmailSubject.trim(),
+            message: customEmailMessage.trim(),
+            includeProductTable: customEmailIncludeTable,
+          }),
+        },
+      );
+      const data = (await res.json()) as {log?: {status?: string; detail?: string}; error?: string};
+      if (!res.ok) {
+        onError(data.error || 'Could not send custom email.');
+        return;
+      }
+      setCustomEmailOrder(null);
+      await onRefresh();
+      onFeedback(`Custom email dispatched to ${customEmailOrder.email} (${data.log?.status || 'ok'}).`);
+    } finally {
+      setSendingCustomEmail(false);
     }
   }
 
@@ -567,6 +842,8 @@ export function OrdersExtendedManager({
       o.customerName.toLowerCase().includes(q) ||
       o.phone.toLowerCase().includes(q) ||
       (o.email || '').toLowerCase().includes(q) ||
+      (o.upiTransactionId || '').toLowerCase().includes(q) ||
+      (o.shipment?.awbCode || '').toLowerCase().includes(q) ||
       o.pinCode.toLowerCase().includes(q)
     );
   });
@@ -576,10 +853,10 @@ export function OrdersExtendedManager({
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            Orders, Manual Bookings &amp; Shiprocket
+            Orders, Bookings &amp; Multi-Courier Dispatch
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Place phone/WhatsApp orders, import/export Excel CSV corrections, process refunds, download GST Invoice PDFs, and trigger verified delivery review emails.
+            Manage bookings across 5 view layouts, send status/custom table emails, sync live courier tracking, reverse or edit BHIM UPI UTRs, and track complete audit logs.
           </p>
         </div>
 
@@ -591,7 +868,18 @@ export function OrdersExtendedManager({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{showManualForm ? 'Close Manual Order' : '+ Manual Order / Devotee Booking'}</span>
+              <span>{showManualForm ? 'Close Manual Order' : '+ Manual Order / Booking'}</span>
+            </button>
+          )}
+          {canModifyOrders && (
+            <button
+              type="button"
+              disabled={bulkSyncingTracking}
+              onClick={() => void handleSyncAllActiveCouriers()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded-md cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${bulkSyncingTracking ? 'animate-spin' : ''}`} />
+              <span>{bulkSyncingTracking ? 'Syncing Couriers...' : 'Sync All Couriers API'}</span>
             </button>
           )}
           <button
@@ -614,13 +902,13 @@ export function OrdersExtendedManager({
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter & 5-Mode View Bar */}
       <div className="bg-white border border-[#E4D9C8] rounded-xl p-4 flex flex-wrap items-center gap-3">
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search order #, customer, email, phone, PIN..."
+          placeholder="Search order #, customer, email, phone, AWB, UTR, PIN..."
           className="flex-1 min-w-[220px] px-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
         />
         <select
@@ -629,13 +917,41 @@ export function OrdersExtendedManager({
           className="px-3 py-2 text-xs font-semibold border border-[#E4D9C8] rounded-md bg-[#FAF7F2]"
         >
           <option value="all">All Statuses ({orders.length})</option>
-          <option value="processing">Processing</option>
-          <option value="shipped">Shipped</option>
-          <option value="delivered">Delivered</option>
-          <option value="refunded">Refunded</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="failed">Failed</option>
+          {ALL_ORDER_STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {ORDER_STATUS_LABELS[st]} ({orders.filter((o) => o.status === st).length})
+            </option>
+          ))}
         </select>
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8]">
+          {(
+            [
+              {id: 'full', label: 'Full', icon: Rows3},
+              {id: 'detail', label: 'Detail', icon: Columns},
+              {id: 'grid', label: 'Grid', icon: LayoutGrid},
+              {id: 'list', label: 'List', icon: List},
+              {id: 'compact', label: 'Compact', icon: FileText},
+            ] as const
+          ).map((vm) => {
+            const Icon = vm.icon;
+            const active = orderViewMode === vm.id;
+            return (
+              <button
+                key={vm.id}
+                type="button"
+                onClick={() => setOrderViewMode(vm.id)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded cursor-pointer ${
+                  active
+                    ? 'bg-[#7A241D] text-white'
+                    : 'text-[#4A3F35] hover:bg-[#EFE7DA]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{vm.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Manual Order Form */}
@@ -779,7 +1095,7 @@ export function OrdersExtendedManager({
         </form>
       )}
 
-      {/* Orders Cards */}
+      {/* Orders View Switcher Rendering (Full / Detail / Grid / List / Compact) */}
       {filteredOrders.length === 0 ? (
         <div className="bg-white border border-[#E4D9C8] rounded-xl p-12 text-center">
           <p className="font-display text-2xl text-[#1F1A16] mb-1">No matching orders</p>
@@ -787,279 +1103,753 @@ export function OrdersExtendedManager({
             Use &ldquo;+ Manual Order&rdquo;, CSV Import, or storefront checkout to create orders.
           </p>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredOrders.map((order) => (
-            <div key={order.id} className="bg-white border border-[#E4D9C8] rounded-xl p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F3ECE1]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
-                    {order.orderNumber}
-                  </span>
-                  <span className="text-sm font-semibold text-[#1F1A16]">{order.customerName}</span>
-                  <span className="text-xs px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#6B5E52]">
-                    {order.paymentGatewayName || order.paymentMethod.toUpperCase()}
-                  </span>
-                  {order.source && order.source !== 'storefront' && (
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-[#9A6F26]/10 text-[#7A241D] font-semibold uppercase">
-                      {order.source}
+      ) : orderViewMode === 'list' ? (
+        <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs min-w-[920px]">
+            <thead>
+              <tr className="bg-[#FAF7F2] border-b border-[#E4D9C8] text-[11px] uppercase tracking-wider text-[#6B5E52]">
+                <th className="py-3 px-4">Order # &amp; Date</th>
+                <th className="py-3 px-3">Customer</th>
+                <th className="py-3 px-3">Items &amp; Total</th>
+                <th className="py-3 px-3">Payment / UPI</th>
+                <th className="py-3 px-3">Courier &amp; AWB</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredOrders.map((order) => (
+                <tr key={order.id} className="border-b border-[#F3ECE1] hover:bg-[#FAF7F2]/70">
+                  <td className="py-3 px-4 align-top">
+                    <div className="font-mono-tabular font-bold text-[#1F1A16]">{order.orderNumber}</div>
+                    <div className="text-[11px] text-[#6B5E52]">{new Date(order.createdAt).toLocaleDateString()}</div>
+                  </td>
+                  <td className="py-3 px-3 align-top">
+                    <div className="font-semibold text-[#1F1A16]">{order.customerName}</div>
+                    <div className="text-[11px] text-[#6B5E52]">{order.phone}</div>
+                    {order.email && <div className="text-[11px] text-[#6B5E52] truncate max-w-[180px]">{order.email}</div>}
+                  </td>
+                  <td className="py-3 px-3 align-top">
+                    <div className="font-bold tabular-nums text-[#1F1A16]">{formatINR(order.totalAmount)}</div>
+                    <div className="text-[11px] text-[#6B5E52]">{order.items.length} item(s)</div>
+                  </td>
+                  <td className="py-3 px-3 align-top">
+                    <div>{order.paymentGatewayName || order.paymentMethod.toUpperCase()}</div>
+                    {(order.upiTransactionId || order.paymentGatewayId === 'upi_direct') && (
+                      <div className="text-[10px] font-mono-tabular mt-0.5 text-[#7A241D]">
+                        UTR: {order.upiTransactionId || 'Pending'} ({order.paymentVerificationStatus || 'pending'})
+                      </div>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 align-top">
+                    {order.shipment ? (
+                      <div>
+                        <div className="font-semibold">{order.shipment.courierName}</div>
+                        <div className="text-[10px] font-mono-tabular text-[#6B5E52]">{order.shipment.awbCode}</div>
+                      </div>
+                    ) : (
+                      <span className="text-[#8C7E70]">Not assigned</span>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 align-top">
+                    <select
+                      value={order.status}
+                      onChange={(e) => void onOrderStatusChange(order.id, e.target.value as OrderStatus)}
+                      className={`px-2 py-1 text-[11px] font-semibold border rounded ${statusBadgeClasses(order.status)}`}
+                    >
+                      {ALL_ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ORDER_STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="py-3 px-4 align-top text-right">
+                    <div className="inline-flex flex-wrap justify-end gap-1">
+                      {order.email && canModifyOrders && (
+                        <>
+                          <button type="button" onClick={() => openStatusEmailModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer" title="Send Status Email">
+                            Status Mail
+                          </button>
+                          <button type="button" onClick={() => openCustomEmailModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer" title="Send Custom Email">
+                            Custom Mail
+                          </button>
+                        </>
+                      )}
+                      {order.shipment && canModifyOrders && (
+                        <button
+                          type="button"
+                          disabled={busyId === `sync-${order.id}`}
+                          onClick={() => void handleSyncSingleTracking(order)}
+                          className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-[#FAF7F2] rounded cursor-pointer"
+                        >
+                          {busyId === `sync-${order.id}` ? 'Sync...' : 'Sync API'}
+                        </button>
+                      )}
+                      {canModifyOrders && (
+                        <>
+                          <button type="button" onClick={() => openEditModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer">
+                            Edit
+                          </button>
+                          <button type="button" onClick={() => setNotesOrder(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer">
+                            Notes ({order.notes?.length || 0})
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : orderViewMode === 'compact' ? (
+        <div className="space-y-2">
+          {filteredOrders.map((order) => {
+            const isExpanded = Boolean(expandedOrderIds[order.id]);
+            return (
+              <div key={order.id} className="bg-white border border-[#E4D9C8] rounded-lg px-4 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedOrderIds((prev) => ({...prev, [order.id]: !prev[order.id]}))}
+                      className="font-mono-tabular font-bold text-[#7A241D] hover:underline cursor-pointer"
+                    >
+                      {isExpanded ? '▾' : '▸'} {order.orderNumber}
+                    </button>
+                    <span className="font-semibold text-[#1F1A16]">{order.customerName}</span>
+                    <span className="text-[#6B5E52]">{order.city}</span>
+                    <span className={`px-2 py-0.5 text-[10px] font-semibold border rounded ${statusBadgeClasses(order.status)}`}>
+                      {ORDER_STATUS_LABELS[order.status]}
                     </span>
-                  )}
-                  {(order.refundedAmount || 0) > 0 && (
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-[#7A241D]/10 text-[#7A241D] font-semibold">
-                      Refunded {formatINR(order.refundedAmount || 0)}
-                    </span>
-                  )}
+                    {order.shipment?.awbCode && (
+                      <span className="font-mono-tabular text-[11px] text-[#6B5E52]">AWB: {order.shipment.awbCode}</span>
+                    )}
+                    <span className="font-bold tabular-nums text-[#1F1A16]">{formatINR(order.totalAmount)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {order.email && canModifyOrders && (
+                      <button type="button" onClick={() => openStatusEmailModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2] cursor-pointer">
+                        Send Email
+                      </button>
+                    )}
+                    {order.shipment && canModifyOrders && (
+                      <button type="button" disabled={busyId === `sync-${order.id}`} onClick={() => void handleSyncSingleTracking(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-white cursor-pointer">
+                        Sync
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setNotesOrder(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-white cursor-pointer">
+                      Notes ({order.notes?.length || 0})
+                    </button>
+                    <select
+                      value={order.status}
+                      onChange={(e) => void onOrderStatusChange(order.id, e.target.value as OrderStatus)}
+                      className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      {ALL_ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ORDER_STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void downloadAuthenticatedBlob(
-                        `/api/admin/orders/${order.id}/invoice.pdf`,
-                        token,
-                        `Invoice-${order.orderNumber}.pdf`,
-                        onError,
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CDBEAA] bg-[#FAF7F2] hover:border-[#9A6F26] rounded cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#7A241D]" />
-                    <span>Invoice PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busyId === `lbl-${order.id}`}
-                    onClick={() => void handlePreviewShippingLabel(order)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CDBEAA] bg-white hover:border-[#9A6F26] rounded cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Shipping Label</span>
-                  </button>
-
-                  {canModifyOrders && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(order)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit &amp; Email</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setNotesOrder(order)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer"
-                      >
-                        <MessageSquarePlus className="w-3.5 h-3.5" />
-                        <span>Notes ({order.notes?.length || 0})</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={busyId === `dup-${order.id}`}
-                        onClick={() => void handleDuplicateOrder(order)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Duplicate</span>
-                      </button>
-                    </>
-                  )}
-
-                  {canRefund && (order.refundedAmount || 0) < order.totalAmount && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRefundOrder(order);
-                        setRefundAmount(String(Math.max(1, order.totalAmount - (order.refundedAmount || 0))));
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#7A241D]/30 text-[#7A241D] bg-[#7A241D]/5 rounded cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Refund</span>
-                    </button>
-                  )}
-
-                  {order.email && (
-                    <button
-                      type="button"
-                      disabled={busyId === `rev-${order.id}`}
-                      onClick={() => void handleSendReviewVerificationEmail(order)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#2E6F40]/35 text-[#2E6F40] bg-[#2E6F40]/5 rounded cursor-pointer"
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>
-                        {busyId === `rev-${order.id}`
-                          ? 'Sending...'
-                          : order.reviewVerificationSentAt
-                            ? 'Resend Review Email'
-                            : 'Send Review Email'}
-                      </span>
-                    </button>
-                  )}
-
-                  {!order.shipment && (
-                    <button
-                      type="button"
-                      disabled={dispatchingOrderId === order.id}
-                      onClick={() => void onDispatchShiprocket(order.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      <span>{dispatchingOrderId === order.id ? 'Scheduling...' : 'Auto Shiprocket'}</span>
-                    </button>
-                  )}
-
-                  {canModifyOrders && (
-                    <button
-                      type="button"
-                      onClick={() => openCourierModal(order)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border border-[#9A6F26] text-[#7A241D] bg-[#F8F2E6] hover:bg-[#EFE2CB] rounded cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      <span>
-                        {order.shipment
-                          ? `${order.shipment.courierName}${order.shipment.awbCode ? ` (${order.shipment.awbCode})` : ''} · Swap`
-                          : 'Assign / Swap Courier'}
-                      </span>
-                    </button>
-                  )}
-
-                  <select
-                    value={order.status}
-                    onChange={(e) => void onOrderStatusChange(order.id, e.target.value as OrderStatus)}
-                    className="px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2] capitalize"
-                  >
-                    <option value="processing">Processing</option>
-                    <option value="shipped">Shipped</option>
-                    <option value="delivered">Delivered</option>
-                    <option value="refunded">Refunded</option>
-                    <option value="cancelled">Cancelled</option>
-                    <option value="failed">Failed</option>
-                  </select>
-                </div>
+                {isExpanded && (
+                  <div className="mt-2.5 pt-2.5 border-t border-[#F3ECE1] grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-[#4A3F35]">
+                    <div>
+                      <strong>Address:</strong> {order.address}, {order.city} {order.pinCode} · {order.phone} {order.email ? `· ${order.email}` : ''}
+                    </div>
+                    <div>
+                      <strong>Items:</strong> {order.items.map((it) => `${it.productName} ×${it.quantity}`).join(', ')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 justify-end items-start">
+                      {canModifyOrders && (
+                        <>
+                          <button type="button" onClick={() => openEditModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Edit</button>
+                          <button type="button" onClick={() => openCustomEmailModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Custom Mail</button>
+                          <button type="button" onClick={() => openCourierModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Courier</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          className={
+            orderViewMode === 'grid'
+              ? 'grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4'
+              : 'space-y-4'
+          }
+        >
+          {filteredOrders.map((order) => {
+            const isGrid = orderViewMode === 'grid';
+            const isDetail = orderViewMode === 'detail';
+            return (
+              <div
+                key={order.id}
+                className={`bg-white border border-[#E4D9C8] rounded-xl ${isGrid ? 'p-4' : 'p-5 sm:p-6'} space-y-4`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F3ECE1]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-tabular text-sm font-bold text-[#1F1A16]">
+                      {order.orderNumber}
+                    </span>
+                    <span className="text-sm font-semibold text-[#1F1A16]">{order.customerName}</span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded border font-semibold ${statusBadgeClasses(order.status)}`}>
+                      {ORDER_STATUS_LABELS[order.status]}
+                    </span>
+                    <span className="text-xs px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#6B5E52]">
+                      {order.paymentGatewayName || order.paymentMethod.toUpperCase()}
+                    </span>
+                    {order.source && order.source !== 'storefront' && (
+                      <span className="text-[11px] px-2 py-0.5 rounded bg-[#9A6F26]/10 text-[#7A241D] font-semibold uppercase">
+                        {order.source}
+                      </span>
+                    )}
+                    {(order.refundedAmount || 0) > 0 && (
+                      <span className="text-[11px] px-2 py-0.5 rounded bg-[#7A241D]/10 text-[#7A241D] font-semibold">
+                        Refunded {formatINR(order.refundedAmount || 0)}
+                      </span>
+                    )}
+                  </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#4A3F35]">
-                <div>
-                  <p className="text-[#8C7E70] mb-1">Delivery Address</p>
-                  <p>
-                    {order.address}, {order.city}
-                    {order.state ? `, ${order.state}` : ''} ({order.country || 'India'}) — {order.pinCode}
-                  </p>
-                  <p className="mt-1 text-[#6B5E52]">
-                    Phone: {order.phone} {order.email ? `· ${order.email}` : ''}
-                  </p>
-                  {order.gotraNote && (
-                    <p className="mt-1 text-[#7A241D]">
-                      <strong>Order Comment / Requirement:</strong> {order.gotraNote}
-                    </p>
-                  )}
-                  {(order.upiTransactionId || order.upiAppUsed || order.paymentGatewayId === 'upi_direct') && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[#1F1A16] flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#7A241D]" />
-                          BHIM UPI Verification:{' '}
-                          <span
-                            className={
-                              order.paymentVerificationStatus === 'verified'
-                                ? 'text-[#2E6F40]'
-                                : order.paymentVerificationStatus === 'rejected'
-                                  ? 'text-[#B91C1C]'
-                                  : 'text-[#9A6F26]'
-                            }
-                          >
-                            {order.paymentVerificationStatus === 'verified'
-                              ? 'Verified'
-                              : order.paymentVerificationStatus === 'rejected'
-                                ? 'Rejected'
-                                : 'Pending Verification (Within 24h)'}
-                          </span>
-                        </span>
-                        {canModifyOrders && order.paymentVerificationStatus !== 'verified' && (
-                          <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isGrid && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadAuthenticatedBlob(
+                              `/api/admin/orders/${order.id}/invoice.pdf`,
+                              token,
+                              `Invoice-${order.orderNumber}.pdf`,
+                              onError,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CDBEAA] bg-[#FAF7F2] hover:border-[#9A6F26] rounded cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#7A241D]" />
+                          <span>Invoice PDF</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busyId === `lbl-${order.id}`}
+                          onClick={() => void handlePreviewShippingLabel(order)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#CDBEAA] bg-white hover:border-[#9A6F26] rounded cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Label</span>
+                        </button>
+                      </>
+                    )}
+
+                    {canModifyOrders && (
+                      <>
+                        {order.email && (
+                          <>
                             <button
                               type="button"
-                              disabled={busyId === `upi-${order.id}`}
-                              onClick={() => void handleVerifyUpiPayment(order, 'verified')}
-                              className="px-2 py-1 text-[11px] font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
+                              onClick={() => openStatusEmailModal(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#9A6F26]/50 text-[#7A241D] bg-[#FFF8EB] hover:bg-[#F8EDCC] rounded cursor-pointer"
                             >
-                              Verify UPI
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>Send Status Email</span>
                             </button>
-                            {order.paymentVerificationStatus !== 'rejected' && (
+                            <button
+                              type="button"
+                              onClick={() => openCustomEmailModal(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                              <span>Custom Email</span>
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(order)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setNotesOrder(order)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5" />
+                          <span>Notes Log ({order.notes?.length || 0})</span>
+                        </button>
+
+                        {!isGrid && (
+                          <button
+                            type="button"
+                            disabled={busyId === `dup-${order.id}`}
+                            onClick={() => void handleDuplicateOrder(order)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Duplicate</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {canRefund && (order.refundedAmount || 0) < order.totalAmount && !isGrid && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRefundOrder(order);
+                          setRefundAmount(String(Math.max(1, order.totalAmount - (order.refundedAmount || 0))));
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#7A241D]/30 text-[#7A241D] bg-[#7A241D]/5 rounded cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Refund</span>
+                      </button>
+                    )}
+
+                    {order.email && !isGrid && (
+                      <button
+                        type="button"
+                        disabled={busyId === `rev-${order.id}`}
+                        onClick={() => void handleSendReviewVerificationEmail(order)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#2E6F40]/35 text-[#2E6F40] bg-[#2E6F40]/5 rounded cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>
+                          {busyId === `rev-${order.id}`
+                            ? 'Sending...'
+                            : order.reviewVerificationSentAt
+                              ? 'Resend Review Mail'
+                              : 'Review Mail'}
+                        </span>
+                      </button>
+                    )}
+
+                    {!order.shipment && !isGrid && (
+                      <button
+                        type="button"
+                        disabled={dispatchingOrderId === order.id}
+                        onClick={() => void onDispatchShiprocket(order.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#FAF7F2] bg-[#1F1A16] hover:bg-[#342B24] rounded cursor-pointer"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>{dispatchingOrderId === order.id ? 'Scheduling...' : 'Auto Shiprocket'}</span>
+                      </button>
+                    )}
+
+                    {canModifyOrders && (
+                      <button
+                        type="button"
+                        onClick={() => openCourierModal(order)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border border-[#9A6F26] text-[#7A241D] bg-[#F8F2E6] hover:bg-[#EFE2CB] rounded cursor-pointer"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>
+                          {order.shipment
+                            ? `${order.shipment.courierName}${order.shipment.awbCode ? ` (${order.shipment.awbCode})` : ''} · Swap`
+                            : 'Assign Courier'}
+                        </span>
+                      </button>
+                    )}
+
+                    {order.shipment && canModifyOrders && (
+                      <button
+                        type="button"
+                        disabled={busyId === `sync-${order.id}`}
+                        onClick={() => void handleSyncSingleTracking(order)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#2E6F40]/40 text-[#2E6F40] bg-[#2E6F40]/5 hover:bg-[#2E6F40]/15 rounded cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${busyId === `sync-${order.id}` ? 'animate-spin' : ''}`} />
+                        <span>{busyId === `sync-${order.id}` ? 'Syncing...' : 'Sync Courier'}</span>
+                      </button>
+                    )}
+
+                    <select
+                      value={order.status}
+                      onChange={(e) => void onOrderStatusChange(order.id, e.target.value as OrderStatus)}
+                      className="px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    >
+                      {ALL_ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ORDER_STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className={`grid grid-cols-1 ${isGrid ? '' : 'md:grid-cols-2'} gap-4 text-xs text-[#4A3F35]`}>
+                  <div>
+                    <p className="text-[#8C7E70] mb-1">Delivery Address &amp; Timestamp</p>
+                    <p>
+                      {order.address}, {order.city}
+                      {order.state ? `, ${order.state}` : ''} ({order.country || 'India'}) — {order.pinCode}
+                    </p>
+                    <p className="mt-1 text-[#6B5E52]">
+                      Phone: {order.phone} {order.email ? `· ${order.email}` : ''}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#8C7E70]">
+                      Created: {new Date(order.createdAt).toLocaleString()}
+                      {order.updatedAt ? ` · Updated: ${new Date(order.updatedAt).toLocaleString()}` : ''}
+                    </p>
+                    {order.gotraNote && (
+                      <p className="mt-1 text-[#7A241D]">
+                        <strong>Order Comment / Requirement:</strong> {order.gotraNote}
+                      </p>
+                    )}
+
+                    {/* BHIM UPI Verification, Reversal (Unverify / Reject / Unreject) & UTR Transaction Editor */}
+                    {(order.upiTransactionId || order.upiAppUsed || order.paymentGatewayId === 'upi_direct') && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16] flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-[#7A241D]" />
+                            BHIM UPI:{' '}
+                            <span
+                              className={
+                                order.paymentVerificationStatus === 'verified'
+                                  ? 'text-[#2E6F40]'
+                                  : order.paymentVerificationStatus === 'rejected'
+                                    ? 'text-[#B91C1C]'
+                                    : 'text-[#9A6F26]'
+                              }
+                            >
+                              {order.paymentVerificationStatus === 'verified'
+                                ? 'Verified'
+                                : order.paymentVerificationStatus === 'rejected'
+                                  ? 'Rejected'
+                                  : 'Pending Verification (Within 24h)'}
+                            </span>
+                          </span>
+                          {canModifyOrders && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {order.paymentVerificationStatus !== 'verified' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `upi-${order.id}`}
+                                  onClick={() => void handleVerifyUpiPayment(order, 'verified', {sendEmail: Boolean(order.email)})}
+                                  className="px-2 py-1 text-[11px] font-semibold text-white bg-[#2E6F40] rounded cursor-pointer"
+                                >
+                                  Verify UPI
+                                </button>
+                              )}
+                              {order.paymentVerificationStatus === 'verified' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `upi-${order.id}`}
+                                  onClick={() => void handleVerifyUpiPayment(order, 'pending_verification')}
+                                  className="px-2 py-1 text-[11px] font-semibold text-[#92400E] bg-[#FFF8EB] border border-[#DFC48C] rounded cursor-pointer"
+                                >
+                                  Unverify UPI
+                                </button>
+                              )}
+                              {order.paymentVerificationStatus !== 'rejected' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `upi-${order.id}`}
+                                  onClick={() => void handleVerifyUpiPayment(order, 'rejected', {sendEmail: Boolean(order.email)})}
+                                  className="px-2 py-1 text-[11px] font-semibold text-[#B91C1C] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                                >
+                                  Reject UPI
+                                </button>
+                              )}
+                              {order.paymentVerificationStatus === 'rejected' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `upi-${order.id}`}
+                                  onClick={() => void handleVerifyUpiPayment(order, 'pending_verification')}
+                                  className="px-2 py-1 text-[11px] font-semibold text-[#1D4ED8] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                                >
+                                  Unreject UPI
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingUpiOrderId === order.id) {
+                                    setEditingUpiOrderId('');
+                                  } else {
+                                    setEditingUpiOrderId(order.id);
+                                    setEditUpiTxnId(order.upiTransactionId || '');
+                                    setEditUpiApp(order.upiAppUsed || 'BHIM UPI');
+                                    setEditUpiEmailCustomer(false);
+                                  }
+                                }}
+                                className="px-2 py-1 text-[11px] font-semibold text-[#1F1A16] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                              >
+                                {editingUpiOrderId === order.id ? 'Close UTR Edit' : 'Edit UTR / Txn ID'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#4A3F35]">
+                          {order.upiAppUsed ? `App: ${order.upiAppUsed} · ` : ''}
+                          UTR / Txn ID:{' '}
+                          <span className="font-mono-tabular font-semibold">
+                            {order.upiTransactionId || 'Not submitted'}
+                          </span>
+                        </p>
+                        {editingUpiOrderId === order.id && (
+                          <div className="pt-2 border-t border-[#E4D9C8] space-y-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                value={editUpiTxnId}
+                                onChange={(e) => setEditUpiTxnId(e.target.value)}
+                                placeholder="Correct UTR / Transaction ID"
+                                className="px-2.5 py-1.5 text-[11px] font-mono-tabular border border-[#CDBEAA] rounded bg-white"
+                              />
+                              <input
+                                value={editUpiApp}
+                                onChange={(e) => setEditUpiApp(e.target.value)}
+                                placeholder="UPI App (GPay, PhonePe, Paytm...)"
+                                className="px-2.5 py-1.5 text-[11px] border border-[#CDBEAA] rounded bg-white"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              {order.email ? (
+                                <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={editUpiEmailCustomer}
+                                    onChange={(e) => setEditUpiEmailCustomer(e.target.checked)}
+                                    className="accent-[#7A241D]"
+                                  />
+                                  <span>Email UPI update if verified/rejected</span>
+                                </label>
+                              ) : (
+                                <span />
+                              )}
                               <button
                                 type="button"
                                 disabled={busyId === `upi-${order.id}`}
-                                onClick={() => void handleVerifyUpiPayment(order, 'rejected')}
-                                className="px-2 py-1 text-[11px] font-semibold text-[#7A241D] bg-white border border-[#E4D9C8] rounded cursor-pointer"
+                                onClick={() => void handleSaveUpiTransactionEdit(order)}
+                                className="px-3 py-1 text-[11px] font-semibold text-white bg-[#1F1A16] rounded cursor-pointer"
                               >
-                                Reject
+                                Save UTR Change
                               </button>
-                            )}
+                            </div>
                           </div>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#4A3F35]">
-                        {order.upiAppUsed ? `App: ${order.upiAppUsed} · ` : ''}
-                        UTR / Txn ID:{' '}
-                        <span className="font-mono-tabular font-semibold">
-                          {order.upiTransactionId || 'Not submitted'}
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                  {order.shippingZoneName && (
-                    <p className="mt-1 text-[#6B5E52]">
-                      Zone: {order.shippingZoneName} · Shipping: {formatINR(order.shippingFee)}
-                      {order.taxBreakdownLabel ? ` · ${order.taxBreakdownLabel}` : ''}
-                    </p>
-                  )}
-                </div>
+                    )}
 
-                <div>
-                  <p className="text-[#8C7E70] mb-1">Items ({order.items.length})</p>
-                  <ul className="space-y-1">
-                    {order.items.map((item, idx) => (
-                      <li key={`${item.sku}-${idx}`} className="flex justify-between">
-                        <span>
-                          {item.productName} ({item.variantLabel}) × {item.quantity}
-                        </span>
-                        <span className="tabular-nums font-medium">
-                          {item.isFreeGift ? 'FREE' : formatINR(item.lineTotal)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {(order.couponCode || (order.taxAmount || 0) > 0) && (
-                    <div className="mt-2 pt-1.5 border-t border-dashed border-[#E4D9C8] space-y-0.5 text-[11px] text-[#6B5E52]">
-                      {order.couponCode && (
-                        <div className="flex justify-between text-[#2E6F40]">
-                          <span>Coupon ({order.couponCode})</span>
-                          <span>-{formatINR(order.couponDiscount || 0)}</span>
+                    {order.shipment && (
+                      <div className="mt-2 p-2 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] space-y-0.5">
+                        <div className="font-semibold text-[#1F1A16]">
+                          Courier: {order.shipment.courierName} · AWB:{' '}
+                          <span className="font-mono-tabular">{order.shipment.awbCode}</span>
                         </div>
-                      )}
-                      {(order.taxAmount || 0) > 0 && (
-                        <div className="flex justify-between">
-                          <span>Tax / GST Included or Added</span>
-                          <span>{formatINR(order.taxAmount || 0)}</span>
+                        {order.shipment.lastSyncSummary && (
+                          <div className="text-[#6B5E52]">
+                            Last Sync: {order.shipment.lastSyncSummary}
+                            {order.shipment.lastSyncedAt
+                              ? ` (${new Date(order.shipment.lastSyncedAt).toLocaleString()})`
+                              : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {order.shippingZoneName && (
+                      <p className="mt-1 text-[#6B5E52]">
+                        Zone: {order.shippingZoneName} · Shipping: {formatINR(order.shippingFee)}
+                        {order.taxBreakdownLabel ? ` · ${order.taxBreakdownLabel}` : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-[#8C7E70] mb-1">Items ({order.items.length})</p>
+                    <ul className="space-y-1">
+                      {order.items.map((item, idx) => (
+                        <li key={`${item.sku}-${idx}`} className="flex justify-between">
+                          <span>
+                            {item.productName} ({item.variantLabel}) × {item.quantity}
+                          </span>
+                          <span className="tabular-nums font-medium">
+                            {item.isFreeGift ? 'FREE' : formatINR(item.lineTotal)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {(order.couponCode || (order.taxAmount || 0) > 0) && (
+                      <div className="mt-2 pt-1.5 border-t border-dashed border-[#E4D9C8] space-y-0.5 text-[11px] text-[#6B5E52]">
+                        {order.couponCode && (
+                          <div className="flex justify-between text-[#2E6F40]">
+                            <span>Coupon ({order.couponCode})</span>
+                            <span>-{formatINR(order.couponDiscount || 0)}</span>
+                          </div>
+                        )}
+                        {(order.taxAmount || 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>Tax / GST Included or Added</span>
+                            <span>{formatINR(order.taxAmount || 0)}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <p className="mt-2 pt-2 border-t border-[#F3ECE1] flex justify-between font-bold text-sm text-[#1F1A16] tabular-nums">
+                      <span>Total ({order.displayCurrency || 'INR'} view)</span>
+                      <span>{formatINR(order.totalAmount)}</span>
+                    </p>
+
+                    {(isDetail || !isGrid) && (order.notes || []).length > 0 && (
+                      <div className="mt-3 p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between font-semibold text-[#1F1A16]">
+                          <span>Recent Audit Log ({order.notes!.length})</span>
+                          <button
+                            type="button"
+                            onClick={() => setNotesOrder(order)}
+                            className="text-[#7A241D] hover:underline cursor-pointer"
+                          >
+                            View Full Log
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  )}
-                  <p className="mt-2 pt-2 border-t border-[#F3ECE1] flex justify-between font-bold text-sm text-[#1F1A16] tabular-nums">
-                    <span>Total ({order.displayCurrency || 'INR'} view)</span>
-                    <span>{formatINR(order.totalAmount)}</span>
-                  </p>
+                        {order.notes!.slice(0, 2).map((n) => (
+                          <div key={n.id} className="text-[#4A3F35]">
+                            <span className="text-[#8C7E70] font-mono-tabular">
+                              [{new Date(n.createdAt).toLocaleString()}]
+                            </span>{' '}
+                            <strong>{n.author}:</strong> {n.message}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Manual Status Email Modal */}
+      {statusEmailModalOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleSendStatusEmail} className="bg-white border border-[#E4D9C8] rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Send Status Email — {statusEmailModalOrder.orderNumber}
+              </h3>
+              <button type="button" onClick={() => setStatusEmailModalOrder(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          ))}
+            <p className="text-xs text-[#6B5E52]">
+              Sends the formatted Product Table email (with embedded product thumbnails, never linked to the website) + your custom Email Header &amp; Footer to <strong>{statusEmailModalOrder.email}</strong>.
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Email Status Template *</label>
+                <select
+                  value={statusEmailTarget}
+                  onChange={(e) => setStatusEmailTarget(e.target.value as OrderStatus)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  {ALL_ORDER_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {ORDER_STATUS_LABELS[st]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={statusEmailAlsoUpdateOrder}
+                  onChange={(e) => setStatusEmailAlsoUpdateOrder(e.target.checked)}
+                  className="accent-[#7A241D]"
+                />
+                <span>Also update order status to &ldquo;{ORDER_STATUS_LABELS[statusEmailTarget]}&rdquo;</span>
+              </label>
+              <div>
+                <label className="block font-semibold mb-1">Optional Note Inside Email</label>
+                <textarea
+                  rows={3}
+                  value={statusEmailNote}
+                  onChange={(e) => setStatusEmailNote(e.target.value)}
+                  placeholder="Optional message (e.g. reason for hold, refund UTR, or courier pickup timing)..."
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setStatusEmailModalOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#CDBEAA] rounded cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={sendingStatusEmail} className="px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] rounded cursor-pointer">
+                {sendingStatusEmail ? 'Sending...' : 'Send Status Email'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Custom Order Email Modal */}
+      {customEmailOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleSendCustomOrderEmail} className="bg-white border border-[#E4D9C8] rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Send Custom Email — {customEmailOrder.orderNumber}
+              </h3>
+              <button type="button" onClick={() => setCustomEmailOrder(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#6B5E52]">
+              Recipient: <strong>{customEmailOrder.email}</strong> (automatically logged in Order Notes)
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Subject *</label>
+                <input
+                  required
+                  value={customEmailSubject}
+                  onChange={(e) => setCustomEmailSubject(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Message *</label>
+                <textarea
+                  required
+                  rows={5}
+                  value={customEmailMessage}
+                  onChange={(e) => setCustomEmailMessage(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={customEmailIncludeTable}
+                  onChange={(e) => setCustomEmailIncludeTable(e.target.checked)}
+                  className="accent-[#7A241D]"
+                />
+                <span>Include itemized product table with embedded thumbnails</span>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCustomEmailOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#CDBEAA] rounded cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={sendingCustomEmail} className="px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] rounded cursor-pointer">
+                {sendingCustomEmail ? 'Sending...' : 'Send Custom Email'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -1083,11 +1873,11 @@ export function OrdersExtendedManager({
               <div>
                 <label className="block text-[10px] text-[#6B5E52] mb-0.5">Status</label>
                 <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as OrderStatus)} className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]">
-                  <option value="processing">Processing</option>
-                  <option value="shipped">Shipped</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="refunded">Refunded</option>
-                  <option value="cancelled">Cancelled</option>
+                  {ALL_ORDER_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {ORDER_STATUS_LABELS[st]}
+                    </option>
+                  ))}
                 </select>
               </div>
               <input value={editCustomerName} onChange={(e) => setEditCustomerName(e.target.value)} placeholder="Customer Name" className="px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]" />
@@ -1167,11 +1957,11 @@ export function OrdersExtendedManager({
                     onChange={(e) => setCourierStatus(e.target.value as OrderStatus)}
                     className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                   >
-                    <option value="processing">Processing</option>
-                    <option value="shipped">Shipped</option>
-                    <option value="delivered">Delivered</option>
-                    <option value="cancelled">Cancelled</option>
-                    <option value="refunded">Refunded</option>
+                    {ALL_ORDER_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {ORDER_STATUS_LABELS[st]}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1304,35 +2094,53 @@ export function OrdersExtendedManager({
         </div>
       )}
 
-      {/* Order Notes Modal */}
-      {notesOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
-              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
-                Order Notes — {notesOrder.orderNumber}
-              </h3>
-              <button type="button" onClick={() => setNotesOrder(null)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="max-h-56 overflow-y-auto space-y-2">
-              {(notesOrder.notes || []).length === 0 ? (
-                <p className="text-xs text-[#6B5E52]">No notes added yet.</p>
-              ) : (
-                (notesOrder.notes || []).map((n) => (
-                  <div key={n.id} className="p-2.5 rounded border border-[#E4D9C8] bg-[#FAF7F2] text-xs">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-semibold text-[#1F1A16]">
-                        {n.author} ({n.visibility === 'customer' ? 'Customer Visible' : 'Private Admin Note'})
-                      </span>
-                      <span className="text-[11px] text-[#6B5E52]">{new Date(n.createdAt).toLocaleString()}</span>
+      {/* Order Notes & Full Audit Timeline Modal */}
+      {notesOrder && (() => {
+        const liveNotesOrder = orders.find((o) => o.id === notesOrder.id) || notesOrder;
+        const notesList = liveNotesOrder.notes || [];
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-xl w-full p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+                <div>
+                  <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                    Order Notes &amp; Audit Log — {liveNotesOrder.orderNumber}
+                  </h3>
+                  <p className="text-[11px] text-[#6B5E52]">
+                    All status updates, courier API syncs, UPI verification/UTR changes, edits &amp; sent emails are captured automatically with date &amp; time.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setNotesOrder(null)} className="p-1 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto space-y-2">
+                {notesList.length === 0 ? (
+                  <p className="text-xs text-[#6B5E52]">No audit events or notes recorded yet.</p>
+                ) : (
+                  notesList.map((n) => (
+                    <div key={n.id} className="p-2.5 rounded border border-[#E4D9C8] bg-[#FAF7F2] text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[#1F1A16]">{n.author}</span>
+                          {n.eventType && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded bg-[#7A241D]/10 text-[#7A241D]">
+                              {n.eventType.replace(/_/g, ' ')}
+                            </span>
+                          )}
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#E4D9C8] text-[#6B5E52]">
+                            {n.visibility === 'customer' ? 'Customer Visible' : 'Private Audit'}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono-tabular text-[#6B5E52]">
+                          {new Date(n.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-[#4A3F35]">{n.message}</p>
                     </div>
-                    <p className="text-[#4A3F35]">{n.message}</p>
-                  </div>
-                ))
-              )}
-            </div>
+                  ))
+                )}
+              </div>
             <form onSubmit={handleAddOrderNote} className="space-y-2.5 text-xs border-t border-[#F3ECE1] pt-3">
               <select
                 value={noteVisibility}
@@ -1361,7 +2169,8 @@ export function OrdersExtendedManager({
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Shipping Label Print Modal (No window.open) */}
       {labelPreviewHtml && (

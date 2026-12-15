@@ -729,3 +729,47 @@ export function tUi(lang: string, key: string): string {
   const dict = UI_TRANSLATIONS[lang] || UI_TRANSLATIONS.en;
   return dict[key] || UI_TRANSLATIONS.en[key] || key;
 }
+
+export function formatUnifiedSlugPermalink(slug?: string, customPermalink?: string): string {
+  const cp = (customPermalink || '').trim();
+  if (cp) return cp;
+  return slug || '';
+}
+
+export function parseUnifiedSlugPermalink(
+  rawInput: string,
+  prevSlug = '',
+): {slug: string; customPermalink: string} {
+  const raw = rawInput || '';
+  if (raw.includes('/')) {
+    const cleaned = raw
+      .trim()
+      .replace(/^https?:\/\/[^/]+/i, '')
+      .replace(/[^a-zA-Z0-9/_-]+/g, '-')
+      .replace(/\/+/g, '/');
+    const normalizedPath = cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+    const lastSeg = normalizedPath
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .pop();
+    const derivedSlug = lastSeg
+      ? lastSeg.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/(^-|-$)/g, '')
+      : prevSlug;
+    return {
+      slug: derivedSlug || prevSlug,
+      customPermalink: normalizedPath,
+    };
+  }
+  const cleanSlug = raw
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+/g, '');
+  return {
+    slug: cleanSlug,
+    customPermalink: '',
+  };
+}
+

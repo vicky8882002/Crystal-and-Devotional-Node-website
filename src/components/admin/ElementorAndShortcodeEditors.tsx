@@ -329,7 +329,7 @@ export function ElementorSectionsBuilder({
           <div className="flex items-center gap-2">
             <LayoutGrid className="w-4 h-4 text-[#7A241D]" />
             <span className="font-semibold text-[#1F1A16]">
-              Visual Elementor Block Builder · Sections 1–8 ({sections.length} active)
+              Visual Column Block Builder · Sections 1–8 ({sections.length} active)
             </span>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -369,7 +369,7 @@ export function ElementorSectionsBuilder({
 
       {sections.length === 0 && (
         <div className="p-6 border border-dashed border-[#CDBEAA] rounded-lg text-center text-[#6B5E52]">
-          No visual Elementor sections yet. Click Section 1 through Section 8 above to design multi-column grids (1–8 cols), headings, icon buttons, product grids, or embedded videos.
+          No visual sections yet. Click Section 1 through Section 8 above to design multi-column grids (1–8 cols), headings, icon buttons, product grids, or embedded videos.
         </div>
       )}
 

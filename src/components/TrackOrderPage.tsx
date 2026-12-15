@@ -33,18 +33,12 @@ export function TrackOrderPage() {
     }
   }
 
-  const steps = ['processing', 'shipped', 'delivered'] as const;
   const activeIndex = trackedOrder
-    ? Math.max(
-        0,
-        steps.indexOf(
-          trackedOrder.status === 'cancelled' ||
-            trackedOrder.status === 'refunded' ||
-            trackedOrder.status === 'failed'
-            ? 'processing'
-            : trackedOrder.status,
-        ),
-      )
+    ? trackedOrder.status === 'delivered'
+      ? 2
+      : trackedOrder.status === 'shipped'
+        ? 1
+        : 0
     : 0;
 
   return (

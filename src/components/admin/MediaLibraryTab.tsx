@@ -1,23 +1,157 @@
-import {type ChangeEvent, type FormEvent, useCallback, useEffect, useState} from 'react';
 import {
   Archive,
   Check,
   Copy,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
+  FileText,
   Film,
   Image as ImageIcon,
+  Layers,
+  LayoutGrid,
   Link2,
+  List as ListIcon,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import {type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import type {MediaAssetItem} from '../../lib/storeTypes';
 import {readFileAsDataUrlSafe} from '../../lib/safeFileRead';
 import {ResilientImage} from '../ResilientImage';
+
+type MediaFilterType = 'all' | 'image' | 'gif' | 'video' | 'document';
+type MediaViewMode = 'grid' | 'list';
+
+interface DuplicateGroupItem extends MediaAssetItem {
+  inUse: boolean;
+  isPrimary: boolean;
+}
+
+interface DuplicateGroup {
+  groupKey: string;
+  reason: 'identical_content' | 'same_url' | 'same_filename_size';
+  primaryId: string;
+  primaryUrl: string;
+  duplicateIds: string[];
+  reclaimableBytes: number;
+  items: DuplicateGroupItem[];
+}
+
+function getFileExtension(item: Pick<MediaAssetItem, 'fileExt' | 'filename' | 'url' | 'mimeType'>): string {
+  if (item.fileExt) return item.fileExt.toLowerCase();
+  const raw = (item.filename || item.url || '').split('?')[0].split('#')[0];
+  const m = /\.([a-z0-9]+)$/i.exec(raw);
+  if (m) return m[1].toLowerCase();
+  if (item.mimeType?.includes('gif')) return 'gif';
+  if (item.mimeType?.includes('png')) return 'png';
+  if (item.mimeType?.includes('webp')) return 'webp';
+  if (item.mimeType?.includes('svg')) return 'svg';
+  if (item.mimeType?.includes('jpeg')) return 'jpg';
+  if (item.mimeType?.includes('mp4')) return 'mp4';
+  if (item.mimeType?.includes('webm')) return 'webm';
+  if (item.mimeType?.includes('pdf')) return 'pdf';
+  return '';
+}
+
+function isGifAsset(item: MediaAssetItem): boolean {
+  const ext = getFileExtension(item);
+  return ext === 'gif' || (item.mimeType || '').toLowerCase().includes('gif');
+}
+
+function formatBytesCompact(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function MediaThumbnail({
+  item,
+  compact = false,
+}: {
+  item: MediaAssetItem;
+  compact?: boolean;
+}) {
+  const ext = getFileExtension(item).toUpperCase();
+  const isGif = isGifAsset(item);
+
+  if (item.mediaType === 'video') {
+    if (compact) {
+      return (
+        <div className="w-full h-full flex flex-col items-center justify-center bg-[#F4ECE0] text-[#7A241D]">
+          <Film className="w-5 h-5" />
+          <span className="text-[9px] font-bold uppercase mt-0.5">{ext || 'VID'}</span>
+        </div>
+      );
+    }
+    return (
+      <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#1F1A16] text-white overflow-hidden">
+        <video
+          src={item.url}
+          muted
+          playsInline
+          preload="metadata"
+          className="w-full h-full object-contain opacity-85"
+        />
+        <span className="absolute top-2 right-2 px-1.5 py-0.5 text-[10px] font-bold rounded bg-black/75 text-white uppercase">
+          {ext || 'VIDEO'}
+        </span>
+      </div>
+    );
+  }
+
+  if (item.mediaType === 'document') {
+    const isSpreadsheet = ext === 'XLS' || ext === 'XLSX' || ext === 'CSV';
+    return (
+      <div
+        className={`w-full h-full flex flex-col items-center justify-center gap-1 ${
+          isSpreadsheet ? 'bg-[#EDF7F0] text-[#2E6F40]' : 'bg-[#F5EFE6] text-[#7A241D]'
+        } px-2 text-center`}
+      >
+        {isSpreadsheet ? (
+          <FileSpreadsheet className={compact ? 'w-5 h-5' : 'w-9 h-9'} />
+        ) : (
+          <FileText className={compact ? 'w-5 h-5' : 'w-9 h-9'} />
+        )}
+        <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/80 border border-black/10">
+          {ext || 'DOC'}
+        </span>
+        {!compact && (
+          <span className="text-[11px] font-medium text-[#1F1A16] line-clamp-2">
+            {item.title || item.filename}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full flex items-center justify-center bg-[#FAF7F2]">
+      <ResilientImage
+        src={item.url}
+        alt={item.altText || item.title}
+        loading="lazy"
+        className="store-fit-frame max-w-full max-h-full object-contain"
+      />
+      {!compact && (isGif || ext) && (
+        <span
+          className={`absolute top-2 right-2 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded shadow-sm ${
+            isGif ? 'bg-[#7A241D] text-white' : 'bg-white/90 text-[#4A3F35] border border-[#E4D9C8]'
+          }`}
+        >
+          {ext || 'IMG'}
+        </span>
+      )}
+    </div>
+  );
+}
 
 interface MediaLibraryTabProps {
   token: string;
@@ -37,7 +171,35 @@ export function MediaLibraryTab({
   const [items, setItems] = useState<MediaAssetItem[]>(initialItems || []);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [filterType, setFilterType] = useState<'all' | 'image' | 'video'>('all');
+  const [scanningStore, setScanningStore] = useState(false);
+
+  const [viewMode, setViewMode] = useState<MediaViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_media_view_mode');
+      return saved === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+
+  const [filterType, setFilterType] = useState<MediaFilterType>(() => {
+    try {
+      const saved = localStorage.getItem('advitya_media_filter');
+      if (
+        saved === 'all' ||
+        saved === 'image' ||
+        saved === 'gif' ||
+        saved === 'video' ||
+        saved === 'document'
+      ) {
+        return saved;
+      }
+      return 'all';
+    } catch {
+      return 'all';
+    }
+  });
+
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<MediaAssetItem | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -45,9 +207,20 @@ export function MediaLibraryTab({
   const [editFolder, setEditFolder] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const [dupPanelOpen, setDupPanelOpen] = useState(false);
+  const [dupLoading, setDupLoading] = useState(false);
+  const [dupGroups, setDupGroups] = useState<DuplicateGroup[]>([]);
+  const [dupTotalCount, setDupTotalCount] = useState(0);
+  const [dupReclaimableBytes, setDupReclaimableBytes] = useState(0);
+  const [dupSelectedIds, setDupSelectedIds] = useState<string[]>([]);
+  const [cleaningDups, setCleaningDups] = useState(false);
+
   const [extUrl, setExtUrl] = useState('');
   const [extTitle, setExtTitle] = useState('');
-  const [extType, setExtType] = useState<'image' | 'video'>('image');
+  const [extType, setExtType] = useState<'image' | 'video' | 'document'>('image');
   const [addingExt, setAddingExt] = useState(false);
 
   const [vaultInfo, setVaultInfo] = useState<{
@@ -58,6 +231,30 @@ export function MediaLibraryTab({
   const [restoringVault, setRestoringVault] = useState(false);
   const [exportingZip, setExportingZip] = useState(false);
   const [importingZip, setImportingZip] = useState(false);
+
+  // Refs keep callbacks stable so loadMedia never causes an infinite reload loop
+  const onMediaUpdatedRef = useRef(onMediaUpdated);
+  onMediaUpdatedRef.current = onMediaUpdated;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onFeedbackRef = useRef(onFeedback);
+  onFeedbackRef.current = onFeedback;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_media_view_mode', viewMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('advitya_media_filter', filterType);
+    } catch {
+      // ignore storage errors
+    }
+  }, [filterType]);
 
   const loadMedia = useCallback(async () => {
     setLoading(true);
@@ -81,14 +278,16 @@ export function MediaLibraryTab({
             uploadsIsInsideRepo: Boolean(data.uploadsIsInsideRepo),
           });
         }
-        onMediaUpdated?.(list);
+        onMediaUpdatedRef.current?.(list);
+      } else {
+        onErrorRef.current('Could not load Media Library from server.');
       }
     } catch {
-      onError('Could not load Media Library from server.');
+      onErrorRef.current('Could not load Media Library from server.');
     } finally {
       setLoading(false);
     }
-  }, [token, onMediaUpdated, onError]);
+  }, [token]);
 
   useEffect(() => {
     void loadMedia();
@@ -105,12 +304,21 @@ export function MediaLibraryTab({
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     setUploading(true);
-    onError('');
+    onErrorRef.current('');
     let uploadedCount = 0;
     try {
       for (const file of files) {
-        const isVideo = file.type.startsWith('video/');
-        const dataBase64 = await readFileAsDataUrlSafe(file, isVideo ? 20 : 5);
+        const lower = file.name.toLowerCase();
+        const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/.test(lower);
+        const isDoc =
+          /\.(pdf|doc|docx|xls|xlsx|csv|txt)$/.test(lower) ||
+          file.type.includes('pdf') ||
+          file.type.includes('word') ||
+          file.type.includes('excel') ||
+          file.type.includes('spreadsheet') ||
+          file.type.startsWith('text/');
+        const maxMb = isVideo || isDoc ? 20 : 10;
+        const dataBase64 = await readFileAsDataUrlSafe(file, maxMb);
         const res = await fetch('/api/admin/upload', {
           method: 'POST',
           headers: {
@@ -121,7 +329,7 @@ export function MediaLibraryTab({
             filename: file.name,
             dataBase64,
             title: file.name.replace(/\.[^.]+$/, ''),
-            folder: isVideo ? 'videos' : 'uploads',
+            folder: isVideo ? 'videos' : isDoc ? 'documents' : 'uploads',
           }),
         });
         const data = (await res.json()) as {mediaItem?: MediaAssetItem; error?: string};
@@ -131,12 +339,44 @@ export function MediaLibraryTab({
         uploadedCount += 1;
       }
       await loadMedia();
-      onFeedback(`Uploaded ${uploadedCount} media file(s) to Media Library & database.`);
+      onFeedbackRef.current(`Uploaded ${uploadedCount} file(s) to Media Library & database vault.`);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Media upload failed.');
+      onErrorRef.current(err instanceof Error ? err.message : 'Media upload failed.');
     } finally {
       setUploading(false);
       e.target.value = '';
+    }
+  }
+
+  async function handleScanStoreAssets() {
+    setScanningStore(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch('/api/admin/media/sync-store', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        addedCount?: number;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Could not scan store assets.');
+        return;
+      }
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdatedRef.current?.(data.media);
+      }
+      await loadMedia();
+      onFeedbackRef.current(
+        `Scanned store & uploads: ${data.addedCount || 0} new asset(s) added to Media Library.`,
+      );
+    } catch {
+      onErrorRef.current('Network error while scanning store media.');
+    } finally {
+      setScanningStore(false);
     }
   }
 
@@ -144,7 +384,7 @@ export function MediaLibraryTab({
     e.preventDefault();
     if (!extUrl.trim()) return;
     setAddingExt(true);
-    onError('');
+    onErrorRef.current('');
     try {
       const res = await fetch('/api/admin/media', {
         method: 'POST',
@@ -161,15 +401,15 @@ export function MediaLibraryTab({
       });
       const data = (await res.json()) as {media?: MediaAssetItem[]; error?: string};
       if (!res.ok) {
-        onError(data.error || 'Could not register external media URL.');
+        onErrorRef.current(data.error || 'Could not register external media URL.');
         return;
       }
       const list = Array.isArray(data.media) ? data.media : [];
       setItems(list);
-      onMediaUpdated?.(list);
+      onMediaUpdatedRef.current?.(list);
       setExtUrl('');
       setExtTitle('');
-      onFeedback('Media URL saved to Media Library database.');
+      onFeedbackRef.current('Media URL saved to Media Library database.');
     } finally {
       setAddingExt(false);
     }
@@ -179,7 +419,7 @@ export function MediaLibraryTab({
     e.preventDefault();
     if (!selected) return;
     setSavingMeta(true);
-    onError('');
+    onErrorRef.current('');
     try {
       const res = await fetch(`/api/admin/media/${encodeURIComponent(selected.id)}`, {
         method: 'PATCH',
@@ -199,21 +439,21 @@ export function MediaLibraryTab({
         error?: string;
       };
       if (!res.ok) {
-        onError(data.error || 'Failed to update media details.');
+        onErrorRef.current(data.error || 'Failed to update media details.');
         return;
       }
       const list = Array.isArray(data.media) ? data.media : items;
       setItems(list);
-      onMediaUpdated?.(list);
+      onMediaUpdatedRef.current?.(list);
       if (data.mediaItem) setSelected(data.mediaItem);
-      onFeedback('Media title & alt text updated.');
+      onFeedbackRef.current('Media title & alt text updated.');
     } finally {
       setSavingMeta(false);
     }
   }
 
   async function handleDelete(item: MediaAssetItem) {
-    onError('');
+    onErrorRef.current('');
     try {
       const res = await fetch(`/api/admin/media/${encodeURIComponent(item.id)}`, {
         method: 'DELETE',
@@ -221,29 +461,159 @@ export function MediaLibraryTab({
       });
       const data = (await res.json()) as {media?: MediaAssetItem[]; error?: string};
       if (!res.ok) {
-        onError(data.error || 'Failed to delete media asset.');
+        onErrorRef.current(data.error || 'Failed to delete media asset.');
         return;
       }
       const list = Array.isArray(data.media) ? data.media : items.filter((m) => m.id !== item.id);
       setItems(list);
-      onMediaUpdated?.(list);
+      onMediaUpdatedRef.current?.(list);
+      setSelectedIds((prev) => prev.filter((id) => id !== item.id));
       if (selected?.id === item.id) setSelected(null);
-      onFeedback(`Removed "${item.title}" from Media Library.`);
+      onFeedbackRef.current(`Deleted "${item.title || item.filename}" from Media Library & uploads.`);
     } catch {
-      onError('Could not remove media asset.');
+      onErrorRef.current('Could not remove media asset.');
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch('/api/admin/media/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ids: selectedIds, purgeFiles: true}),
+      });
+      const data = (await res.json()) as {
+        deletedCount?: number;
+        purgedFilesCount?: number;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Bulk delete failed.');
+        return;
+      }
+      const list = Array.isArray(data.media)
+        ? data.media
+        : items.filter((m) => !selectedIds.includes(m.id));
+      setItems(list);
+      onMediaUpdatedRef.current?.(list);
+      if (selected && selectedIds.includes(selected.id)) setSelected(null);
+      setSelectedIds([]);
+      onFeedbackRef.current(
+        `Bulk deleted ${data.deletedCount || 0} media item(s) (${data.purgedFilesCount || 0} unreferenced upload file(s) purged).`,
+      );
+      if (dupPanelOpen) {
+        void loadDuplicates();
+      }
+    } catch {
+      onErrorRef.current('Network error during bulk delete.');
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
+  const loadDuplicates = useCallback(async () => {
+    setDupLoading(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch('/api/admin/media/duplicates', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        groups?: DuplicateGroup[];
+        totalDuplicateCount?: number;
+        reclaimableBytes?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Could not scan for duplicate media.');
+        return;
+      }
+      const groups = Array.isArray(data.groups) ? data.groups : [];
+      setDupGroups(groups);
+      setDupTotalCount(Number(data.totalDuplicateCount || 0));
+      setDupReclaimableBytes(Number(data.reclaimableBytes || 0));
+      setDupSelectedIds(groups.flatMap((g) => g.duplicateIds));
+    } catch {
+      onErrorRef.current('Network error while scanning for duplicate images/files.');
+    } finally {
+      setDupLoading(false);
+    }
+  }, [token]);
+
+  async function handleOpenDuplicates() {
+    setDupPanelOpen(true);
+    await loadDuplicates();
+  }
+
+  async function handleDeleteSelectedDuplicates() {
+    if (dupSelectedIds.length === 0) return;
+    setCleaningDups(true);
+    onErrorRef.current('');
+    try {
+      const remapToUrlById: Record<string, string> = {};
+      for (const group of dupGroups) {
+        for (const item of group.items) {
+          if (dupSelectedIds.includes(item.id) && group.primaryUrl && item.url !== group.primaryUrl) {
+            remapToUrlById[item.id] = group.primaryUrl;
+          }
+        }
+      }
+      const res = await fetch('/api/admin/media/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ids: dupSelectedIds,
+          purgeFiles: true,
+          remapToUrlById,
+        }),
+      });
+      const data = (await res.json()) as {
+        deletedCount?: number;
+        purgedFilesCount?: number;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Duplicate cleanup failed.');
+        return;
+      }
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdatedRef.current?.(data.media);
+      }
+      if (selected && dupSelectedIds.includes(selected.id)) setSelected(null);
+      setSelectedIds((prev) => prev.filter((id) => !dupSelectedIds.includes(id)));
+      onFeedbackRef.current(
+        `Cleaned ${data.deletedCount || 0} duplicate media entry(ies), purged ${data.purgedFilesCount || 0} duplicate upload file(s), and preserved all store links.`,
+      );
+      await loadDuplicates();
+    } catch {
+      onErrorRef.current('Network error while deleting duplicates.');
+    } finally {
+      setCleaningDups(false);
     }
   }
 
   function handleCopyUrl(url: string) {
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(url);
-      onFeedback(`Copied media URL: ${url}`);
+      onFeedbackRef.current(`Copied media URL: ${url}`);
     }
   }
 
   async function handleRestoreFromVault() {
     setRestoringVault(true);
-    onError('');
+    onErrorRef.current('');
     try {
       const res = await fetch('/api/admin/media/restore-from-vault', {
         method: 'POST',
@@ -257,19 +627,19 @@ export function MediaLibraryTab({
         error?: string;
       };
       if (!res.ok) {
-        onError(data.error || 'Could not restore files from Media Vault.');
+        onErrorRef.current(data.error || 'Could not restore files from Media Vault.');
         return;
       }
       if (Array.isArray(data.media)) {
         setItems(data.media);
-        onMediaUpdated?.(data.media);
+        onMediaUpdatedRef.current?.(data.media);
       }
       await loadMedia();
-      onFeedback(
+      onFeedbackRef.current(
         `Vault synced: ${data.totalVaultFiles || 0} binary file(s) protected in DB, ${data.restoredToDisk || 0} file(s) restored to disk.`,
       );
     } catch {
-      onError('Network error while restoring files from Media Vault.');
+      onErrorRef.current('Network error while restoring files from Media Vault.');
     } finally {
       setRestoringVault(false);
     }
@@ -277,14 +647,14 @@ export function MediaLibraryTab({
 
   async function handleExportMediaZip() {
     setExportingZip(true);
-    onError('');
+    onErrorRef.current('');
     try {
       const res = await fetch('/api/admin/media/export-zip', {
         headers: {Authorization: `Bearer ${token}`},
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as {error?: string};
-        onError(data.error || 'Could not export Media Vault archive.');
+        onErrorRef.current(data.error || 'Could not export Media Vault archive.');
         return;
       }
       const blob = await res.blob();
@@ -296,9 +666,9 @@ export function MediaLibraryTab({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      onFeedback('Downloaded complete Media Vault (.zip) with all uploaded files.');
+      onFeedbackRef.current('Downloaded complete Media Vault (.zip) with all uploaded files.');
     } catch {
-      onError('Could not download Media Vault (.zip).');
+      onErrorRef.current('Could not download Media Vault (.zip).');
     } finally {
       setExportingZip(false);
     }
@@ -308,7 +678,7 @@ export function MediaLibraryTab({
     const file = e.target.files?.[0];
     if (!file) return;
     setImportingZip(true);
-    onError('');
+    onErrorRef.current('');
     try {
       const dataBase64 = await readFileAsDataUrlSafe(file, 80);
       const res = await fetch('/api/admin/media/import-zip', {
@@ -326,19 +696,19 @@ export function MediaLibraryTab({
         error?: string;
       };
       if (!res.ok) {
-        onError(data.error || 'Failed to restore Media Vault (.zip).');
+        onErrorRef.current(data.error || 'Failed to restore Media Vault (.zip).');
         return;
       }
       if (Array.isArray(data.media)) {
         setItems(data.media);
-        onMediaUpdated?.(data.media);
+        onMediaUpdatedRef.current?.(data.media);
       }
       await loadMedia();
-      onFeedback(
+      onFeedbackRef.current(
         `Restored ${data.importedFiles || 0} media file(s) from ZIP archive to uploads/ & DB Vault.`,
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not import Media Vault (.zip).');
+      onErrorRef.current(err instanceof Error ? err.message : 'Could not import Media Vault (.zip).');
     } finally {
       setImportingZip(false);
       e.target.value = '';
@@ -347,42 +717,91 @@ export function MediaLibraryTab({
 
   const q = search.trim().toLowerCase();
   const filtered = items.filter((item) => {
-    const matchesType = filterType === 'all' || item.mediaType === filterType;
+    const isGif = isGifAsset(item);
+    const matchesType =
+      filterType === 'all'
+        ? true
+        : filterType === 'gif'
+          ? isGif
+          : filterType === 'image'
+            ? item.mediaType === 'image'
+            : item.mediaType === filterType;
+    const ext = getFileExtension(item);
     const matchesSearch =
       !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.filename.toLowerCase().includes(q) ||
+      (item.title || '').toLowerCase().includes(q) ||
+      (item.filename || '').toLowerCase().includes(q) ||
       (item.altText || '').toLowerCase().includes(q) ||
-      (item.folder || '').toLowerCase().includes(q);
+      (item.folder || '').toLowerCase().includes(q) ||
+      ext.includes(q);
     return matchesType && matchesSearch;
   });
 
   const imageCount = items.filter((m) => m.mediaType === 'image').length;
+  const gifCount = items.filter((m) => isGifAsset(m)).length;
   const videoCount = items.filter((m) => m.mediaType === 'video').length;
+  const docCount = items.filter((m) => m.mediaType === 'document').length;
+
+  const visibleIds = filtered.map((m) => m.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  function toggleSelectId(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
-            WordPress-Style Media Library (Images &amp; Videos)
+            Media Library (Images, GIF, Video &amp; Docs)
           </h1>
           <p className="text-sm text-[#6B5E52]">
-            Central database-backed repository ({imageCount} images · {videoCount} videos) preserved across upgrades. Upload files or link external assets, edit SEO alt text, and insert across Products, Banners &amp; CMS Pages.
+            Central database-backed repository ({imageCount} images · {gifCount} GIFs · {videoCount}{' '}
+            videos · {docCount} documents) with Grid &amp; List views, Bulk Delete, and Duplicate
+            Finder.
           </p>
         </div>
-        <label className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md whitespace-nowrap shrink-0 cursor-pointer">
-          <Upload className="w-4 h-4" />
-          <span>{uploading ? 'Uploading...' : 'Upload Images / Videos'}</span>
-          <input
-            type="file"
-            multiple
-            accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-            disabled={uploading}
-            onChange={(e) => void handleFileUpload(e)}
-            className="sr-only"
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={scanningStore}
+            onClick={() => void handleScanStoreAssets()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#1F1A16] bg-white border border-[#CDBEAA] hover:border-[#7A241D] rounded-md whitespace-nowrap cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanningStore ? 'animate-spin' : ''}`} />
+            <span>{scanningStore ? 'Scanning...' : 'Scan Store Media'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenDuplicates()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:border-[#7A241D] rounded-md whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Find Duplicates</span>
+          </button>
+          <label className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md whitespace-nowrap shrink-0 cursor-pointer">
+            <Upload className="w-4 h-4" />
+            <span>{uploading ? 'Uploading...' : 'Upload Media / Docs'}</span>
+            <input
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+              disabled={uploading}
+              onChange={(e) => void handleFileUpload(e)}
+              className="sr-only"
+            />
+          </label>
+        </div>
       </div>
 
       {/* GitHub-Safe Binary Media Vault & Portable Backup (.zip) */}
@@ -391,14 +810,16 @@ export function MediaLibraryTab({
           <ShieldCheck className="w-5 h-5 text-[#2E6F40] shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold text-[#1F1A16]">
-              GitHub-Safe Media Vault Active ({vaultInfo?.vaultCount ?? imageCount + videoCount} file(s) stored in DB binary vault)
+              GitHub-Safe Media Vault Active ({vaultInfo?.vaultCount ?? items.length} binary file(s)
+              protected in DB vault)
             </p>
             <p className="text-[11px] text-[#4A3F35] mt-0.5">
-              Every uploaded file is mirrored inside SQLite / MySQL / PostgreSQL and auto-restored to{' '}
+              Every uploaded file (JPEG, PNG, WebP, GIF, SVG, MP4, WebM, PDF, DOC, XLS, CSV, TXT) is
+              mirrored in SQLite / MySQL / PostgreSQL and auto-restored to{' '}
               <code className="font-mono-tabular bg-white px-1 rounded border border-[#E4D9C8]">
                 {vaultInfo?.uploadsDir || './uploads'}
               </code>{' '}
-              if a GitHub import overwrites folders. You can also download or restore a portable ZIP archive anytime.
+              if a GitHub import resets files.
             </p>
           </div>
         </div>
@@ -435,21 +856,159 @@ export function MediaLibraryTab({
         </div>
       </div>
 
-      {/* Register External Image or Video URL */}
+      {/* Duplicate Media Finder & Cleaner Panel */}
+      {dupPanelOpen && (
+        <div className="bg-white border-2 border-[#7A241D]/30 rounded-xl p-5 space-y-4 text-xs shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#F3ECE1] pb-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#1F1A16] flex items-center gap-2">
+                <Layers className="w-5 h-5 text-[#7A241D]" />
+                <span>Duplicate Image &amp; File Finder</span>
+              </h2>
+              <p className="text-[11px] text-[#6B5E52] mt-0.5">
+                {dupLoading
+                  ? 'Scanning binary SHA-256 hashes, URLs & filenames across Media Library...'
+                  : dupGroups.length === 0
+                    ? 'No duplicate media files detected in your library.'
+                    : `Found ${dupGroups.length} duplicate group(s) · ${dupTotalCount} extra copy(ies) · ${formatBytesCompact(dupReclaimableBytes)} reclaimable. Store URLs using deleted copies automatically remap to the Primary file.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {dupGroups.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setDupSelectedIds(dupGroups.flatMap((g) => g.duplicateIds))}
+                    className="px-3 py-1.5 font-semibold border border-[#CDBEAA] rounded bg-[#FAF7F2] hover:border-[#7A241D] cursor-pointer"
+                  >
+                    Select Extra Copies ({dupGroups.flatMap((g) => g.duplicateIds).length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cleaningDups || dupSelectedIds.length === 0}
+                    onClick={() => void handleDeleteSelectedDuplicates()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {cleaningDups
+                        ? 'Cleaning Duplicates...'
+                        : `Delete Selected Duplicates (${dupSelectedIds.length})`}
+                    </span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setDupPanelOpen(false)}
+                className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] border border-[#E4D9C8] rounded cursor-pointer"
+                title="Close Duplicate Finder"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {!dupLoading && dupGroups.length > 0 && (
+            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+              {dupGroups.map((group) => (
+                <div
+                  key={group.groupKey}
+                  className="border border-[#E4D9C8] rounded-lg p-3 bg-[#FAF7F2] space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[#1F1A16]">
+                      {group.items.length} copies ·{' '}
+                      {group.reason === 'identical_content'
+                        ? 'Identical File Content (SHA-256)'
+                        : group.reason === 'same_url'
+                          ? 'Duplicate Library Entry (Same URL)'
+                          : 'Same Filename & File Size'}
+                    </span>
+                    <span className="text-[#2E6F40] font-semibold">
+                      Reclaim {formatBytesCompact(group.reclaimableBytes)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {group.items.map((gi) => {
+                      const checked = dupSelectedIds.includes(gi.id);
+                      return (
+                        <label
+                          key={gi.id}
+                          className={`flex items-center gap-2.5 p-2 rounded border bg-white ${
+                            gi.isPrimary
+                              ? 'border-[#2E6F40]/50'
+                              : checked
+                                ? 'border-[#7A241D]'
+                                : 'border-[#E4D9C8]'
+                          } cursor-pointer`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setDupSelectedIds((prev) =>
+                                prev.includes(gi.id)
+                                  ? prev.filter((x) => x !== gi.id)
+                                  : [...prev, gi.id],
+                              )
+                            }
+                            className="accent-[#7A241D] shrink-0"
+                          />
+                          <div className="w-11 h-11 rounded border border-[#E4D9C8] overflow-hidden shrink-0">
+                            <MediaThumbnail item={gi} compact />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-[#1F1A16] truncate">
+                              {gi.title || gi.filename}
+                            </p>
+                            <p className="text-[10px] text-[#6B5E52] truncate">{gi.url}</p>
+                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                              {gi.isPrimary ? (
+                                <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-[#EDF7F0] text-[#2E6F40]">
+                                  PRIMARY (KEEP)
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-[#FDECEC] text-[#7A241D]">
+                                  DUPLICATE
+                                </span>
+                              )}
+                              {gi.inUse && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-[#FFF8E7] text-[#8A5A00]">
+                                  In Store Use
+                                </span>
+                              )}
+                              <span className="text-[10px] text-[#6B5E52]">
+                                {formatBytesCompact(gi.sizeBytes)}
+                              </span>
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Register External Media or Document URL */}
       <form
         onSubmit={handleAddExternalUrl}
         className="bg-white border border-[#E4D9C8] rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs"
       >
         <div className="md:col-span-5">
           <label className="block font-semibold text-[#4A3F35] mb-1">
-            Register External Image or Video URL
+            Register External Image, GIF, Video or Document URL
           </label>
           <input
             type="url"
             required
             value={extUrl}
             onChange={(e) => setExtUrl(e.target.value)}
-            placeholder="https://cdn.example.com/banner.jpg or https://youtu.be/..."
+            placeholder="https://cdn.example.com/banner.gif or brochure.pdf"
             className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           />
         </div>
@@ -459,7 +1018,7 @@ export function MediaLibraryTab({
             type="text"
             value={extTitle}
             onChange={(e) => setExtTitle(e.target.value)}
-            placeholder="e.g. Festival Hero Video"
+            placeholder="e.g. Festival Hero Banner"
             className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           />
         </div>
@@ -467,11 +1026,12 @@ export function MediaLibraryTab({
           <label className="block font-semibold text-[#4A3F35] mb-1">Media Type</label>
           <select
             value={extType}
-            onChange={(e) => setExtType(e.target.value as 'image' | 'video')}
+            onChange={(e) => setExtType(e.target.value as 'image' | 'video' | 'document')}
             className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
           >
-            <option value="image">Image</option>
+            <option value="image">Image / GIF</option>
             <option value="video">Video</option>
+            <option value="document">Document (PDF/DOC)</option>
           </select>
         </div>
         <div className="md:col-span-2">
@@ -486,19 +1046,23 @@ export function MediaLibraryTab({
         </div>
       </form>
 
-      {/* Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Filter + View Mode + Search Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2 text-xs">
-          {([
-            ['all', `All Media (${items.length})`],
-            ['image', `Images (${imageCount})`],
-            ['video', `Videos (${videoCount})`],
-          ] as const).map(([key, label]) => (
+          {(
+            [
+              ['all', `All (${items.length})`],
+              ['image', `Images (${imageCount})`],
+              ['gif', `GIF (${gifCount})`],
+              ['video', `Videos (${videoCount})`],
+              ['document', `Docs (${docCount})`],
+            ] as const
+          ).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => setFilterType(key)}
-              className={`px-3.5 py-1.5 font-semibold rounded border whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 font-semibold rounded border whitespace-nowrap cursor-pointer ${
                 filterType === key
                   ? 'bg-[#1F1A16] text-white border-[#1F1A16]'
                   : 'bg-white text-[#4A3F35] border-[#E4D9C8]'
@@ -508,19 +1072,99 @@ export function MediaLibraryTab({
             </button>
           ))}
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-[#8C7E70] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search title, alt text, folder..."
-            className="w-full pl-9 pr-3 py-2 text-xs border border-[#E4D9C8] rounded-md bg-white"
-          />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex border border-[#E4D9C8] rounded-md overflow-hidden bg-white text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold cursor-pointer ${
+                viewMode === 'grid' ? 'bg-[#7A241D] text-white' : 'text-[#4A3F35] hover:bg-[#FAF7F2]'
+              }`}
+              title="Grid View"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Grid</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold border-l border-[#E4D9C8] cursor-pointer ${
+                viewMode === 'list' ? 'bg-[#7A241D] text-white' : 'text-[#4A3F35] hover:bg-[#FAF7F2]'
+              }`}
+              title="List View"
+            >
+              <ListIcon className="w-3.5 h-3.5" />
+              <span>List</span>
+            </button>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[#8C7E70] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, ext (gif/pdf), folder..."
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#E4D9C8] rounded-md bg-white"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Main Split View: Media Grid + Metadata Sidebar */}
+      {/* Bulk Selection Action Bar */}
+      {filtered.length > 0 && (
+        <div className="bg-white border border-[#E4D9C8] rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <label className="inline-flex items-center gap-2 font-semibold text-[#1F1A16] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+                className="accent-[#7A241D]"
+              />
+              <span>
+                {allVisibleSelected
+                  ? `Deselect Visible (${visibleIds.length})`
+                  : `Select All Visible (${visibleIds.length})`}
+              </span>
+            </label>
+            {selectedIds.length > 0 && (
+              <span className="px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] font-semibold text-[#7A241D]">
+                {selectedIds.length} selected
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {selectedIds.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="px-2.5 py-1 border border-[#CDBEAA] rounded text-[#4A3F35] hover:bg-[#FAF7F2] cursor-pointer"
+                >
+                  Clear Selection
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDeleting}
+                  onClick={() => void handleBulkDelete()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] disabled:opacity-50 rounded cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {bulkDeleting
+                      ? 'Deleting...'
+                      : `Bulk Delete Selected (${selectedIds.length})`}
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Split View: Media Grid or List + Metadata Sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className={selected ? 'lg:col-span-8' : 'lg:col-span-12'}>
           {loading ? (
@@ -528,39 +1172,55 @@ export function MediaLibraryTab({
               Loading Media Library...
             </div>
           ) : filtered.length === 0 ? (
-            <div className="bg-white border border-[#E4D9C8] rounded-xl p-10 text-center text-sm text-[#6B5E52]">
-              No matching images or videos in Media Library. Upload files or add an external URL above.
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-10 text-center space-y-3 text-sm text-[#6B5E52]">
+              <p>
+                No matching images, GIFs, videos, or documents found. Upload files above or click{' '}
+                <strong>Scan Store Media</strong> to index all product &amp; banner images.
+              </p>
+              <button
+                type="button"
+                disabled={scanningStore}
+                onClick={() => void handleScanStoreAssets()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] rounded cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${scanningStore ? 'animate-spin' : ''}`} />
+                <span>Scan Store &amp; Uploads Folder Now</span>
+              </button>
             </div>
-          ) : (
+          ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filtered.map((item) => {
                 const isActive = selected?.id === item.id;
+                const isChecked = selectedIds.includes(item.id);
+                const ext = getFileExtension(item).toUpperCase();
                 return (
                   <div
                     key={item.id}
-                    className={`bg-white border rounded-xl overflow-hidden flex flex-col ${
-                      isActive ? 'border-[#7A241D] ring-2 ring-[#7A241D]/20' : 'border-[#E4D9C8]'
+                    className={`relative bg-white border rounded-xl overflow-hidden flex flex-col ${
+                      isActive
+                        ? 'border-[#7A241D] ring-2 ring-[#7A241D]/20'
+                        : isChecked
+                          ? 'border-[#7A241D]'
+                          : 'border-[#E4D9C8]'
                     }`}
                   >
+                    <label
+                      className="absolute top-2 left-2 z-10 w-5 h-5 rounded bg-white/95 border border-[#CDBEAA] flex items-center justify-center shadow-sm cursor-pointer"
+                      title="Select for bulk delete"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectId(item.id)}
+                        className="accent-[#7A241D] cursor-pointer"
+                      />
+                    </label>
                     <button
                       type="button"
                       onClick={() => openInspector(item)}
                       className="w-full aspect-square bg-[#FAF7F2] border-b border-[#F3ECE1] flex items-center justify-center p-2 cursor-pointer overflow-hidden"
                     >
-                      {item.mediaType === 'video' ? (
-                        <div className="flex flex-col items-center gap-1.5 text-[#7A241D] px-2 text-center">
-                          <Film className="w-8 h-8" />
-                          <span className="text-[11px] font-semibold line-clamp-2 text-[#1F1A16]">
-                            {item.title || item.filename}
-                          </span>
-                        </div>
-                      ) : (
-                        <ResilientImage
-                          src={item.url}
-                          alt={item.altText || item.title}
-                          className="store-fit-frame max-w-full max-h-full object-contain"
-                        />
-                      )}
+                      <MediaThumbnail item={item} />
                     </button>
                     <div className="p-2.5 flex-1 flex flex-col justify-between gap-2 text-xs">
                       <div>
@@ -568,7 +1228,8 @@ export function MediaLibraryTab({
                           {item.title || item.filename}
                         </p>
                         <p className="text-[10px] text-[#6B5E52] uppercase">
-                          {item.mediaType} · {item.folder || 'general'}
+                          {ext || item.mediaType} · {formatBytesCompact(item.sizeBytes)} ·{' '}
+                          {item.folder || 'general'}
                         </p>
                       </div>
                       <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#F3ECE1]">
@@ -580,19 +1241,136 @@ export function MediaLibraryTab({
                           <Copy className="w-3 h-3" />
                           <span>Copy URL</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(item)}
-                          title="Delete from Media Library"
-                          className="p-1 text-[#7A241D] hover:bg-[#FAF7F2] rounded cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Open file in new tab"
+                            className="p-1 text-[#4A3F35] hover:bg-[#FAF7F2] rounded"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(item)}
+                            title="Delete from Media Library & uploads"
+                            className="p-1 text-[#7A241D] hover:bg-[#FDECEC] rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          ) : (
+            <div className="bg-white border border-[#E4D9C8] rounded-xl overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FAF7F2] border-b border-[#E4D9C8] text-[#6B5E52] uppercase text-[10px]">
+                    <th className="p-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        className="accent-[#7A241D]"
+                      />
+                    </th>
+                    <th className="p-3 w-16">Preview</th>
+                    <th className="p-3">File / Title</th>
+                    <th className="p-3">Format</th>
+                    <th className="p-3">Size</th>
+                    <th className="p-3">Folder</th>
+                    <th className="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3ECE1]">
+                  {filtered.map((item) => {
+                    const isActive = selected?.id === item.id;
+                    const isChecked = selectedIds.includes(item.id);
+                    const ext = getFileExtension(item).toUpperCase();
+                    return (
+                      <tr
+                        key={item.id}
+                        className={isActive ? 'bg-[#FFFDF9]' : 'hover:bg-[#FAF7F2]/60'}
+                      >
+                        <td className="p-3">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectId(item.id)}
+                            className="accent-[#7A241D] cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <button
+                            type="button"
+                            onClick={() => openInspector(item)}
+                            className="w-12 h-12 rounded border border-[#E4D9C8] overflow-hidden flex items-center justify-center bg-[#FAF7F2] cursor-pointer"
+                          >
+                            <MediaThumbnail item={item} compact />
+                          </button>
+                        </td>
+                        <td className="p-3 max-w-[260px]">
+                          <button
+                            type="button"
+                            onClick={() => openInspector(item)}
+                            className="text-left font-semibold text-[#1F1A16] hover:text-[#7A241D] truncate block w-full cursor-pointer"
+                          >
+                            {item.title || item.filename}
+                          </button>
+                          <p className="text-[11px] text-[#6B5E52] truncate font-mono-tabular">
+                            {item.url}
+                          </p>
+                        </td>
+                        <td className="p-3 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#FAF7F2] border border-[#E4D9C8] text-[#1F1A16]">
+                            {ext || item.mediaType}
+                          </span>
+                        </td>
+                        <td className="p-3 whitespace-nowrap text-[#4A3F35] font-mono-tabular">
+                          {formatBytesCompact(item.sizeBytes)}
+                        </td>
+                        <td className="p-3 whitespace-nowrap text-[#6B5E52]">
+                          {item.folder || 'general'}
+                        </td>
+                        <td className="p-3 whitespace-nowrap text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyUrl(item.url)}
+                              className="px-2 py-1 border border-[#E4D9C8] rounded hover:bg-[#FAF7F2] cursor-pointer"
+                              title="Copy URL"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2 py-1 border border-[#E4D9C8] rounded hover:bg-[#FAF7F2] text-[#4A3F35]"
+                              title="Open file"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(item)}
+                              className="px-2 py-1 border border-[#F5B7B1] rounded text-[#7A241D] hover:bg-[#FDECEC] cursor-pointer"
+                              title="Delete permanently"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -614,13 +1392,26 @@ export function MediaLibraryTab({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="w-full h-44 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg flex items-center justify-center p-2 overflow-hidden">
+            <div className="w-full h-48 bg-[#FAF7F2] border border-[#E4D9C8] rounded-lg flex items-center justify-center p-2 overflow-hidden">
               {selected.mediaType === 'video' ? (
                 <video
                   src={selected.url}
                   controls
                   className="max-w-full max-h-full rounded"
                 />
+              ) : selected.mediaType === 'document' ? (
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <MediaThumbnail item={selected} />
+                  <a
+                    href={selected.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1 bg-[#1F1A16] text-white rounded text-[11px] font-semibold"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Open / Download Document</span>
+                  </a>
+                </div>
               ) : (
                 <ResilientImage
                   src={selected.url}
@@ -628,6 +1419,19 @@ export function MediaLibraryTab({
                   className="store-fit-frame max-w-full max-h-full object-contain"
                 />
               )}
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] text-[#6B5E52] bg-[#FAF7F2] p-2 rounded border border-[#EFE6D8]">
+              <span>
+                Format: <strong className="uppercase">{getFileExtension(selected) || selected.mediaType}</strong>
+              </span>
+              <span>·</span>
+              <span>
+                Size: <strong>{formatBytesCompact(selected.sizeBytes)}</strong>
+              </span>
+              <span>·</span>
+              <span>
+                Type: <strong className="capitalize">{selected.mediaType}</strong>
+              </span>
             </div>
             <div>
               <label className="block font-semibold text-[#4A3F35] mb-1">Title</label>
@@ -674,13 +1478,22 @@ export function MediaLibraryTab({
                 </button>
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={savingMeta}
-              className="w-full py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
-            >
-              {savingMeta ? 'Saving...' : 'Save Attachment Metadata'}
-            </button>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingMeta}
+                className="flex-1 py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+              >
+                {savingMeta ? 'Saving...' : 'Save Metadata'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDelete(selected)}
+                className="px-3 py-2 font-semibold text-[#7A241D] border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
           </form>
         )}
       </div>
@@ -691,7 +1504,7 @@ export function MediaLibraryTab({
 interface MediaPickerModalProps {
   isOpen: boolean;
   token: string;
-  mediaFilter?: 'all' | 'image' | 'video';
+  mediaFilter?: 'all' | 'image' | 'video' | 'document';
   initialItems?: MediaAssetItem[];
   onSelect: (item: MediaAssetItem) => void;
   onClose: () => void;
@@ -709,6 +1522,7 @@ export function MediaPickerModal({
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<MediaViewMode>('grid');
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -734,8 +1548,10 @@ export function MediaPickerModal({
     setUploading(true);
     setErrorMsg('');
     try {
-      const isVideo = file.type.startsWith('video/');
-      const dataBase64 = await readFileAsDataUrlSafe(file, isVideo ? 20 : 5);
+      const lower = file.name.toLowerCase();
+      const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/.test(lower);
+      const isDoc = /\.(pdf|doc|docx|xls|xlsx|csv|txt)$/.test(lower);
+      const dataBase64 = await readFileAsDataUrlSafe(file, isVideo || isDoc ? 20 : 10);
       const res = await fetch('/api/admin/upload', {
         method: 'POST',
         headers: {
@@ -751,7 +1567,7 @@ export function MediaPickerModal({
       const data = (await res.json()) as {
         mediaItem?: MediaAssetItem;
         url?: string;
-        mediaType?: 'image' | 'video';
+        mediaType?: 'image' | 'video' | 'document';
         error?: string;
       };
       if (!res.ok || !data.url) {
@@ -763,7 +1579,7 @@ export function MediaPickerModal({
         url: data.url,
         filename: file.name,
         title: file.name,
-        mediaType: data.mediaType || (isVideo ? 'video' : 'image'),
+        mediaType: data.mediaType || (isVideo ? 'video' : isDoc ? 'document' : 'image'),
         createdAt: new Date().toISOString(),
       };
       setItems((prev) => [created, ...prev]);
@@ -782,8 +1598,9 @@ export function MediaPickerModal({
     const matchesFilter = mediaFilter === 'all' || item.mediaType === mediaFilter;
     const matchesSearch =
       !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.filename.toLowerCase().includes(q);
+      (item.title || '').toLowerCase().includes(q) ||
+      (item.filename || '').toLowerCase().includes(q) ||
+      getFileExtension(item).includes(q);
     return matchesFilter && matchesSearch;
   });
 
@@ -807,8 +1624,10 @@ export function MediaPickerModal({
                   mediaFilter === 'video'
                     ? 'video/mp4,video/webm'
                     : mediaFilter === 'image'
-                      ? 'image/png,image/jpeg,image/webp'
-                      : 'image/png,image/jpeg,image/webp,video/mp4,video/webm'
+                      ? 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'
+                      : mediaFilter === 'document'
+                        ? '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt'
+                        : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt'
                 }
                 disabled={uploading}
                 onChange={(e) => void handleQuickUpload(e)}
@@ -825,16 +1644,38 @@ export function MediaPickerModal({
           </div>
         </div>
 
-        <div className="px-5 py-3 border-b border-[#F3ECE1] flex items-center gap-3">
-          <div className="relative flex-1">
+        <div className="px-5 py-3 border-b border-[#F3ECE1] flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 text-[#8C7E70] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search uploaded images & videos..."
+              placeholder="Search images, GIFs, videos & documents..."
               className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
             />
+          </div>
+          <div className="inline-flex border border-[#E4D9C8] rounded overflow-hidden text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`p-1.5 cursor-pointer ${
+                viewMode === 'grid' ? 'bg-[#7A241D] text-white' : 'bg-white text-[#4A3F35]'
+              }`}
+              title="Grid View"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`p-1.5 border-l border-[#E4D9C8] cursor-pointer ${
+                viewMode === 'list' ? 'bg-[#7A241D] text-white' : 'bg-white text-[#4A3F35]'
+              }`}
+              title="List View"
+            >
+              <ListIcon className="w-3.5 h-3.5" />
+            </button>
           </div>
           <span className="text-xs text-[#6B5E52] shrink-0">{visible.length} assets</span>
         </div>
@@ -852,7 +1693,7 @@ export function MediaPickerModal({
             <p className="text-center py-10 text-xs text-[#6B5E52]">
               No matching assets found. Use &ldquo;Upload New&rdquo; above to upload one right now.
             </p>
-          ) : (
+          ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
               {visible.map((item) => (
                 <button
@@ -865,18 +1706,7 @@ export function MediaPickerModal({
                   className="group text-left border border-[#E4D9C8] hover:border-[#7A241D] rounded-lg overflow-hidden bg-white flex flex-col cursor-pointer"
                 >
                   <div className="w-full aspect-square bg-[#FAF7F2] flex items-center justify-center p-2 overflow-hidden">
-                    {item.mediaType === 'video' ? (
-                      <div className="flex flex-col items-center gap-1 text-[#7A241D]">
-                        <Film className="w-7 h-7" />
-                        <span className="text-[10px] font-semibold">VIDEO</span>
-                      </div>
-                    ) : (
-                      <ResilientImage
-                        src={item.url}
-                        alt={item.altText || item.title}
-                        className="store-fit-frame max-w-full max-h-full object-contain"
-                      />
-                    )}
+                    <MediaThumbnail item={item} />
                   </div>
                   <div className="p-2 border-t border-[#F3ECE1] flex items-center justify-between gap-1">
                     <span className="text-[11px] font-medium text-[#1F1A16] truncate">
@@ -884,6 +1714,33 @@ export function MediaPickerModal({
                     </span>
                     <Check className="w-3.5 h-3.5 text-[#7A241D] opacity-0 group-hover:opacity-100 shrink-0" />
                   </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#F3ECE1] border border-[#E4D9C8] rounded-lg">
+              {visible.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(item);
+                    onClose();
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-[#FAF7F2] flex items-center gap-3 text-xs cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded border border-[#E4D9C8] overflow-hidden shrink-0">
+                    <MediaThumbnail item={item} compact />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[#1F1A16] truncate">
+                      {item.title || item.filename}
+                    </p>
+                    <p className="text-[11px] text-[#6B5E52] truncate">{item.url}</p>
+                  </div>
+                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-[#FAF7F2] border border-[#E4D9C8]">
+                    {getFileExtension(item) || item.mediaType}
+                  </span>
                 </button>
               ))}
             </div>
