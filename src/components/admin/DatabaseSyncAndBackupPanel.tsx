@@ -112,6 +112,9 @@ export interface DatabaseStatusPayload {
   };
   dataDir: string;
   isInsideRepo: boolean;
+  uploadsDir?: string;
+  uploadsIsInsideRepo?: boolean;
+  mediaVaultFilesCount?: number;
   estimatedStorage: {
     storeJsonBytes: number;
     sqliteDbBytes: number;
@@ -995,22 +998,27 @@ export function DatabaseSyncAndBackupPanel({
                         : 'Protected (External Data Dir)'}
                   </p>
                   <p className="text-[10px] text-[#4A3F35] mt-0.5 font-mono-tabular truncate">
-                    {status.dataDir}
+                    Data: {status.dataDir}
                   </p>
+                  {status.uploadsDir && (
+                    <p className="text-[10px] text-[#4A3F35] font-mono-tabular truncate">
+                      Uploads: {status.uploadsDir} ({status.mediaVaultFilesCount ?? 0} in DB Vault)
+                    </p>
+                  )}
                 </div>
               </div>
 
               {status.isInsideRepo && status.activeClient === 'sqlite' && (
                 <div className="p-3.5 rounded-lg bg-[#FFF9ED] border border-[#E7C686] text-xs text-[#5E4313] space-y-1">
                   <p className="font-semibold">
-                    Why did a GitHub import revert Website Name or settings earlier?
+                    How uploaded images, files &amp; settings stay safe across GitHub imports:
                   </p>
                   <p>
-                    Right now <code className="font-mono-tabular">data/store.json</code> sits inside
-                    the repository directory (<code className="font-mono-tabular">{status.dataDir}</code>).
-                    If GitHub import overwrites project files, it replaces <code className="font-mono-tabular">./data/</code> unless you either:
-                    (1) set <code className="font-mono-tabular">STORE_DATA_DIR=/home/user/advitya-data</code> outside the Git folder on your server/Docker volume, OR
-                    (2) configure MySQL / PostgreSQL below + keep SQLite auto-sync enabled.
+                    All uploads are mirrored into the database binary vault (<code className="font-mono-tabular">uploaded_files</code>) and{' '}
+                    <code className="font-mono-tabular">.gitignore</code> now excludes <code className="font-mono-tabular">uploads/*</code> and{' '}
+                    <code className="font-mono-tabular">data/*</code>. For extra server-level isolation, set{' '}
+                    <code className="font-mono-tabular">STORE_DATA_DIR</code> and <code className="font-mono-tabular">STORE_UPLOADS_DIR</code> outside
+                    the Git folder (or connect MySQL / PostgreSQL below, which also mirrors every uploaded image &amp; file).
                   </p>
                 </div>
               )}

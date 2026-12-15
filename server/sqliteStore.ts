@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -205,6 +206,15 @@ export function initSqliteDatabase(dataDir: string): DatabaseSync {
       name TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+      filename TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      data_blob BLOB NOT NULL,
+      created_at TEXT NOT NULL
     );
   `);
 
@@ -562,4 +572,218 @@ export function getHposStats(dataDir: string): HposOrderStats {
     adminUsersCount: scalar('admin_users'),
     webhooksCount: scalar('webhooks'),
   };
+}
+
+export interface UploadedFileMeta {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  createdAt: string;
+}
+
+export interface UploadedFileRecord extends UploadedFileMeta {
+  buffer: Buffer;
+}
+
+export function detectMimeFromFilename(filename: string): string {
+  const ext = path.extname(filename).toLowerCase();
+  switch (ext) {
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.mp4':
+      return 'video/mp4';
+    case '.webm':
+      return 'video/webm';
+    case '.pdf':
+      return 'application/pdf';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+export function isSafeStoredFilename(filename: string): boolean {
+  if (!filename || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
+    return false;
+  }
+  return /^[a-zA-Z0-9._-]+$/.test(filename) && filename !== '.gitkeep' && filename !== 'README.txt';
+}
+
+export function saveUploadedFileToSqlite(
+  dataDir: string,
+  entry: {filename: string; mimeType?: string; buffer: Buffer; createdAt?: string},
+): UploadedFileMeta | null {
+  if (!isSafeStoredFilename(entry.filename) || !entry.buffer || entry.buffer.length === 0) {
+    return null;
+  }
+  const db = initSqliteDatabase(dataDir);
+  const sha256 = crypto.createHash('sha256').update(entry.buffer).digest('hex');
+  const mimeType = entry.mimeType || detectMimeFromFilename(entry.filename);
+  const createdAt = entry.createdAt || new Date().toISOString();
+  db.prepare(
+    `INSERT INTO uploaded_files (filename, mime_type, size_bytes, sha256, data_blob, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(filename) DO UPDATE SET
+       mime_type=excluded.mime_type,
+       size_bytes=excluded.size_bytes,
+       sha256=excluded.sha256,
+       data_blob=excluded.data_blob`,
+  ).run(
+    entry.filename,
+    mimeType,
+    entry.buffer.length,
+    sha256,
+    new Uint8Array(entry.buffer),
+    createdAt,
+  );
+  return {
+    filename: entry.filename,
+    mimeType,
+    sizeBytes: entry.buffer.length,
+    sha256,
+    createdAt,
+  };
+}
+
+export function getUploadedFileFromSqlite(
+  dataDir: string,
+  filename: string,
+): UploadedFileRecord | null {
+  if (!isSafeStoredFilename(filename)) return null;
+  const db = initSqliteDatabase(dataDir);
+  const row = db
+    .prepare(
+      `SELECT filename, mime_type, size_bytes, sha256, data_blob, created_at
+       FROM uploaded_files
+       WHERE filename = ?
+       LIMIT 1`,
+    )
+    .get(filename) as
+    | {
+        filename: string;
+        mime_type: string;
+        size_bytes: number;
+        sha256: string;
+        data_blob: Uint8Array;
+        created_at: string;
+      }
+    | undefined;
+  if (!row || !row.data_blob) return null;
+  return {
+    filename: row.filename,
+    mimeType: row.mime_type || detectMimeFromFilename(row.filename),
+    sizeBytes: Number(row.size_bytes || 0),
+    sha256: row.sha256 || '',
+    buffer: Buffer.from(row.data_blob),
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function listUploadedFilesMetaFromSqlite(dataDir: string): UploadedFileMeta[] {
+  const db = initSqliteDatabase(dataDir);
+  const rows = db
+    .prepare(
+      `SELECT filename, mime_type, size_bytes, sha256, created_at
+       FROM uploaded_files
+       ORDER BY created_at DESC`,
+    )
+    .all() as Array<{
+    filename: string;
+    mime_type: string;
+    size_bytes: number;
+    sha256: string;
+    created_at: string;
+  }>;
+  return rows.map((r) => ({
+    filename: r.filename,
+    mimeType: r.mime_type || detectMimeFromFilename(r.filename),
+    sizeBytes: Number(r.size_bytes || 0),
+    sha256: r.sha256 || '',
+    createdAt: r.created_at || '',
+  }));
+}
+
+export function deleteUploadedFileFromSqlite(dataDir: string, filename: string): boolean {
+  if (!isSafeStoredFilename(filename)) return false;
+  const db = initSqliteDatabase(dataDir);
+  const info = db.prepare('DELETE FROM uploaded_files WHERE filename = ?').run(filename);
+  return Number(info.changes || 0) > 0;
+}
+
+export function restoreAllUploadedFilesToDisk(
+  dataDir: string,
+  targetDirs: string[],
+): {restoredCount: number; totalCount: number} {
+  const db = initSqliteDatabase(dataDir);
+  const uniqueDirs = Array.from(new Set(targetDirs.filter(Boolean).map((d) => path.resolve(d))));
+  for (const dir of uniqueDirs) {
+    fs.mkdirSync(dir, {recursive: true});
+  }
+  const rows = db
+    .prepare('SELECT filename, data_blob FROM uploaded_files')
+    .all() as Array<{filename: string; data_blob: Uint8Array}>;
+
+  let restoredCount = 0;
+  for (const row of rows) {
+    if (!isSafeStoredFilename(row.filename) || !row.data_blob) continue;
+    const buf = Buffer.from(row.data_blob);
+    let wroteAny = false;
+    for (const dir of uniqueDirs) {
+      const dest = path.resolve(dir, row.filename);
+      if (!dest.startsWith(dir + path.sep)) continue;
+      if (!fs.existsSync(dest)) {
+        fs.writeFileSync(dest, buf);
+        wroteAny = true;
+      }
+    }
+    if (wroteAny) restoredCount += 1;
+  }
+  return {restoredCount, totalCount: rows.length};
+}
+
+export function ingestExistingDiskUploadsIntoSqlite(
+  dataDir: string,
+  sourceDirs: string[],
+): {ingestedCount: number} {
+  const db = initSqliteDatabase(dataDir);
+  const existingRows = db.prepare('SELECT filename FROM uploaded_files').all() as Array<{
+    filename: string;
+  }>;
+  const known = new Set(existingRows.map((r) => r.filename));
+  const uniqueDirs = Array.from(new Set(sourceDirs.filter(Boolean).map((d) => path.resolve(d))));
+  let ingestedCount = 0;
+
+  for (const dir of uniqueDirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir)) {
+      if (!isSafeStoredFilename(entry) || known.has(entry)) continue;
+      const fullPath = path.resolve(dir, entry);
+      if (!fullPath.startsWith(dir + path.sep)) continue;
+      try {
+        const stat = fs.statSync(fullPath);
+        if (!stat.isFile() || stat.size === 0 || stat.size > 25 * 1024 * 1024) continue;
+        const buf = fs.readFileSync(fullPath);
+        saveUploadedFileToSqlite(dataDir, {
+          filename: entry,
+          mimeType: detectMimeFromFilename(entry),
+          buffer: buf,
+          createdAt: stat.mtime.toISOString(),
+        });
+        known.add(entry);
+        ingestedCount += 1;
+      } catch {
+        // skip unreadable file
+      }
+    }
+  }
+  return {ingestedCount};
 }

@@ -1,12 +1,16 @@
 import {type ChangeEvent, type FormEvent, useCallback, useEffect, useState} from 'react';
 import {
+  Archive,
   Check,
   Copy,
+  Download,
   Film,
   Image as ImageIcon,
   Link2,
   Plus,
+  RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
@@ -46,6 +50,15 @@ export function MediaLibraryTab({
   const [extType, setExtType] = useState<'image' | 'video'>('image');
   const [addingExt, setAddingExt] = useState(false);
 
+  const [vaultInfo, setVaultInfo] = useState<{
+    vaultCount: number;
+    uploadsDir: string;
+    uploadsIsInsideRepo: boolean;
+  } | null>(null);
+  const [restoringVault, setRestoringVault] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
+  const [importingZip, setImportingZip] = useState(false);
+
   const loadMedia = useCallback(async () => {
     setLoading(true);
     try {
@@ -53,9 +66,21 @@ export function MediaLibraryTab({
         headers: {Authorization: `Bearer ${token}`},
       });
       if (res.ok) {
-        const data = (await res.json()) as {media?: MediaAssetItem[]};
+        const data = (await res.json()) as {
+          media?: MediaAssetItem[];
+          vaultCount?: number;
+          uploadsDir?: string;
+          uploadsIsInsideRepo?: boolean;
+        };
         const list = Array.isArray(data.media) ? data.media : [];
         setItems(list);
+        if (typeof data.vaultCount === 'number' || data.uploadsDir) {
+          setVaultInfo({
+            vaultCount: Number(data.vaultCount || 0),
+            uploadsDir: data.uploadsDir || './uploads',
+            uploadsIsInsideRepo: Boolean(data.uploadsIsInsideRepo),
+          });
+        }
         onMediaUpdated?.(list);
       }
     } catch {
@@ -216,6 +241,110 @@ export function MediaLibraryTab({
     }
   }
 
+  async function handleRestoreFromVault() {
+    setRestoringVault(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/media/restore-from-vault', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        restoredToDisk?: number;
+        pulledFromExternalDb?: number;
+        totalVaultFiles?: number;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Could not restore files from Media Vault.');
+        return;
+      }
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdated?.(data.media);
+      }
+      await loadMedia();
+      onFeedback(
+        `Vault synced: ${data.totalVaultFiles || 0} binary file(s) protected in DB, ${data.restoredToDisk || 0} file(s) restored to disk.`,
+      );
+    } catch {
+      onError('Network error while restoring files from Media Vault.');
+    } finally {
+      setRestoringVault(false);
+    }
+  }
+
+  async function handleExportMediaZip() {
+    setExportingZip(true);
+    onError('');
+    try {
+      const res = await fetch('/api/admin/media/export-zip', {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {error?: string};
+        onError(data.error || 'Could not export Media Vault archive.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `advitya-media-vault-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onFeedback('Downloaded complete Media Vault (.zip) with all uploaded files.');
+    } catch {
+      onError('Could not download Media Vault (.zip).');
+    } finally {
+      setExportingZip(false);
+    }
+  }
+
+  async function handleImportMediaZip(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportingZip(true);
+    onError('');
+    try {
+      const dataBase64 = await readFileAsDataUrlSafe(file, 80);
+      const res = await fetch('/api/admin/media/import-zip', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({dataBase64}),
+      });
+      const data = (await res.json()) as {
+        importedFiles?: number;
+        totalVaultFiles?: number;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || 'Failed to restore Media Vault (.zip).');
+        return;
+      }
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdated?.(data.media);
+      }
+      await loadMedia();
+      onFeedback(
+        `Restored ${data.importedFiles || 0} media file(s) from ZIP archive to uploads/ & DB Vault.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not import Media Vault (.zip).');
+    } finally {
+      setImportingZip(false);
+      e.target.value = '';
+    }
+  }
+
   const q = search.trim().toLowerCase();
   const filtered = items.filter((item) => {
     const matchesType = filterType === 'all' || item.mediaType === filterType;
@@ -254,6 +383,56 @@ export function MediaLibraryTab({
             className="sr-only"
           />
         </label>
+      </div>
+
+      {/* GitHub-Safe Binary Media Vault & Portable Backup (.zip) */}
+      <div className="bg-[#FAF7F2] border border-[#DFD1B8] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
+        <div className="flex items-start gap-2.5">
+          <ShieldCheck className="w-5 h-5 text-[#2E6F40] shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-[#1F1A16]">
+              GitHub-Safe Media Vault Active ({vaultInfo?.vaultCount ?? imageCount + videoCount} file(s) stored in DB binary vault)
+            </p>
+            <p className="text-[11px] text-[#4A3F35] mt-0.5">
+              Every uploaded file is mirrored inside SQLite / MySQL / PostgreSQL and auto-restored to{' '}
+              <code className="font-mono-tabular bg-white px-1 rounded border border-[#E4D9C8]">
+                {vaultInfo?.uploadsDir || './uploads'}
+              </code>{' '}
+              if a GitHub import overwrites folders. You can also download or restore a portable ZIP archive anytime.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={restoringVault}
+            onClick={() => void handleRestoreFromVault()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 font-semibold bg-white border border-[#CDBEAA] hover:border-[#7A241D] text-[#1F1A16] rounded whitespace-nowrap cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${restoringVault ? 'animate-spin' : ''}`} />
+            <span>{restoringVault ? 'Restoring...' : 'Restore from DB Vault'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={exportingZip}
+            onClick={() => void handleExportMediaZip()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 font-semibold bg-white border border-[#CDBEAA] hover:border-[#7A241D] text-[#1F1A16] rounded whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{exportingZip ? 'Packing ZIP...' : 'Export Media (.zip)'}</span>
+          </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 font-semibold bg-[#1F1A16] hover:bg-[#342B24] text-white rounded whitespace-nowrap cursor-pointer">
+            <Archive className="w-3.5 h-3.5" />
+            <span>{importingZip ? 'Restoring ZIP...' : 'Restore Media (.zip)'}</span>
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              disabled={importingZip}
+              onChange={(e) => void handleImportMediaZip(e)}
+              className="sr-only"
+            />
+          </label>
+        </div>
       </div>
 
       {/* Register External Image or Video URL */}

@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+uploads/*
+!uploads/.gitkeep
+!uploads/README.txt
+data/*
+!data/.gitkeep

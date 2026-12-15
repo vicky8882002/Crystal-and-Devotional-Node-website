@@ -4,7 +4,11 @@ import type {Product, StoreSettings} from '../src/lib/storeTypes.ts';
 import type {ExtendedStoreDatabase} from './extendedRoutes.ts';
 import {
   getSqliteMeta,
+  getUploadedFileFromSqlite,
   initSqliteDatabase,
+  listUploadedFilesMetaFromSqlite,
+  restoreAllUploadedFilesToDisk,
+  saveUploadedFileToSqlite,
   setSqliteMeta,
   syncDatabaseToSqlite,
 } from './sqliteStore.ts';
@@ -125,6 +129,9 @@ export interface DbStatusSummary {
   replication: PublicDbReplicationView;
   dataDir: string;
   isInsideRepo: boolean;
+  uploadsDir: string;
+  uploadsIsInsideRepo: boolean;
+  mediaVaultFilesCount: number;
   estimatedStorage: {
     storeJsonBytes: number;
     sqliteDbBytes: number;
@@ -161,6 +168,30 @@ export function resolveStoreDataDir(rootDir: string): {dataDir: string; isInside
   const rel = path.relative(rootDir, dataDir);
   const isInsideRepo = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   return {dataDir, isInsideRepo};
+}
+
+export function resolveStoreUploadsDir(
+  rootDir: string,
+  dataDir?: string,
+): {
+  uploadsDir: string;
+  mediaVaultDir: string;
+  legacyUploadsDir: string;
+  isInsideRepo: boolean;
+} {
+  const resolvedDataDir = dataDir ? path.resolve(dataDir) : resolveStoreDataDir(rootDir).dataDir;
+  const rawUploads = String(process.env.STORE_UPLOADS_DIR || '').trim();
+  const rawData = String(process.env.STORE_DATA_DIR || '').trim();
+  const legacyUploadsDir = path.resolve(rootDir, 'uploads');
+  const uploadsDir = rawUploads
+    ? path.resolve(rawUploads)
+    : rawData
+      ? path.resolve(resolvedDataDir, 'uploads')
+      : legacyUploadsDir;
+  const mediaVaultDir = path.resolve(resolvedDataDir, 'media-vault');
+  const rel = path.relative(rootDir, uploadsDir);
+  const isInsideRepo = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return {uploadsDir, mediaVaultDir, legacyUploadsDir, isInsideRepo};
 }
 
 export function getConfiguredDbClient(): SupportedDbClient {
@@ -1668,6 +1699,52 @@ export async function pushSnapshotToTargetEngine(
         ['latest', APP_SCHEMA_VERSION, reason, backupJson, backupCsv, nowIso],
       );
 
+      // Sync binary uploaded media files (only missing or changed sha256) so GitHub pulls never lose images
+      await conn.query(`
+        CREATE TABLE IF NOT EXISTS advitya_uploaded_files (
+          filename VARCHAR(255) PRIMARY KEY,
+          mime_type VARCHAR(128) NOT NULL,
+          size_bytes BIGINT NOT NULL,
+          sha256 VARCHAR(64) NOT NULL,
+          data_base64 LONGTEXT NOT NULL,
+          created_at VARCHAR(64) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+      const vaultFiles = listUploadedFilesMetaFromSqlite(dataDir);
+      if (vaultFiles.length > 0) {
+        const [existingMetaRows] = await conn.query(
+          'SELECT filename, sha256 FROM advitya_uploaded_files',
+        );
+        const existingHashes = new Map<string, string>();
+        if (Array.isArray(existingMetaRows)) {
+          for (const r of existingMetaRows as Array<{filename?: string; sha256?: string}>) {
+            if (r?.filename) existingHashes.set(r.filename, String(r.sha256 || ''));
+          }
+        }
+        for (const meta of vaultFiles) {
+          if (existingHashes.get(meta.filename) === meta.sha256) continue;
+          const full = getUploadedFileFromSqlite(dataDir, meta.filename);
+          if (!full || !full.buffer.length) continue;
+          await conn.execute(
+            `INSERT INTO advitya_uploaded_files (filename, mime_type, size_bytes, sha256, data_base64, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               mime_type = VALUES(mime_type),
+               size_bytes = VALUES(size_bytes),
+               sha256 = VALUES(sha256),
+               data_base64 = VALUES(data_base64)`,
+            [
+              full.filename,
+              full.mimeType,
+              full.sizeBytes,
+              full.sha256,
+              full.buffer.toString('base64'),
+              full.createdAt,
+            ],
+          );
+        }
+      }
+
       await conn.end();
       setSqliteMeta(dataDir, 'last_external_sync_at', nowIso);
       setSqliteMeta(dataDir, 'last_external_sync_error', '');
@@ -1727,6 +1804,48 @@ export async function pushSnapshotToTargetEngine(
          created_at = EXCLUDED.created_at`,
       ['latest', APP_SCHEMA_VERSION, reason, backupJson, backupCsv, nowIso],
     );
+
+    // Sync binary uploaded media files into PostgreSQL so GitHub updates never wipe uploads
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS advitya_uploaded_files (
+        filename VARCHAR(255) PRIMARY KEY,
+        mime_type VARCHAR(128) NOT NULL,
+        size_bytes BIGINT NOT NULL,
+        sha256 VARCHAR(64) NOT NULL,
+        data_base64 TEXT NOT NULL,
+        created_at VARCHAR(64) NOT NULL
+      )
+    `);
+    const vaultFilesPg = listUploadedFilesMetaFromSqlite(dataDir);
+    if (vaultFilesPg.length > 0) {
+      const existingPg = await pool.query('SELECT filename, sha256 FROM advitya_uploaded_files');
+      const existingHashesPg = new Map<string, string>();
+      for (const r of (existingPg.rows || []) as Array<{filename?: string; sha256?: string}>) {
+        if (r?.filename) existingHashesPg.set(r.filename, String(r.sha256 || ''));
+      }
+      for (const meta of vaultFilesPg) {
+        if (existingHashesPg.get(meta.filename) === meta.sha256) continue;
+        const full = getUploadedFileFromSqlite(dataDir, meta.filename);
+        if (!full || !full.buffer.length) continue;
+        await pool.query(
+          `INSERT INTO advitya_uploaded_files (filename, mime_type, size_bytes, sha256, data_base64, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (filename) DO UPDATE SET
+             mime_type = EXCLUDED.mime_type,
+             size_bytes = EXCLUDED.size_bytes,
+             sha256 = EXCLUDED.sha256,
+             data_base64 = EXCLUDED.data_base64`,
+          [
+            full.filename,
+            full.mimeType,
+            full.sizeBytes,
+            full.sha256,
+            full.buffer.toString('base64'),
+            full.createdAt,
+          ],
+        );
+      }
+    }
 
     await pool.end();
     setSqliteMeta(dataDir, 'last_external_sync_at', nowIso);
@@ -1795,7 +1914,156 @@ export async function pullSnapshotFromTargetEngine(
   if (!parsed || typeof parsed !== 'object' || !parsed.settings) {
     throw new Error(`${engine.toUpperCase()} snapshot JSON is invalid or corrupted.`);
   }
+  await pullUploadedFilesFromTargetEngine(dataDir, engine).catch(() => {});
   return parsed;
+}
+
+export async function pullUploadedFilesFromTargetEngine(
+  dataDir: string,
+  engine: 'sqlite' | 'mysql' | 'postgres',
+  targetDirs?: string[],
+): Promise<{pulledCount: number; restoredCount: number}> {
+  let pulledCount = 0;
+  if (engine === 'mysql' || engine === 'postgres') {
+    const rep = loadDbReplicationConfig(dataDir);
+    const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
+    if (cfg.host && cfg.database && cfg.user) {
+      const known = new Set(listUploadedFilesMetaFromSqlite(dataDir).map((m) => m.filename));
+      if (engine === 'mysql') {
+        const {conn} = await openMysqlConnection(cfg);
+        try {
+          const [rows] = await conn.query(
+            'SELECT filename, mime_type, data_base64, created_at FROM advitya_uploaded_files',
+          );
+          if (Array.isArray(rows)) {
+            for (const r of rows as Array<{
+              filename?: string;
+              mime_type?: string;
+              data_base64?: string;
+              created_at?: string;
+            }>) {
+              if (!r?.filename || !r?.data_base64 || known.has(r.filename)) continue;
+              const buf = Buffer.from(r.data_base64, 'base64');
+              if (buf.length > 0) {
+                saveUploadedFileToSqlite(dataDir, {
+                  filename: r.filename,
+                  mimeType: r.mime_type,
+                  buffer: buf,
+                  createdAt: r.created_at,
+                });
+                pulledCount += 1;
+              }
+            }
+          }
+        } catch {
+          // table may not exist yet on older external DB
+        } finally {
+          await conn.end().catch(() => {});
+        }
+      } else {
+        const {pool} = await openPostgresPool(cfg);
+        try {
+          const result = await pool.query(
+            'SELECT filename, mime_type, data_base64, created_at FROM advitya_uploaded_files',
+          );
+          for (const r of (result.rows || []) as Array<{
+            filename?: string;
+            mime_type?: string;
+            data_base64?: string;
+            created_at?: string;
+          }>) {
+            if (!r?.filename || !r?.data_base64 || known.has(r.filename)) continue;
+            const buf = Buffer.from(r.data_base64, 'base64');
+            if (buf.length > 0) {
+              saveUploadedFileToSqlite(dataDir, {
+                filename: r.filename,
+                mimeType: r.mime_type,
+                buffer: buf,
+                createdAt: r.created_at,
+              });
+              pulledCount += 1;
+            }
+          }
+        } catch {
+          // table may not exist yet
+        } finally {
+          await pool.end().catch(() => {});
+        }
+      }
+    }
+  }
+  const diskRes = targetDirs && targetDirs.length > 0
+    ? restoreAllUploadedFilesToDisk(dataDir, targetDirs)
+    : {restoredCount: 0, totalCount: 0};
+  return {pulledCount, restoredCount: diskRes.restoredCount};
+}
+
+export async function fetchSingleUploadedFileFromExternalDb(
+  dataDir: string,
+  filename: string,
+): Promise<{filename: string; mimeType: string; buffer: Buffer} | null> {
+  const rep = loadDbReplicationConfig(dataDir);
+  const candidates: Array<'mysql' | 'postgres'> = [];
+  const active = getConfiguredDbClient();
+  if (active === 'mysql' || rep.mysql.enabled) candidates.push('mysql');
+  if (active === 'postgres' || rep.postgres.enabled) candidates.push('postgres');
+
+  for (const engine of candidates) {
+    const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
+    if (!cfg.host || !cfg.database || !cfg.user) continue;
+    try {
+      if (engine === 'mysql') {
+        const {conn} = await openMysqlConnection(cfg);
+        try {
+          const [rows] = await conn.query(
+            'SELECT filename, mime_type, data_base64, created_at FROM advitya_uploaded_files WHERE filename = ? LIMIT 1',
+            [filename],
+          );
+          const row = Array.isArray(rows)
+            ? (rows[0] as {filename?: string; mime_type?: string; data_base64?: string; created_at?: string} | undefined)
+            : undefined;
+          if (row?.data_base64) {
+            const buffer = Buffer.from(row.data_base64, 'base64');
+            saveUploadedFileToSqlite(dataDir, {
+              filename,
+              mimeType: row.mime_type,
+              buffer,
+              createdAt: row.created_at,
+            });
+            return {filename, mimeType: row.mime_type || 'application/octet-stream', buffer};
+          }
+        } finally {
+          await conn.end().catch(() => {});
+        }
+      } else {
+        const {pool} = await openPostgresPool(cfg);
+        try {
+          const result = await pool.query(
+            'SELECT filename, mime_type, data_base64, created_at FROM advitya_uploaded_files WHERE filename = $1 LIMIT 1',
+            [filename],
+          );
+          const row = result.rows?.[0] as
+            | {filename?: string; mime_type?: string; data_base64?: string; created_at?: string}
+            | undefined;
+          if (row?.data_base64) {
+            const buffer = Buffer.from(row.data_base64, 'base64');
+            saveUploadedFileToSqlite(dataDir, {
+              filename,
+              mimeType: row.mime_type,
+              buffer,
+              createdAt: row.created_at,
+            });
+            return {filename, mimeType: row.mime_type || 'application/octet-stream', buffer};
+          }
+        } finally {
+          await pool.end().catch(() => {});
+        }
+      }
+    } catch {
+      // try next engine
+    }
+  }
+  return null;
 }
 
 export async function syncSnapshotToExternalDb(
@@ -2101,6 +2369,8 @@ export function getDbStatusSummary(
   initSqliteDatabase(dataDir);
   const env = getExternalDbEnvSummary(dataDir);
   const {isInsideRepo} = resolveStoreDataDir(rootDir);
+  const uploadsResolution = resolveStoreUploadsDir(rootDir, dataDir);
+  const mediaVaultFilesCount = listUploadedFilesMetaFromSqlite(dataDir).length;
 
   return {
     activeClient: env.client,
@@ -2119,6 +2389,9 @@ export function getDbStatusSummary(
     replication: getPublicReplicationView(dataDir),
     dataDir,
     isInsideRepo,
+    uploadsDir,
+    uploadsIsInsideRepo: uploadsResolution.isInsideRepo,
+    mediaVaultFilesCount,
     estimatedStorage: estimateDatabaseStorage(dataDir, uploadsDir),
     counts: {
       products: db.products.length,

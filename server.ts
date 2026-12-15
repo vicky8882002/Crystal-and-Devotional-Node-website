@@ -120,9 +120,16 @@ import {
   generateConfigurationManualPdfBuffer,
 } from './server/configGuide.ts';
 import {
+  deleteUploadedFileFromSqlite,
   getSqliteMeta,
+  getUploadedFileFromSqlite,
+  ingestExistingDiskUploadsIntoSqlite,
   initSqliteDatabase,
+  isSafeStoredFilename,
+  listUploadedFilesMetaFromSqlite,
   recoverCoreStateFromSqlite,
+  restoreAllUploadedFilesToDisk,
+  saveUploadedFileToSqlite,
   syncDatabaseToSqlite,
 } from './server/sqliteStore.ts';
 import {
@@ -131,16 +138,20 @@ import {
   applySelectiveBackupRestore,
   bootstrapLocalFromExternalDbIfMissing,
   createTimestampedBackupSnapshot,
+  fetchSingleUploadedFileFromExternalDb,
   generateReadableCsvBackup,
   generateReadableJsonBackup,
+  getConfiguredDbClient,
   getDbStatusSummary,
   getExternalDbEnvSummary,
   getPublicReplicationView,
   loadDbReplicationConfig,
   parseReadableBackupPayload,
+  pullUploadedFilesFromTargetEngine,
   pushSnapshotToTargetEngine,
   readSafeBackupFile,
   resolveStoreDataDir,
+  resolveStoreUploadsDir,
   runSafeDatabaseUpgradeAndSync,
   saveDbReplicationConfig,
   syncBetweenEngines,
@@ -192,7 +203,10 @@ dotenv.config();
 const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
 const DATA_DIR = resolveStoreDataDir(ROOT_DIR).dataDir;
-const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
+const UPLOADS_RESOLUTION = resolveStoreUploadsDir(ROOT_DIR, DATA_DIR);
+const UPLOADS_DIR = UPLOADS_RESOLUTION.uploadsDir;
+const MEDIA_VAULT_DIR = UPLOADS_RESOLUTION.mediaVaultDir;
+const LEGACY_UPLOADS_DIR = UPLOADS_RESOLUTION.legacyUploadsDir;
 const ASSETS_IMAGES_DIR = path.resolve(ROOT_DIR, 'src/assets/images');
 const PHP_EXPORT_DIR = path.resolve(ROOT_DIR, 'php-website');
 const STORE_FILE = path.resolve(DATA_DIR, 'store.json');
@@ -1211,6 +1225,21 @@ const DEFAULT_PRODUCTS: Product[] = [
 function ensureDirs(): void {
   fs.mkdirSync(DATA_DIR, {recursive: true});
   fs.mkdirSync(UPLOADS_DIR, {recursive: true});
+  fs.mkdirSync(MEDIA_VAULT_DIR, {recursive: true});
+  if (LEGACY_UPLOADS_DIR !== UPLOADS_DIR) {
+    fs.mkdirSync(LEGACY_UPLOADS_DIR, {recursive: true});
+  }
+}
+
+function writeBufferToAllUploadDirs(filename: string, buffer: Buffer): void {
+  ensureDirs();
+  if (!isSafeStoredFilename(filename)) return;
+  const targets = Array.from(new Set([UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]));
+  for (const dir of targets) {
+    const dest = path.resolve(dir, filename);
+    if (!dest.startsWith(dir + path.sep)) continue;
+    fs.writeFileSync(dest, buffer);
+  }
 }
 
 function isSafeThemeColor(val: unknown): val is string {
@@ -4249,6 +4278,25 @@ async function startServer() {
     await pushSnapshotToTargetEngine(DATA_DIR, bootDb, 'sqlite', 'boot');
     writeLatestReadableBackups(DATA_DIR, bootDb);
   }
+  // Protect and auto-heal uploaded images/files across GitHub pulls & updates:
+  // 1) Ingest any disk uploads into SQLite uploaded_files BLOB vault
+  // 2) Pull missing binary uploads from MySQL/PostgreSQL if configured
+  // 3) Restore any missing files back into uploads/ and media-vault/
+  try {
+    ingestExistingDiskUploadsIntoSqlite(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+    const configuredClient = getConfiguredDbClient();
+    if (configuredClient === 'mysql' || configuredClient === 'postgres') {
+      await pullUploadedFilesFromTargetEngine(DATA_DIR, configuredClient, [
+        UPLOADS_DIR,
+        MEDIA_VAULT_DIR,
+        LEGACY_UPLOADS_DIR,
+      ]);
+    } else {
+      restoreAllUploadedFilesToDisk(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+    }
+  } catch (err) {
+    console.warn('Media vault boot sync notice:', err instanceof Error ? err.message : err);
+  }
   const autoSyncTimer = setInterval(() => {
     try {
       const rep = loadDbReplicationConfig(DATA_DIR);
@@ -4276,6 +4324,45 @@ async function startServer() {
   }, 60 * 60 * 1000);
   reviewInviteTimer.unref?.();
   app.use('/uploads', express.static(UPLOADS_DIR));
+  if (MEDIA_VAULT_DIR !== UPLOADS_DIR) {
+    app.use('/uploads', express.static(MEDIA_VAULT_DIR));
+  }
+  if (LEGACY_UPLOADS_DIR !== UPLOADS_DIR) {
+    app.use('/uploads', express.static(LEGACY_UPLOADS_DIR));
+  }
+  app.get('/uploads/:filename', async (req, res, next) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!isSafeStoredFilename(rawName)) {
+      next();
+      return;
+    }
+    let rec = getUploadedFileFromSqlite(DATA_DIR, rawName);
+    if (!rec) {
+      const extRec = await fetchSingleUploadedFileFromExternalDb(DATA_DIR, rawName).catch(
+        () => null,
+      );
+      if (extRec) {
+        rec = {
+          ...extRec,
+          sizeBytes: extRec.buffer.length,
+          sha256: '',
+          createdAt: new Date().toISOString(),
+        };
+      }
+    }
+    if (!rec || !rec.buffer.length) {
+      next();
+      return;
+    }
+    try {
+      writeBufferToAllUploadDirs(rec.filename, rec.buffer);
+    } catch {
+      // still serve binary from DB even if directory is read-only
+    }
+    res.setHeader('Content-Type', rec.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(rec.buffer);
+  });
 
   // Dynamic XML Sitemap for Google Search & Search Console (supports custom permalinks)
   app.get('/sitemap.xml', (_req, res) => {
@@ -6820,8 +6907,24 @@ async function startServer() {
       res.status(400).json({error: 'Invalid upload path.'});
       return;
     }
-    fs.writeFileSync(targetPath, buffer);
+    writeBufferToAllUploadDirs(filename, buffer);
     const publicUrl = `/uploads/${filename}`;
+    const mimeType =
+      detected.kind === 'video'
+        ? detected.ext === 'webm'
+          ? 'video/webm'
+          : 'video/mp4'
+        : detected.ext === 'png'
+          ? 'image/png'
+          : detected.ext === 'webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+    saveUploadedFileToSqlite(DATA_DIR, {
+      filename,
+      mimeType,
+      buffer,
+      createdAt: new Date().toISOString(),
+    });
 
     const db = loadDatabase();
     const mediaItem: MediaAssetItem = {
@@ -6833,6 +6936,7 @@ async function startServer() {
       filename: String(body.filename || filename).trim().slice(0, 160),
       url: publicUrl,
       mediaType: detected.kind,
+      mimeType,
       altText: String(body.altText || '').trim().slice(0, 220),
       folder: String(body.folder || 'uploads').trim().slice(0, 60),
       sizeBytes: buffer.length,
@@ -6844,10 +6948,234 @@ async function startServer() {
     res.status(201).json({url: publicUrl, mediaType: detected.kind, mediaItem});
   });
 
-  // WordPress-Style Media Library DB CRUD (Images & Videos synced across SQLite / MySQL / PostgreSQL)
+  // WordPress-Style Media Library DB CRUD + GitHub-Safe Binary Vault (Images & Videos synced across SQLite / MySQL / PostgreSQL)
   app.get('/api/admin/media', requireAdmin, (_req, res) => {
     const db = loadDatabase();
-    res.json({media: db.settings.mediaLibrary || []});
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    res.json({
+      media: db.settings.mediaLibrary || [],
+      vaultCount: vaultFiles.length,
+      uploadsDir: UPLOADS_DIR,
+      uploadsIsInsideRepo: UPLOADS_RESOLUTION.isInsideRepo,
+    });
+  });
+
+  app.post('/api/admin/media/restore-from-vault', requireAdmin, async (_req, res) => {
+    const ingested = ingestExistingDiskUploadsIntoSqlite(DATA_DIR, [
+      UPLOADS_DIR,
+      MEDIA_VAULT_DIR,
+      LEGACY_UPLOADS_DIR,
+    ]);
+    const configuredClient = getConfiguredDbClient();
+    const rep = loadDbReplicationConfig(DATA_DIR);
+    let pulledCount = 0;
+    if (configuredClient === 'mysql' || rep.mysql.enabled) {
+      const pullRes = await pullUploadedFilesFromTargetEngine(DATA_DIR, 'mysql').catch(() => ({
+        pulledCount: 0,
+        restoredCount: 0,
+      }));
+      pulledCount += pullRes.pulledCount;
+    }
+    if (configuredClient === 'postgres' || rep.postgres.enabled) {
+      const pullRes = await pullUploadedFilesFromTargetEngine(DATA_DIR, 'postgres').catch(() => ({
+        pulledCount: 0,
+        restoredCount: 0,
+      }));
+      pulledCount += pullRes.pulledCount;
+    }
+    const restored = restoreAllUploadedFilesToDisk(DATA_DIR, [
+      UPLOADS_DIR,
+      MEDIA_VAULT_DIR,
+      LEGACY_UPLOADS_DIR,
+    ]);
+    const db = loadDatabase();
+    const knownUrls = new Set((db.settings.mediaLibrary || []).map((m) => m.url));
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    let addedLibraryEntries = 0;
+    for (const vf of vaultFiles) {
+      const url = `/uploads/${vf.filename}`;
+      if (!knownUrls.has(url)) {
+        db.settings.mediaLibrary = [
+          {
+            id: `media-${crypto.randomUUID().slice(0, 8)}`,
+            title: vf.filename,
+            filename: vf.filename,
+            url,
+            mediaType: (vf.mimeType.startsWith('video/') ? 'video' : 'image') as 'image' | 'video',
+            mimeType: vf.mimeType,
+            folder: 'uploads',
+            sizeBytes: vf.sizeBytes,
+            createdAt: vf.createdAt || new Date().toISOString(),
+          },
+          ...(db.settings.mediaLibrary || []),
+        ].slice(0, 500);
+        knownUrls.add(url);
+        addedLibraryEntries += 1;
+      }
+    }
+    if (addedLibraryEntries > 0) {
+      saveDatabase(db);
+    }
+    res.json({
+      ok: true,
+      ingestedFromDisk: ingested.ingestedCount,
+      pulledFromExternalDb: pulledCount,
+      restoredToDisk: restored.restoredCount,
+      totalVaultFiles: restored.totalCount,
+      addedLibraryEntries,
+      media: db.settings.mediaLibrary || [],
+    });
+  });
+
+  app.get('/api/admin/media/export-zip', requireAdmin, async (_req, res) => {
+    ingestExistingDiskUploadsIntoSqlite(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+    const db = loadDatabase();
+    const zip = new JSZip();
+    const uploadsFolder = zip.folder('uploads')!;
+    const added = new Set<string>();
+
+    for (const meta of listUploadedFilesMetaFromSqlite(DATA_DIR)) {
+      const rec = getUploadedFileFromSqlite(DATA_DIR, meta.filename);
+      if (rec && rec.buffer.length > 0) {
+        uploadsFolder.file(rec.filename, rec.buffer);
+        added.add(rec.filename);
+      }
+    }
+
+    for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const file of fs.readdirSync(dir)) {
+        if (!isSafeStoredFilename(file) || added.has(file)) continue;
+        const fullPath = path.resolve(dir, file);
+        if (fullPath.startsWith(dir + path.sep) && fs.statSync(fullPath).isFile()) {
+          uploadsFolder.file(file, fs.readFileSync(fullPath));
+          added.add(file);
+        }
+      }
+    }
+
+    zip.file(
+      'media-manifest.json',
+      JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          websiteName: db.settings.websiteName,
+          fileCount: added.size,
+          mediaLibrary: db.settings.mediaLibrary || [],
+        },
+        null,
+        2,
+      ),
+    );
+
+    const zipBuffer = await zip.generateAsync({type: 'nodebuffer', compression: 'DEFLATE'});
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="advitya-media-vault-${stamp}.zip"`,
+    );
+    res.send(zipBuffer);
+  });
+
+  app.post('/api/admin/media/import-zip', requireAdmin, async (req, res) => {
+    const body = req.body as {dataBase64?: unknown};
+    if (typeof body.dataBase64 !== 'string' || !body.dataBase64.trim()) {
+      res.status(400).json({error: 'Upload a valid Media Vault .zip backup file.'});
+      return;
+    }
+    try {
+      const cleaned = body.dataBase64.replace(/^data:[^;]+;base64,/, '');
+      const zipBuf = Buffer.from(cleaned, 'base64');
+      if (zipBuf.length === 0 || zipBuf.length > 80 * 1024 * 1024) {
+        res.status(400).json({error: 'Media ZIP archive must be between 1 byte and 80 MB.'});
+        return;
+      }
+      const zip = await JSZip.loadAsync(zipBuf);
+      const db = loadDatabase();
+      let manifestItems: MediaAssetItem[] = [];
+      const manifestEntry = zip.file('media-manifest.json');
+      if (manifestEntry) {
+        try {
+          const parsedManifest = JSON.parse(await manifestEntry.async('string')) as {
+            mediaLibrary?: MediaAssetItem[];
+          };
+          if (Array.isArray(parsedManifest.mediaLibrary)) {
+            manifestItems = parsedManifest.mediaLibrary;
+          }
+        } catch {
+          // ignore malformed optional manifest
+        }
+      }
+
+      let importedFiles = 0;
+      const importedUrls = new Set<string>();
+      for (const [entryPath, zipObj] of Object.entries(zip.files)) {
+        if (zipObj.dir) continue;
+        const baseName = path.basename(entryPath);
+        if (!isSafeStoredFilename(baseName)) continue;
+        const fileBuf = await zipObj.async('nodebuffer');
+        if (!fileBuf || fileBuf.length === 0 || fileBuf.length > 20 * 1024 * 1024) continue;
+        const detected = detectMediaExtension(fileBuf);
+        if (!detected) continue;
+
+        writeBufferToAllUploadDirs(baseName, fileBuf);
+        const mimeType =
+          detected.kind === 'video'
+            ? detected.ext === 'webm'
+              ? 'video/webm'
+              : 'video/mp4'
+            : detected.ext === 'png'
+              ? 'image/png'
+              : detected.ext === 'webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+        saveUploadedFileToSqlite(DATA_DIR, {
+          filename: baseName,
+          mimeType,
+          buffer: fileBuf,
+          createdAt: new Date().toISOString(),
+        });
+        importedUrls.add(`/uploads/${baseName}`);
+        importedFiles += 1;
+      }
+
+      const existingUrls = new Set((db.settings.mediaLibrary || []).map((m) => m.url));
+      const mergedList = [...(db.settings.mediaLibrary || [])];
+      for (const item of manifestItems) {
+        if (item?.url && !existingUrls.has(item.url)) {
+          mergedList.unshift(item);
+          existingUrls.add(item.url);
+        }
+      }
+      for (const url of importedUrls) {
+        if (!existingUrls.has(url)) {
+          const fname = path.basename(url);
+          mergedList.unshift({
+            id: `media-${crypto.randomUUID().slice(0, 8)}`,
+            title: fname,
+            filename: fname,
+            url,
+            mediaType: /\.(mp4|webm)$/i.test(fname) ? 'video' : 'image',
+            folder: 'uploads',
+            createdAt: new Date().toISOString(),
+          });
+          existingUrls.add(url);
+        }
+      }
+      db.settings.mediaLibrary = mergedList.slice(0, 500);
+      saveDatabase(db);
+      res.json({
+        ok: true,
+        importedFiles,
+        totalVaultFiles: listUploadedFilesMetaFromSqlite(DATA_DIR).length,
+        media: db.settings.mediaLibrary,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not unpack Media Vault ZIP archive.',
+      });
+    }
   });
 
   app.post('/api/admin/media', requireAdmin, (req, res) => {
@@ -6892,11 +7220,23 @@ async function startServer() {
 
   app.delete('/api/admin/media/:id', requireAdmin, (req, res) => {
     const db = loadDatabase();
-    const before = (db.settings.mediaLibrary || []).length;
-    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
-    if (db.settings.mediaLibrary.length === before) {
+    const target = (db.settings.mediaLibrary || []).find((m) => m.id === req.params.id);
+    if (!target) {
       res.status(404).json({error: 'Media item not found.'});
       return;
+    }
+    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
+    if (String(req.query.purgeFile || '').toLowerCase() === 'true' && target.url.startsWith('/uploads/')) {
+      const fname = path.basename(target.url);
+      if (isSafeStoredFilename(fname)) {
+        deleteUploadedFileFromSqlite(DATA_DIR, fname);
+        for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
+          const p = path.resolve(dir, fname);
+          if (p.startsWith(dir + path.sep) && fs.existsSync(p)) {
+            fs.unlinkSync(p);
+          }
+        }
+      }
     }
     saveDatabase(db);
     res.json({deleted: true, media: db.settings.mediaLibrary});
@@ -8481,6 +8821,15 @@ async function startServer() {
         },
         reason: `cross-sync-${source}`,
       });
+      if (source === 'mysql' || source === 'postgres') {
+        await pullUploadedFilesFromTargetEngine(DATA_DIR, source, [
+          UPLOADS_DIR,
+          MEDIA_VAULT_DIR,
+          LEGACY_UPLOADS_DIR,
+        ]).catch(() => {});
+      } else {
+        restoreAllUploadedFilesToDisk(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+      }
       const updatedDb = loadDatabase();
       const status = getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, updatedDb);
       res.json({...result, status});
@@ -8727,11 +9076,16 @@ async function startServer() {
     );
 
     const uploadsFolder = rootFolder.folder('uploads')!;
-    if (fs.existsSync(UPLOADS_DIR)) {
-      for (const img of fs.readdirSync(UPLOADS_DIR)) {
-        const imgPath = path.resolve(UPLOADS_DIR, img);
-        if (imgPath.startsWith(UPLOADS_DIR + path.sep) && fs.statSync(imgPath).isFile()) {
+    restoreAllUploadedFilesToDisk(DATA_DIR, [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]);
+    const zippedNames = new Set<string>();
+    for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const img of fs.readdirSync(dir)) {
+        if (!isSafeStoredFilename(img) || zippedNames.has(img)) continue;
+        const imgPath = path.resolve(dir, img);
+        if (imgPath.startsWith(dir + path.sep) && fs.statSync(imgPath).isFile()) {
           uploadsFolder.file(img, fs.readFileSync(imgPath));
+          zippedNames.add(img);
         }
       }
     }
