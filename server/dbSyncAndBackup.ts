@@ -551,6 +551,7 @@ export function generateReadableCsvBackup(db: ExtendedStoreDatabase): string {
   pushSetting('commerce', 'upiDirectConfig', s.upiDirectConfig);
   pushSetting('commerce', 'savedSizeCharts', s.savedSizeCharts);
   pushSetting('commerce', 'savedProductSpecTemplates', s.savedProductSpecTemplates);
+  pushSetting('cms', 'customShortcodes', s.customShortcodes);
   pushSetting('media', 'mediaLibrary', s.mediaLibrary);
   pushSetting('commerce', 'reviews', s.reviews);
   pushSetting('commerce', 'marketing', s.marketing);
@@ -741,6 +742,7 @@ const CORE_SETTING_KEYS: Array<keyof StoreSettings> = [
   'upiDirectConfig',
   'savedSizeCharts',
   'savedProductSpecTemplates',
+  'customShortcodes',
   'mediaLibrary',
   'reviews',
   'marketing',

@@ -58,6 +58,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
+import {createPortal} from 'react-dom';
 import {
   CURRENCY_META,
   DEFAULT_CURRENCY_CONFIG,
@@ -229,7 +230,10 @@ import {FrontPageTheme500Tab} from './admin/FrontPageTheme500Tab.tsx';
 import {MediaLibraryTab, MediaPickerModal} from './admin/MediaLibraryTab.tsx';
 import {SizeChartsLibraryTab} from './admin/SizeChartsLibraryTab.tsx';
 import {SpecTemplatesLibraryTab} from './admin/SpecTemplatesLibraryTab.tsx';
+import {ShortcodesManagerTab} from './admin/ShortcodesManagerTab.tsx';
+import {PortalModal} from './PortalModal.tsx';
 import {DEFAULT_EMAIL_TEMPLATES} from '../lib/emailLayoutPresets.ts';
+import {setRuntimeCustomShortcodes} from '../lib/shortcodesCatalog.ts';
 
 interface AdminPanelProps {
   language?: string;
@@ -252,6 +256,7 @@ type AdminTab =
   | 'media'
   | 'size_charts'
   | 'spec_templates'
+  | 'shortcodes'
   | 'orders'
   | 'reviews'
   | 'coupons'
@@ -281,6 +286,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'media',
     'size_charts',
     'spec_templates',
+    'shortcodes',
     'orders',
     'reviews',
     'coupons',
@@ -309,12 +315,13 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'media',
     'size_charts',
     'spec_templates',
+    'shortcodes',
     'reviews',
     'coupons',
     'cms',
   ],
   order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'analytics'],
-  support: ['overview', 'orders', 'reviews', 'notifications', 'cms'],
+  support: ['overview', 'orders', 'reviews', 'notifications', 'cms', 'shortcodes'],
 };
 
 function canAccessTab(role: AdminRole, tab: AdminTab): boolean {
@@ -708,6 +715,12 @@ export function AdminPanel({
 
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!feedbackMsg) return;
+    const timer = window.setTimeout(() => setFeedbackMsg(''), 5500);
+    return () => window.clearTimeout(timer);
+  }, [feedbackMsg]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [focusColorSectionId, setFocusColorSectionId] = useState<string | null>(null);
   const [mediaPickerState, setMediaPickerState] = useState<{
@@ -1595,6 +1608,7 @@ export function AdminPanel({
         status: form.status,
         variants: form.variants,
       };
+      const savedScrollY = window.scrollY;
       const isEdit = Boolean(form.id);
       const res = await fetch(
         isEdit ? `/api/admin/products/${form.id}` : '/api/admin/products',
@@ -1617,6 +1631,8 @@ export function AdminPanel({
         setErrorMsg(data.error || 'Could not save product.');
         return;
       }
+      // Stay on the exact same Product Editor screen synced with the saved record
+      startEditProduct(data.product);
       await fetchAdminData(token);
       onCatalogUpdated();
       const baseSaveMsg = isEdit
@@ -1628,7 +1644,9 @@ export function AdminPanel({
           ? ` Saved with unique URL slug "/product/${data.product.slug}" (${data.duplicateNameCount} other item(s) share this name).`
           : '';
       setFeedbackMsg(`${baseSaveMsg}${slugNote}`);
-      setActiveTab('products');
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } catch {
       setErrorMsg('Network error while saving product.');
     } finally {
@@ -1879,6 +1897,7 @@ export function AdminPanel({
   }
 
   async function handleSaveSettings(nextSettings: StoreSettings) {
+    const savedScrollY = window.scrollY;
     setSavingSettings(true);
     setErrorMsg('');
     try {
@@ -1893,8 +1912,12 @@ export function AdminPanel({
       if (res.ok) {
         const data = (await res.json()) as {settings: StoreSettings};
         setSettings(data.settings);
+        setRuntimeCustomShortcodes(data.settings.customShortcodes);
         onCatalogUpdated();
         setFeedbackMsg('Store settings saved.');
+        window.requestAnimationFrame(() => {
+          window.scrollTo({top: savedScrollY, behavior: 'instant'});
+        });
       } else {
         const errData = (await res.json().catch(() => ({}))) as {error?: string};
         setErrorMsg(errData.error || 'Failed to save store settings.');
@@ -1907,6 +1930,7 @@ export function AdminPanel({
   async function handleCreateCategory(e: FormEvent) {
     e.preventDefault();
     if (!newCatName.trim()) return;
+    const savedScrollY = window.scrollY;
     setSavingCategory(true);
     setErrorMsg('');
     try {
@@ -1939,12 +1963,16 @@ export function AdminPanel({
       await fetchAdminData(token);
       onCatalogUpdated();
       setFeedbackMsg(`Created category "${data.category.name}" with split & full banners.`);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } finally {
       setSavingCategory(false);
     }
   }
 
   async function handleUpdateCategory(cat: CategoryHighlight) {
+    const savedScrollY = window.scrollY;
     setSavingCategory(true);
     setErrorMsg('');
     try {
@@ -1964,12 +1992,16 @@ export function AdminPanel({
       await fetchAdminData(token);
       onCatalogUpdated();
       setFeedbackMsg(`Saved "${data.category.name}" and its storefront banners.`);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } finally {
       setSavingCategory(false);
     }
   }
 
   async function handleDeleteCategory(cat: CategoryHighlight) {
+    const savedScrollY = window.scrollY;
     setErrorMsg('');
     const res = await fetch(`/api/admin/categories/${cat.id}`, {
       method: 'DELETE',
@@ -1983,9 +2015,13 @@ export function AdminPanel({
     await fetchAdminData(token);
     onCatalogUpdated();
     setFeedbackMsg(`Deleted category "${cat.name}".`);
+    window.requestAnimationFrame(() => {
+      window.scrollTo({top: savedScrollY, behavior: 'instant'});
+    });
   }
 
   async function handleDuplicateCategory(cat: CategoryHighlight) {
+    const savedScrollY = window.scrollY;
     setSavingCategory(true);
     setErrorMsg('');
     try {
@@ -2028,6 +2064,9 @@ export function AdminPanel({
       await fetchAdminData(token);
       onCatalogUpdated();
       setFeedbackMsg(`Duplicated category "${cat.name}" as "${copyName}".`);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } finally {
       setSavingCategory(false);
     }
@@ -2785,6 +2824,11 @@ export function AdminPanel({
       {id: 'media', label: 'Media Library', icon: ImageIcon},
       {id: 'size_charts', label: 'Size Charts', icon: Ruler},
       {id: 'spec_templates', label: 'Spec & Tab Templates', icon: ListTree},
+      {
+        id: 'shortcodes',
+        label: `Shortcodes (${settings?.customShortcodes?.length || 0})`,
+        icon: Code2,
+      },
       {id: 'orders', label: `Orders & Bookings (${orders.length})`, icon: ShoppingCart},
       {id: 'reviews', label: `Review & Question (${reviews.length} / ${questions.length})`, icon: Star},
       {id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag},
@@ -2970,24 +3014,27 @@ export function AdminPanel({
       </div>
 
       {/* Mobile Slide-Out Sidebar Drawer */}
-      {mobileSidebarOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mobile Admin Sidebar"
-        >
-          <button
-            type="button"
-            aria-label="Close sidebar overlay"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="fixed inset-0 bg-black/60 backdrop-blur-[1px] cursor-pointer"
-          />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[#1F1A16] text-[#FAF7F2] flex flex-col justify-between overflow-y-auto shadow-2xl">
-            {renderSidebarBody(true)}
-          </aside>
-        </div>
-      )}
+      {mobileSidebarOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9995] lg:hidden flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Admin Sidebar"
+          >
+            <button
+              type="button"
+              aria-label="Close sidebar overlay"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-black/60 backdrop-blur-[1px] cursor-pointer"
+            />
+            <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[#1F1A16] text-[#FAF7F2] flex flex-col justify-between overflow-y-auto shadow-2xl">
+              {renderSidebarBody(true)}
+            </aside>
+          </div>,
+          document.body,
+        )}
 
       {/* Desktop Full-Height Store Admin Sidebar */}
       <aside
@@ -3000,24 +3047,42 @@ export function AdminPanel({
 
       {/* Main Full-Screen Workspace */}
       <div className="flex-1 w-full max-w-none py-6 px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
-        {feedbackMsg && (
-          <div className="mb-6 px-4 py-3 bg-[#2E6F40]/10 border border-[#2E6F40]/30 text-[#1F4E2C] rounded-md text-sm font-medium flex items-center justify-between">
-            <span>{feedbackMsg}</span>
-            <button
-              type="button"
-              onClick={() => setFeedbackMsg('')}
-              className="text-xs underline cursor-pointer"
+        {(feedbackMsg || errorMsg) &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              className="fixed bottom-5 right-5 z-[9990] flex flex-col gap-2 max-w-md w-[calc(100vw-2.5rem)] pointer-events-none"
+              aria-live="polite"
             >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="mb-6 px-4 py-3 bg-[#7A241D]/10 border border-[#7A241D]/30 text-[#7A241D] rounded-md text-sm font-medium">
-            {errorMsg}
-          </div>
-        )}
+              {feedbackMsg && (
+                <div className="pointer-events-auto px-4 py-3 bg-[#1F4E2C] text-white border border-[#2E6F40] rounded-lg shadow-xl text-xs sm:text-sm font-medium flex items-start justify-between gap-3">
+                  <span>{feedbackMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackMsg('')}
+                    aria-label="Dismiss notification"
+                    className="p-0.5 rounded hover:bg-white/15 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              {errorMsg && (
+                <div className="pointer-events-auto px-4 py-3 bg-[#7A241D] text-white border border-[#5B1914] rounded-lg shadow-xl text-xs sm:text-sm font-medium flex items-start justify-between gap-3">
+                  <span>{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg('')}
+                    aria-label="Dismiss error"
+                    className="p-0.5 rounded hover:bg-white/15 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>,
+            document.body,
+          )}
 
         {/* TAB 1: Overview */}
         {activeTab === 'overview' && (
@@ -3099,7 +3164,7 @@ export function AdminPanel({
                         <ResilientImage
                           src={p.imageUrl}
                           alt={p.name}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                       <div className="min-w-0">
@@ -3344,7 +3409,7 @@ export function AdminPanel({
                                     <ResilientImage
                                       src={product.imageUrl}
                                       alt={product.name}
-                                      className="w-full h-full object-cover"
+                                      className="w-full h-full object-contain"
                                     />
                                   </div>
                                   <div>
@@ -3492,9 +3557,9 @@ export function AdminPanel({
                 <button
                   type="button"
                   onClick={() => setActiveTab('products')}
-                  className="px-4 py-2 text-xs font-semibold text-[#4A3F35] border border-[#CDBEAA] rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-[#4A3F35] border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
                 >
-                  Cancel
+                  ← All Products
                 </button>
                 <button
                   type="submit"
@@ -4911,7 +4976,7 @@ export function AdminPanel({
                                       className="w-full h-full block cursor-zoom-in"
                                       title="View full variant image"
                                     >
-                                      <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-cover" />
+                                      <ResilientImage src={gUrl} alt={v.label} className="w-full h-full object-contain" />
                                     </button>
                                     <button
                                       type="button"
@@ -5526,7 +5591,7 @@ export function AdminPanel({
                               className="w-full h-full block cursor-zoom-in"
                               title="Click to preview full image"
                             >
-                              <ResilientImage src={url} alt="Gallery" className="w-full h-full object-cover" />
+                              <ResilientImage src={url} alt="Gallery" className="w-full h-full object-contain" />
                             </button>
                             <button
                               type="button"
@@ -5566,7 +5631,7 @@ export function AdminPanel({
                           <ResilientImage
                             src={img.url}
                             alt={img.label}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain bg-[#FAF7F2]"
                           />
                         </button>
                       ))}
@@ -7319,7 +7384,14 @@ export function AdminPanel({
                           <div
                             key={sec.id}
                             draggable
-                            onDragStart={() => setDragHomeSectionIdx(idx)}
+                            onDragStart={(e) => {
+                              const tag = (e.target as HTMLElement | null)?.tagName;
+                              if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+                                e.preventDefault();
+                                return;
+                              }
+                              setDragHomeSectionIdx(idx);
+                            }}
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={() => {
                               if (dragHomeSectionIdx !== null) moveSection(dragHomeSectionIdx, idx);
@@ -7340,7 +7412,11 @@ export function AdminPanel({
                                     copy[idx] = {...sec, title: e.target.value};
                                     updateSectionsOrder(copy);
                                   }}
-                                  className="px-2 py-1 border border-transparent hover:border-[#E4D9C8] focus:border-[#7A241D] rounded bg-transparent focus:bg-white font-semibold text-[#1F1A16] min-w-[200px]"
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  placeholder="Section block reference name..."
+                                  title="Edit block name for internal reference"
+                                  aria-label="Homepage section reference name"
+                                  className="px-2 py-1 border border-[#E4D9C8]/80 hover:border-[#CDBEAA] focus:border-[#7A241D] rounded bg-white/80 focus:bg-white font-semibold text-[#1F1A16] min-w-[200px]"
                                 />
                               </div>
 
@@ -9323,9 +9399,20 @@ export function AdminPanel({
                           className="p-4 rounded-xl border border-[#E4D9C8] bg-[#FAF7F2] space-y-4"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4D9C8] pb-2">
-                            <span className="text-xs font-bold uppercase tracking-[0.08em] text-[#7A241D]">
-                              Story Banner {sIdx + 1}
-                            </span>
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="text-xs font-bold uppercase tracking-[0.08em] text-[#7A241D] shrink-0">
+                                Story Banner {sIdx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                value={story.blockName || ''}
+                                onChange={(e) => patchStory({blockName: e.target.value})}
+                                placeholder="Block reference name (optional)..."
+                                title="Edit story banner block name for internal reference"
+                                aria-label="Story banner reference name"
+                                className="min-w-0 flex-1 max-w-xs px-2 py-1 text-xs font-medium text-[#1F1A16] bg-white border border-[#E4D9C8] focus:border-[#7A241D] rounded"
+                              />
+                            </div>
                             <div className="flex items-center gap-2">
                               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F1A16] cursor-pointer">
                                 <input
@@ -13435,9 +13522,12 @@ export function AdminPanel({
 
                 {/* Full README & Env Requirements Modal */}
                 {readmeModalOpen && (
-                  <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-                    <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-xl">
-                      <div className="px-5 py-3.5 border-b border-[#E4D9C8] flex items-center justify-between bg-[#FAF7F2]">
+                  <PortalModal
+                    onClose={() => setReadmeModalOpen(false)}
+                    ariaLabel="README Documentation"
+                  >
+                    <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-3xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+                      <div className="px-5 py-3.5 border-b border-[#E4D9C8] flex items-center justify-between gap-3 bg-[#FAF7F2] shrink-0">
                         <div>
                           <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
                             README — Requirements, .env Guide &amp; Important Notices
@@ -13450,9 +13540,10 @@ export function AdminPanel({
                         <button
                           type="button"
                           onClick={() => setReadmeModalOpen(false)}
-                          className="px-3 py-1.5 text-xs font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white rounded cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1F1A16] border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] rounded cursor-pointer shrink-0"
                         >
-                          Close
+                          <X className="w-3.5 h-3.5" />
+                          <span>Close</span>
                         </button>
                       </div>
                       <div className="p-5 overflow-y-auto text-xs text-[#1F1A16]">
@@ -13465,7 +13556,7 @@ export function AdminPanel({
                         )}
                       </div>
                     </div>
-                  </div>
+                  </PortalModal>
                 )}
 
                 {/* Order Email Templates Editor */}
@@ -13483,10 +13574,21 @@ export function AdminPanel({
                       Save Templates
                     </button>
                   </div>
-                  <p className="text-[#6B5E52]">
-                    Placeholders: <code>{'{{orderNumber}}'}</code>, <code>{'{{customerName}}'}</code>,{' '}
-                    <code>{'{{totalAmount}}'}</code>, <code>{'{{websiteName}}'}</code>
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[#6B5E52]">
+                    <p>
+                      Placeholders: <code>{'{{orderNumber}}'}</code> · <code>{'{{statusLabel}}'}</code> ·{' '}
+                      <code>{'{{customerName}}'}</code> · <code>{'{{totalAmount}}'}</code> ·{' '}
+                      <code>{'{{courierName}}'}</code> · <code>{'{{awbCode}}'}</code> ·{' '}
+                      <code>{'{{upiTransactionId}}'}</code> · <code>{'{{websiteName}}'}</code>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('shortcodes')}
+                      className="px-2.5 py-1 rounded border border-[#DFC99B] bg-[#FAF7F2] hover:bg-[#F3ECE1] text-[#7A241D] font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      All Shortcodes &amp; Create Custom →
+                    </button>
+                  </div>
                   <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
                     {(
                       [
@@ -13721,6 +13823,7 @@ export function AdminPanel({
               onRefreshAdminData={() => fetchAdminData(token)}
               onFeedback={(msg) => setFeedbackMsg(msg)}
               onError={(msg) => setErrorMsg(msg)}
+              onOpenShortcodes={() => setActiveTab('shortcodes')}
             />
           </div>
         )}
@@ -14742,6 +14845,16 @@ export function AdminPanel({
         {/* TAB 3G: Reusable Product Spec & Custom Tab Templates */}
         {activeTab === 'spec_templates' && settings && (
           <SpecTemplatesLibraryTab
+            settings={settings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+          />
+        )}
+
+        {/* TAB 3H: All Shortcodes & Custom Shortcode Builder */}
+        {activeTab === 'shortcodes' && settings && (
+          <ShortcodesManagerTab
             settings={settings}
             saving={savingSettings}
             onSaveSettings={handleSaveSettings}

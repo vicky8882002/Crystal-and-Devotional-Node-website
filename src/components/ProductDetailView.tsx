@@ -933,7 +933,7 @@ export function ProductDetailView({
                   }
                 }}
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`store-fit-frame relative group flex-1 aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                className={`store-fit-frame relative group flex-1 aspect-[4/3] w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
               >
                 <ResilientImage
                   src={selectedImage}
@@ -967,7 +967,7 @@ export function ProductDetailView({
                     backgroundColor: pdpPal.surface,
                     borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                   }}
-                  className={`store-fit-frame relative group aspect-square w-full p-2 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                  className={`store-fit-frame relative group aspect-square w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
                 >
                   <ResilientImage
                     src={imgUrl}
@@ -998,7 +998,7 @@ export function ProductDetailView({
                     }
                   }}
                   style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                  className={`store-fit-frame relative group aspect-[4/3] w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                  className={`store-fit-frame relative group aspect-[4/3] w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
                 >
                   <ResilientImage
                     src={imgUrl}
@@ -1027,7 +1027,7 @@ export function ProductDetailView({
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
                 className={`store-fit-frame relative group ${
                   pdpStyle.archetype.galleryMode === 'wide_stage' ? 'aspect-[16/10]' : 'aspect-[4/3]'
-                } w-full p-3 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                } w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
               >
                 <ResilientImage
                   src={selectedImage}
@@ -3215,11 +3215,11 @@ export function ProductDetailView({
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
                 className="group text-left border rounded-lg overflow-hidden hover:shadow-md transition-all cursor-pointer"
               >
-                <div className="aspect-[4/3] bg-[#F3ECE1] overflow-hidden">
+                <div className="store-fit-frame aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
                   <ResilientImage
                     src={item.imageUrl}
                     alt={item.name}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
                   />
                 </div>
                 <div className="p-4">
@@ -3261,7 +3261,7 @@ export function ProductDetailView({
             onClick={(e) => {
               if (e.target === e.currentTarget) setSizeChartModal(null);
             }}
-            className="storefront-portal fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
+            className="storefront-portal fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
             role="dialog"
             aria-modal="true"
             aria-label={sizeChartModal.chart.title || 'Size Chart'}

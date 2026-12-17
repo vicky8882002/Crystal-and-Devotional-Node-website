@@ -1,5 +1,6 @@
 import {ChevronLeft, ChevronRight, Maximize2, X, ZoomIn, ZoomOut} from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {ResilientImage} from './ResilientImage';
 
 interface ImageLightboxModalProps {
@@ -42,16 +43,21 @@ export function ImageLightboxModal({
       }
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [open, cleanImages.length, onClose]);
 
-  if (!open || cleanImages.length === 0) return null;
+  if (!open || cleanImages.length === 0 || typeof document === 'undefined') return null;
   const activeUrl = cleanImages[index] || cleanImages[0];
   const fileLabel = activeUrl.split('/').pop()?.split('?')[0] || title;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[130] bg-black/88 backdrop-blur-xs flex flex-col justify-between p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-[10000] h-dvh w-screen bg-black/90 backdrop-blur-xs flex flex-col justify-between p-3 sm:p-5 select-none"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -81,17 +87,18 @@ export function ImageLightboxModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#1F1A16] hover:bg-[#FAF7F2] text-xs font-semibold shadow-sm cursor-pointer"
             aria-label="Close image preview"
           >
             <X className="w-4 h-4" />
+            <span>Close</span>
           </button>
         </div>
       </div>
 
       {/* Main Image Stage */}
       <div
-        className="relative flex-1 flex items-center justify-center overflow-auto my-3 max-w-6xl w-full mx-auto"
+        className="relative flex-1 min-h-0 flex items-center justify-center overflow-auto my-3 max-w-6xl w-full mx-auto"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -118,7 +125,7 @@ export function ImageLightboxModal({
             src={activeUrl}
             alt={title}
             style={{transform: `scale(${zoom})`, transformOrigin: 'center center'}}
-            className="max-h-[75vh] max-w-[90vw] w-auto h-auto object-contain rounded-lg shadow-2xl transition-transform duration-200 bg-white/5"
+            className="max-h-[76dvh] max-w-[92vw] w-auto h-auto object-contain rounded-lg shadow-2xl transition-transform duration-200 bg-white/5"
           />
         </div>
 
@@ -162,6 +169,7 @@ export function ImageLightboxModal({
           <span>Click image to toggle zoom · Press Esc to close</span>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Code2,
   Eye,
   GripVertical,
   LayoutTemplate,
@@ -35,6 +36,7 @@ interface EmailTemplateBuilderCardProps {
   onRefreshAdminData: () => Promise<void>;
   onFeedback: (msg: string) => void;
   onError: (msg: string) => void;
+  onOpenShortcodes?: () => void;
 }
 
 export function EmailTemplateBuilderCard({
@@ -46,6 +48,7 @@ export function EmailTemplateBuilderCard({
   onRefreshAdminData,
   onFeedback,
   onError,
+  onOpenShortcodes,
 }: EmailTemplateBuilderCardProps) {
   const layout: EmailTemplateLayoutConfig = sanitizeEmailLayoutConfig(
     settings.email.emailLayout || DEFAULT_EMAIL_LAYOUT_CONFIG,
@@ -237,7 +240,12 @@ export function EmailTemplateBuilderCard({
           <div
             key={blk.id}
             draggable
-            onDragStart={() => {
+            onDragStart={(e) => {
+              const tag = (e.target as HTMLElement | null)?.tagName;
+              if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+                e.preventDefault();
+                return;
+              }
               setDragSection(section);
               setDragIndex(idx);
             }}
@@ -266,7 +274,16 @@ export function EmailTemplateBuilderCard({
                   onChange={(e) => updateBlock(section, idx, {enabled: e.target.checked})}
                   className="accent-[#7A241D]"
                 />
-                <span className="font-semibold text-[#1F1A16]">{blk.label}</span>
+                <input
+                  type="text"
+                  value={blk.label}
+                  onChange={(e) => updateBlock(section, idx, {label: e.target.value})}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  placeholder="Block reference name..."
+                  title="Edit block name for internal reference"
+                  aria-label="Block reference name"
+                  className="px-2 py-0.5 text-xs font-semibold text-[#1F1A16] bg-white/80 hover:bg-white focus:bg-white border border-[#E4D9C8] focus:border-[#7A241D] rounded min-w-[140px] max-w-[220px]"
+                />
               </div>
               <div className="flex items-center gap-1">
                 <select
@@ -349,15 +366,27 @@ export function EmailTemplateBuilderCard({
             All order, status, UPI &amp; custom emails render items in a clean table with small embedded thumbnails (never linked to the website) wrapped in your custom Header &amp; Footer design.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={savingSettings}
-          onClick={() => void onSaveSettings(settings)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
-        >
-          <Save className="w-4 h-4" />
-          <span>{savingSettings ? 'Saving...' : 'Save Header & Footer Design'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenShortcodes && (
+            <button
+              type="button"
+              onClick={onOpenShortcodes}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#7A241D] bg-[#FAF7F2] border border-[#DFC99B] hover:bg-[#F3ECE1] rounded-md cursor-pointer"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>Shortcodes &amp; Variables</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={() => void onSaveSettings(settings)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingSettings ? 'Saving...' : 'Save Header & Footer Design'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Step 1: Preview All Header/Footer Design Themes */}

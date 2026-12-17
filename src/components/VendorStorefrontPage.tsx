@@ -581,11 +581,11 @@ export function VendorStorefrontPage({
                       onClick={() => onSelectProduct(item.slug)}
                       className="text-left cursor-pointer"
                     >
-                      <div className="aspect-[4/3] bg-[#F3ECE1] overflow-hidden">
+                      <div className="store-fit-frame aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
                         <ResilientImage
                           src={item.imageUrl}
                           alt={item.name}
-                          className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-300"
+                          className="w-full h-full object-contain hover:scale-[1.03] transition-transform duration-300"
                         />
                       </div>
                       <div className="p-4 space-y-1.5">

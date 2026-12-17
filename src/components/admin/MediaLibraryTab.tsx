@@ -25,6 +25,7 @@ import {type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useSta
 import type {MediaAssetItem} from '../../lib/storeTypes';
 import {readFileAsDataUrlSafe} from '../../lib/safeFileRead';
 import {ResilientImage} from '../ResilientImage';
+import {PortalModal} from '../PortalModal';
 
 type MediaFilterType = 'all' | 'image' | 'gif' | 'video' | 'document';
 type MediaViewMode = 'grid' | 'list';
@@ -1605,9 +1606,9 @@ export function MediaPickerModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-      <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E4D9C8] flex flex-wrap items-center justify-between gap-3 bg-[#FAF7F2]">
+    <PortalModal onClose={onClose} ariaLabel="Select from Media Library" zIndexClass="z-[9999]">
+      <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-3.5 border-b border-[#E4D9C8] flex flex-wrap items-center justify-between gap-3 bg-[#FAF7F2] shrink-0">
           <div className="flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-[#7A241D]" />
             <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
@@ -1637,9 +1638,11 @@ export function MediaPickerModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              aria-label="Close Media Library"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CDBEAA] bg-white text-xs font-semibold text-[#1F1A16] hover:bg-[#F3ECE1] cursor-pointer"
             >
               <X className="w-4 h-4" />
+              <span className="hidden sm:inline">Close</span>
             </button>
           </div>
         </div>
@@ -1705,7 +1708,7 @@ export function MediaPickerModal({
                   }}
                   className="group text-left border border-[#E4D9C8] hover:border-[#7A241D] rounded-lg overflow-hidden bg-white flex flex-col cursor-pointer"
                 >
-                  <div className="w-full aspect-square bg-[#FAF7F2] flex items-center justify-center p-2 overflow-hidden">
+                  <div className="w-full aspect-square bg-[#FAF7F2] flex items-center justify-center p-1 overflow-hidden">
                     <MediaThumbnail item={item} />
                   </div>
                   <div className="p-2 border-t border-[#F3ECE1] flex items-center justify-between gap-1">
@@ -1747,6 +1750,6 @@ export function MediaPickerModal({
           )}
         </div>
       </div>
-    </div>
+    </PortalModal>
   );
 }

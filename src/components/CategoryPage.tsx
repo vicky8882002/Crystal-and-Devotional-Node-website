@@ -984,7 +984,7 @@ export function CategoryPage({
                       type="button"
                       onClick={() => onSelectProduct(product.slug)}
                       style={{borderColor: catPal.border}}
-                      className="store-fit-frame sm:w-56 md:w-64 aspect-[4/3] sm:aspect-auto shrink-0 p-2 border-b sm:border-b-0 sm:border-r overflow-hidden cursor-pointer block text-left"
+                      className="store-fit-frame sm:w-56 md:w-64 aspect-[4/3] sm:aspect-auto sm:min-h-[190px] sm:max-h-[260px] shrink-0 bg-[#FAF7F2] border-b sm:border-b-0 sm:border-r overflow-hidden cursor-pointer"
                     >
                       <ResilientImage
                         src={product.imageUrl}
@@ -1066,7 +1066,7 @@ export function CategoryPage({
                   >
                     <div
                       style={{borderColor: catPal.border}}
-                      className={`store-fit-frame relative ${aspectCls} w-full p-2 border-b overflow-hidden`}
+                      className={`store-fit-frame relative ${aspectCls} w-full border-b overflow-hidden`}
                     >
                       <button
                         type="button"
@@ -1359,7 +1359,7 @@ export function CategoryPage({
             onClick={(e) => {
               if (e.target === e.currentTarget) setMobileFilterDrawerOpen(false);
             }}
-            className="storefront-portal fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex justify-start"
+            className="storefront-portal fixed inset-0 z-[9990] bg-black/60 backdrop-blur-[2px] flex justify-start"
             role="dialog"
             aria-modal="true"
             aria-label="Category Filters & Options"

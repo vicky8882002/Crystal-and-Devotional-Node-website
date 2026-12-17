@@ -21,6 +21,7 @@ import {VendorStorefrontPage} from './components/VendorStorefrontPage.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
 import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {DEFAULT_CONTACT_PAGE_CONFIG} from './lib/contactAndPagePresets100.ts';
+import {setRuntimeCustomShortcodes} from './lib/shortcodesCatalog.ts';
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_CURRENCY_CONFIG,
@@ -37,6 +38,7 @@ import {
   type CmsPostPage,
   type ContactPageConfig,
   type CurrencyCode,
+  type CustomShortcodeItem,
   type CustomerProfile,
   type EcommerceMenuPresetId,
   type FestivalRuntimeInfo,
@@ -556,6 +558,7 @@ export default function App() {
           logoColors?: LogoCustomColorsConfig;
           typographySizes?: TypographySizesConfig;
           savedSizeCharts?: SavedSizeChartEntry[];
+          customShortcodes?: CustomShortcodeItem[];
           upiDirectConfig?: UpiDirectConfig;
           globalShowAddToCart?: boolean;
           globalShowBuyNow?: boolean;
@@ -635,6 +638,9 @@ export default function App() {
         }
         if (Array.isArray(cfg.savedSizeCharts)) {
           setSavedSizeCharts(cfg.savedSizeCharts);
+        }
+        if (Array.isArray(cfg.customShortcodes)) {
+          setRuntimeCustomShortcodes(cfg.customShortcodes);
         }
         if (cfg.upiDirectConfig) {
           setUpiDirectConfig({...DEFAULT_UPI_DIRECT_CONFIG, ...cfg.upiDirectConfig});

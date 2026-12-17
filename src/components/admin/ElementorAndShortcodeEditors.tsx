@@ -377,7 +377,14 @@ export function ElementorSectionsBuilder({
         <div
           key={sec.id}
           draggable
-          onDragStart={() => setDragSecIdx(secIdx)}
+          onDragStart={(e) => {
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+              e.preventDefault();
+              return;
+            }
+            setDragSecIdx(secIdx);
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={() => {
             if (dragSecIdx !== null) moveSection(dragSecIdx, secIdx);
@@ -392,7 +399,11 @@ export function ElementorSectionsBuilder({
               <input
                 value={sec.title}
                 onChange={(e) => updateSection(secIdx, {title: e.target.value})}
-                className="px-2 py-1 rounded border border-[#E4D9C8] bg-white font-semibold text-[#1F1A16] w-44"
+                onMouseDown={(e) => e.stopPropagation()}
+                placeholder="Section reference name..."
+                title="Edit section name for internal reference"
+                aria-label="Section reference name"
+                className="px-2 py-1 rounded border border-[#E4D9C8] focus:border-[#7A241D] bg-white font-semibold text-[#1F1A16] w-48"
               />
               <select
                 value={sec.columns}
@@ -522,10 +533,24 @@ export function ElementorSectionsBuilder({
 
                 {colWidgets.map((w, wIdx) => (
                   <div key={w.id} className="p-2.5 rounded-lg bg-white border border-[#E4D9C8] space-y-2">
-                    <div className="flex items-center justify-between gap-1 border-b border-[#F3ECE1] pb-1.5">
-                      <span className="uppercase text-[10px] font-bold text-[#7A241D]">
-                        {w.type.replace('_', ' ')}
-                      </span>
+                    <div className="flex items-center justify-between gap-1.5 border-b border-[#F3ECE1] pb-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className="uppercase text-[10px] font-bold text-[#7A241D] shrink-0">
+                          {w.type.replace('_', ' ')}
+                        </span>
+                        <input
+                          type="text"
+                          value={w.blockName || ''}
+                          onChange={(e) =>
+                            updateWidget(secIdx, colIdx, wIdx, {blockName: e.target.value})
+                          }
+                          onMouseDown={(e) => e.stopPropagation()}
+                          placeholder="Block name (ref)"
+                          title="Edit widget block name for internal reference"
+                          aria-label="Widget block reference name"
+                          className="min-w-0 flex-1 px-1.5 py-0.5 text-[11px] font-medium text-[#1F1A16] bg-[#FAF7F2] focus:bg-white border border-[#E4D9C8] focus:border-[#7A241D] rounded"
+                        />
+                      </div>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"

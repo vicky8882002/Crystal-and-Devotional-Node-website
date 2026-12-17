@@ -17,6 +17,10 @@ import {
   type MenuIconKey,
   type Product,
 } from '../lib/storeTypes.ts';
+import {
+  applyCustomShortcodesToText,
+  getRuntimeCustomShortcodes,
+} from '../lib/shortcodesCatalog.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 import {MenuIconGraphic, SACRED_ICON_OPTIONS} from './SacredArt.tsx';
 
@@ -261,6 +265,7 @@ export function parseAndRenderShortcodes(
   },
 ): ReactNode {
   if (!rawText) return null;
+  const customShortcodes = getRuntimeCustomShortcodes();
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -269,7 +274,10 @@ export function parseAndRenderShortcodes(
 
   while ((match = SHORTCODE_REGEX.exec(rawText)) !== null) {
     if (match.index > lastIndex) {
-      const slice = rawText.slice(lastIndex, match.index);
+      const slice = applyCustomShortcodesToText(
+        rawText.slice(lastIndex, match.index),
+        customShortcodes,
+      );
       nodes.push(
         <span key={`txt-${keyCounter++}`} className={options?.textClassName}>
           {slice}
@@ -348,7 +356,7 @@ export function parseAndRenderShortcodes(
   if (lastIndex < rawText.length) {
     nodes.push(
       <span key={`txt-${keyCounter++}`} className={options?.textClassName}>
-        {rawText.slice(lastIndex)}
+        {applyCustomShortcodesToText(rawText.slice(lastIndex), customShortcodes)}
       </span>,
     );
   }
@@ -447,7 +455,7 @@ export function ElementorSectionRenderer({
               <ResilientImage
                 src={widget.imageUrl}
                 alt={widget.title || 'Visual section image'}
-                className="w-full h-auto max-h-[520px] object-cover"
+                className="w-full h-auto max-h-[520px] object-contain mx-auto"
               />
             </div>
           </div>
@@ -526,11 +534,11 @@ export function ElementorSectionRenderer({
                   }}
                   className="group text-left border hover:border-[#B58938] rounded-xl overflow-hidden flex flex-col transition-all cursor-pointer"
                 >
-                  <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
+                  <div className="store-fit-frame aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
                     <ResilientImage
                       src={p.imageUrl}
                       alt={p.name}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="p-3.5 space-y-1.5 flex-1 flex flex-col">

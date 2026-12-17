@@ -12,6 +12,7 @@ import {
   type CurrencyCode,
   type MenuIconKey,
 } from '../lib/storeTypes.ts';
+import {getRuntimeCustomShortcodes} from '../lib/shortcodesCatalog.ts';
 import type {ActiveRoute} from './Navbar.tsx';
 import {MenuIconGraphic} from './SacredArt.tsx';
 
@@ -124,7 +125,14 @@ export function MenuShortcodeRenderer({
   ctx: MenuShortcodeContext;
   compact?: boolean;
 }) {
-  const {tag, attrs} = parseShortcodeAttrs(shortcode || fallbackLabel || '');
+  const rawInput = (shortcode || fallbackLabel || '').trim();
+  const matchedCustom = rawInput
+    ? getRuntimeCustomShortcodes().find(
+        (c) => c.enabled !== false && c.code.toLowerCase() === rawInput.toLowerCase(),
+      )
+    : undefined;
+  const resolvedInput = matchedCustom ? String(matchedCustom.value || '').trim() : rawInput;
+  const {tag, attrs} = parseShortcodeAttrs(resolvedInput);
   const accent = attrs.bg || ctx.accentColor || '#7A241D';
   const textCol = attrs.text || '#FFFFFF';
 

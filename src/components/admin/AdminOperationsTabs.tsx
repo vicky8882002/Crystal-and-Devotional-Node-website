@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {readFileAsTextSafe} from '../../lib/safeFileRead';
+import {PortalModal} from '../PortalModal.tsx';
 import {
   DEFAULT_COURIER_PARTNERS,
   DEFAULT_SHIPPING_METHODS,
@@ -362,6 +363,7 @@ export function OrdersExtendedManager({
   async function handleSaveOrderEdit(e: FormEvent) {
     e.preventDefault();
     if (!editingOrder) return;
+    const savedScrollY = window.scrollY;
     setSavingEdit(true);
     onError('');
     try {
@@ -396,6 +398,9 @@ export function OrdersExtendedManager({
       setEditingOrder(null);
       await onRefresh();
       onFeedback(`Order ${data.order.orderNumber} updated${editSendEmail && data.order.email ? ' & customer notified by email' : ''}.`);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } finally {
       setSavingEdit(false);
     }
@@ -1736,13 +1741,21 @@ export function OrdersExtendedManager({
 
       {/* Manual Status Email Modal */}
       {statusEmailModalOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSendStatusEmail} className="bg-white border border-[#E4D9C8] rounded-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+        <PortalModal
+          onClose={() => setStatusEmailModalOrder(null)}
+          ariaLabel={`Send Status Email ${statusEmailModalOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSendStatusEmail} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Send Status Email — {statusEmailModalOrder.orderNumber}
               </h3>
-              <button type="button" onClick={() => setStatusEmailModalOrder(null)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setStatusEmailModalOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1793,18 +1806,26 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </form>
-        </div>
+        </PortalModal>
       )}
 
       {/* Custom Order Email Modal */}
       {customEmailOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSendCustomOrderEmail} className="bg-white border border-[#E4D9C8] rounded-xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+        <PortalModal
+          onClose={() => setCustomEmailOrder(null)}
+          ariaLabel={`Send Custom Email ${customEmailOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSendCustomOrderEmail} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Send Custom Email — {customEmailOrder.orderNumber}
               </h3>
-              <button type="button" onClick={() => setCustomEmailOrder(null)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setCustomEmailOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1850,18 +1871,26 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </form>
-        </div>
+        </PortalModal>
       )}
 
       {/* Edit Order & Send Custom Email Modal */}
       {editingOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveOrderEdit} className="bg-white border border-[#E4D9C8] rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+        <PortalModal
+          onClose={() => setEditingOrder(null)}
+          ariaLabel={`Edit Order ${editingOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSaveOrderEdit} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Edit Order {editingOrder.orderNumber} &amp; Notify Customer
               </h3>
-              <button type="button" onClick={() => setEditingOrder(null)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1921,18 +1950,26 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </form>
-        </div>
+        </PortalModal>
       )}
 
       {/* Last-Moment Courier Partner Swap & Manual Order ID Modal */}
       {courierModalOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveCourierSwap} className="bg-white border border-[#E4D9C8] rounded-xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-3">
+        <PortalModal
+          onClose={() => setCourierModalOrder(null)}
+          ariaLabel={`Switch Courier Partner ${courierModalOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSaveCourierSwap} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Switch Courier Partner / AWB — {courierModalOrder.orderNumber}
               </h3>
-              <button type="button" onClick={() => setCourierModalOrder(null)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setCourierModalOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -2042,18 +2079,26 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </form>
-        </div>
+        </PortalModal>
       )}
 
       {/* Refund Modal */}
       {refundOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitRefund} className="bg-white border border-[#E4D9C8] rounded-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+        <PortalModal
+          onClose={() => setRefundOrder(null)}
+          ariaLabel={`Issue Refund ${refundOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSubmitRefund} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Issue Refund — {refundOrder.orderNumber}
               </h3>
-              <button type="button" onClick={() => setRefundOrder(null)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setRefundOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -2091,7 +2136,7 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </form>
-        </div>
+        </PortalModal>
       )}
 
       {/* Order Notes & Full Audit Timeline Modal */}
@@ -2099,9 +2144,12 @@ export function OrdersExtendedManager({
         const liveNotesOrder = orders.find((o) => o.id === notesOrder.id) || notesOrder;
         const notesList = liveNotesOrder.notes || [];
         return (
-          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-xl w-full p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+          <PortalModal
+            onClose={() => setNotesOrder(null)}
+            ariaLabel={`Order Notes ${liveNotesOrder.orderNumber}`}
+          >
+            <div className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+              <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
                 <div>
                   <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                     Order Notes &amp; Audit Log — {liveNotesOrder.orderNumber}
@@ -2110,7 +2158,12 @@ export function OrdersExtendedManager({
                     All status updates, courier API syncs, UPI verification/UTR changes, edits &amp; sent emails are captured automatically with date &amp; time.
                   </p>
                 </div>
-                <button type="button" onClick={() => setNotesOrder(null)} className="p-1 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setNotesOrder(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -2168,19 +2221,27 @@ export function OrdersExtendedManager({
               </div>
             </form>
           </div>
-        </div>
+        </PortalModal>
         );
       })()}
 
       {/* Shipping Label Print Modal (No window.open) */}
       {labelPreviewHtml && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E4D9C8] rounded-xl max-w-xl w-full p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#F3ECE1] pb-2.5">
+        <PortalModal
+          onClose={() => setLabelPreviewHtml('')}
+          ariaLabel={`Printable Shipping Label ${labelOrderNumber}`}
+        >
+          <div className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4">
+            <div className="sticky top-0 z-10 -mx-5 -mt-5 px-5 pt-4 pb-2.5 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
               <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
                 Printable Shipping Label — {labelOrderNumber}
               </h3>
-              <button type="button" onClick={() => setLabelPreviewHtml('')} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setLabelPreviewHtml('')}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -2202,7 +2263,7 @@ export function OrdersExtendedManager({
               </button>
             </div>
           </div>
-        </div>
+        </PortalModal>
       )}
     </div>
   );

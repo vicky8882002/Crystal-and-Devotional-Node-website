@@ -1181,7 +1181,10 @@ export function FooterStudioAndBuilderTab({
                     onChange={(e) =>
                       updateRow(rowIdx, (r) => ({...r, title: e.target.value}))
                     }
-                    className="px-2.5 py-1 text-xs font-semibold border border-[#CDBEAA] rounded bg-white"
+                    placeholder="Footer row reference name..."
+                    title="Edit footer row name for internal reference"
+                    aria-label="Footer row reference name"
+                    className="px-2.5 py-1 text-xs font-semibold border border-[#CDBEAA] focus:border-[#7A241D] rounded bg-white"
                   />
                   <select
                     value={row.columnsCount}
@@ -1296,9 +1299,22 @@ export function FooterStudioAndBuilderTab({
                             className="p-3 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] space-y-2.5 text-xs"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-[11px] uppercase tracking-wider text-[#1F1A16]">
-                                {FOOTER_WIDGET_OPTIONS.find((o) => o.type === w.type)?.label || w.type}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span className="font-bold text-[10px] uppercase tracking-wider text-[#7A241D] shrink-0">
+                                  {FOOTER_WIDGET_OPTIONS.find((o) => o.type === w.type)?.label || w.type}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={w.blockName || ''}
+                                  onChange={(e) =>
+                                    updateWidget(rowIdx, colIdx, wIdx, {blockName: e.target.value})
+                                  }
+                                  placeholder="Block name (ref)"
+                                  title="Edit footer widget block name for internal reference"
+                                  aria-label="Footer widget block reference name"
+                                  className="min-w-0 flex-1 px-1.5 py-0.5 text-[11px] font-medium text-[#1F1A16] bg-white border border-[#E4D9C8] focus:border-[#7A241D] rounded"
+                                />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1308,7 +1324,7 @@ export function FooterStudioAndBuilderTab({
                                     return {...r, columns: cols};
                                   })
                                 }
-                                className="text-[#7A241D] hover:opacity-75 p-1 cursor-pointer"
+                                className="text-[#7A241D] hover:opacity-75 p-1 cursor-pointer shrink-0"
                                 title="Remove widget"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />

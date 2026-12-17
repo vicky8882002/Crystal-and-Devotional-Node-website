@@ -42,6 +42,7 @@ import {
 } from '../lib/storeTypes.ts';
 import {OAUTH_PROVIDER_META} from '../lib/oauthMeta.ts';
 import {ResilientImage} from './ResilientImage.tsx';
+import {PortalModal} from './PortalModal.tsx';
 import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
 
 interface SellerPortalPanelProps {
@@ -1225,7 +1226,7 @@ export function SellerPortalPanel({
                         <ResilientImage
                           src={p.imageUrl}
                           alt={p.name}
-                          className="w-9 h-9 rounded object-cover shrink-0 bg-[#F3ECE1]"
+                          className="w-9 h-9 rounded object-contain shrink-0 bg-[#F3ECE1]"
                         />
                         <span className="truncate font-semibold text-[#1F1A16]">{p.name}</span>
                       </div>
@@ -1453,7 +1454,7 @@ export function SellerPortalPanel({
                 {myProducts.map((p) => (
                   <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <ResilientImage src={p.imageUrl} alt={p.name} className="w-12 h-12 rounded object-cover bg-[#F3ECE1] shrink-0" />
+                      <ResilientImage src={p.imageUrl} alt={p.name} className="w-12 h-12 rounded object-contain bg-[#F3ECE1] shrink-0" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#1F1A16] truncate">{p.name}</p>
                         <p className="text-[11px] text-[#6B5E52] tabular-nums">
@@ -2145,19 +2146,19 @@ export function SellerPortalPanel({
 
       {/* IN-PAGE PACKING SLIP PRINT MODAL (NO window.open / window.alert) */}
       {packingSlipOrder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1A16]/60 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Printable Packing Slip"
+        <PortalModal
+          onClose={() => setPackingSlipOrder(null)}
+          ariaLabel="Printable Packing Slip"
+          zIndexClass="z-[9999]"
         >
-          <div className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl w-full max-w-xl p-6 space-y-4 text-[#1F1A16]">
-            <div className="flex items-center justify-between border-b border-[#E4D9C8] pb-3 print:hidden">
+          <div className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto p-6 space-y-4 text-[#1F1A16]">
+            <div className="flex items-center justify-between border-b border-[#E4D9C8] pb-3 print:hidden sticky top-0 bg-white z-10">
               <h3 className="font-display text-xl font-semibold">Packing Slip &amp; Dispatch Label</h3>
               <button
                 type="button"
                 onClick={() => setPackingSlipOrder(null)}
-                className="p-1.5 text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+                aria-label="Close packing slip"
+                className="p-1.5 rounded border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2232,7 +2233,7 @@ export function SellerPortalPanel({
               </button>
             </div>
           </div>
-        </div>
+        </PortalModal>
       )}
     </div>
   );

@@ -459,7 +459,7 @@ export function StorefrontHome({
         >
           <div
             style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
-            className={`store-fit-frame relative ${cardAspectCls} w-full p-2 border-b overflow-hidden`}
+            className={`store-fit-frame relative ${cardAspectCls} w-full border-b overflow-hidden`}
           >
             <button
               type="button"
@@ -1562,11 +1562,11 @@ export function StorefrontHome({
                       }}
                       className="group border overflow-hidden flex flex-col text-left hover:shadow-md transition-all cursor-pointer"
                     >
-                      <div className="aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
+                      <div className="store-fit-frame aspect-[4/3] w-full bg-[#F3ECE1] overflow-hidden">
                         <ResilientImage
                           src={p.imageUrl}
                           alt={p.name}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.04]"
                         />
                       </div>
                       <div className="p-3 flex-1 flex flex-col justify-between gap-1">

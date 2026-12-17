@@ -152,6 +152,7 @@ export function CmsPagesAndPostsTab({
 
   async function handleSavePage(e: FormEvent) {
     e.preventDefault();
+    const savedScrollY = window.scrollY;
     onError('');
     setSaving(true);
     try {
@@ -172,9 +173,12 @@ export function CmsPagesAndPostsTab({
         onError(data.error || 'Could not save CMS page.');
         return;
       }
-      setForm(EMPTY_PAGE);
+      setForm(data.page);
       await onRefreshPages();
       onFeedback(`${data.page.type === 'post' ? 'Post' : 'Page'} "${data.page.title}" saved.`);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({top: savedScrollY, behavior: 'instant'});
+      });
     } finally {
       setSaving(false);
     }
@@ -912,8 +916,25 @@ export function CmsPagesAndPostsTab({
             </div>
             {(form.blocks || []).map((blk, idx) => (
               <div key={blk.id} className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="uppercase text-[10px] font-bold text-[#7A241D]">{blk.type} block</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className="uppercase text-[10px] font-bold text-[#7A241D] shrink-0">
+                      {blk.type} block
+                    </span>
+                    <input
+                      type="text"
+                      value={blk.blockName || ''}
+                      onChange={(e) => {
+                        const next = [...(form.blocks || [])];
+                        next[idx] = {...blk, blockName: e.target.value};
+                        setForm((prev) => ({...prev, blocks: next}));
+                      }}
+                      placeholder={`Block ${idx + 1} reference name...`}
+                      title="Edit block name for internal reference"
+                      aria-label="Content block reference name"
+                      className="min-w-0 flex-1 max-w-xs px-2 py-0.5 text-[11px] font-medium text-[#1F1A16] bg-white border border-[#E4D9C8] focus:border-[#7A241D] rounded"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -922,7 +943,7 @@ export function CmsPagesAndPostsTab({
                         blocks: (prev.blocks || []).filter((_, i) => i !== idx),
                       }))
                     }
-                    className="text-[#7A241D] cursor-pointer"
+                    className="text-[#7A241D] cursor-pointer shrink-0"
                   >
                     Remove
                   </button>

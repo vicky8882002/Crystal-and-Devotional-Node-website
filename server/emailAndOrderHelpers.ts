@@ -8,6 +8,11 @@ import {
   type EmailTestScenarioId,
 } from '../src/lib/emailLayoutPresets.ts';
 import {
+  applyCustomShortcodesToText,
+  extractShortcodeKey,
+  sanitizeCustomShortcodes,
+} from '../src/lib/shortcodesCatalog.ts';
+import {
   DEFAULT_COURIER_PARTNERS,
   ORDER_STATUS_LABELS,
   type EmailDispatchLog,
@@ -204,10 +209,20 @@ export function resolveLocalProductThumbnail(
   return buildSvgFallbackBuffer(fallbackLabel, accentColor);
 }
 
-function interpolateEmailVars(template: string, vars: Record<string, string>): string {
+export function interpolateEmailVars(
+  template: string,
+  vars: Record<string, string>,
+  customShortcodes?: StoreSettings['customShortcodes'],
+): string {
   let out = String(template || '');
+  if (Array.isArray(customShortcodes) && customShortcodes.length > 0) {
+    out = applyCustomShortcodesToText(out, customShortcodes);
+  }
   for (const [k, v] of Object.entries(vars)) {
-    out = out.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), v);
+    const token = `{{${k}}}`;
+    if (out.includes(token)) {
+      out = out.split(token).join(String(v ?? ''));
+    }
   }
   return out;
 }
@@ -366,13 +381,34 @@ export function renderBrandedOrderEmail(params: {
   );
   const tplMeta = getTemplateForStatusOrScenario(db.settings, scenario);
 
+  const enabledCustomShortcodes = sanitizeCustomShortcodes(db.settings.customShortcodes).filter(
+    (c) => c.enabled !== false,
+  );
+  const supportPhone = String(db.settings.invoice?.supportPhone || '').trim();
+  const orderDateStr = order.createdAt
+    ? new Date(order.createdAt).toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '';
+  const subtotalNum = Number(order.subtotal ?? order.totalAmount ?? 0);
+  const shippingNum = Number(order.shippingFee ?? 0);
+  const discountNum = Number(order.couponDiscount ?? 0);
+
   const vars: Record<string, string> = {
     orderNumber: order.orderNumber || '',
     customerName: order.customerName || 'Devotee',
     totalAmount: String(Math.round(order.totalAmount || 0)),
+    subtotal: formatInrPlain(subtotalNum),
+    shippingFee: shippingNum > 0 ? formatInrPlain(shippingNum) : 'Free',
+    discountAmount: formatInrPlain(discountNum),
+    paymentMethod: String(order.paymentMethod || '').toUpperCase(),
+    orderDate: orderDateStr,
     storeName,
     websiteName: storeName,
     supportEmail,
+    supportPhone,
     status: ORDER_STATUS_LABELS[order.status] || order.status,
     statusLabel: tplMeta.statusBadgeLabel,
     courierName: order.shipment?.courierName || order.shippingMethodName || 'Courier Partner',
@@ -380,9 +416,23 @@ export function renderBrandedOrderEmail(params: {
     trackingUrl: order.shipment?.trackingUrl || '',
     upiTransactionId: order.upiTransactionId || 'N/A',
   };
+  for (const sc of enabledCustomShortcodes) {
+    const key = extractShortcodeKey(sc.code);
+    if (key && !(key in vars)) {
+      vars[key] = sc.value ?? '';
+    }
+  }
 
-  const subject = interpolateEmailVars(params.customSubject?.trim() || tplMeta.subjectTpl, vars);
-  const bodyLead = interpolateEmailVars(params.customBody?.trim() || tplMeta.bodyTpl, vars);
+  const subject = interpolateEmailVars(
+    params.customSubject?.trim() || tplMeta.subjectTpl,
+    vars,
+    enabledCustomShortcodes,
+  );
+  const bodyLead = interpolateEmailVars(
+    params.customBody?.trim() || tplMeta.bodyTpl,
+    vars,
+    enabledCustomShortcodes,
+  );
   const renderMode = params.renderMode || 'cid';
 
   // Resolve local embedded thumbnails WITHOUT any link to the website
@@ -418,7 +468,7 @@ export function renderBrandedOrderEmail(params: {
           ${
             layout.showProductThumbnails !== false
               ? `<td style="padding:10px 8px;border-bottom:1px solid #EAE0D0;width:58px;vertical-align:middle;">
-                   <img src="${imgSrcAttr}" width="48" height="48" alt="${escapeHtml(item.productName)}" style="display:block;width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid #E4D9C8;" />
+                   <img src="${imgSrcAttr}" width="48" height="48" alt="${escapeHtml(item.productName)}" style="display:block;width:48px;height:48px;object-fit:contain;background:#FAF7F2;border-radius:6px;border:1px solid #E4D9C8;" />
                  </td>`
               : ''
           }
@@ -436,8 +486,10 @@ export function renderBrandedOrderEmail(params: {
   const headerBlocksHtml = layout.headerBlocks
     .filter((b) => b.enabled)
     .map((b) => {
-      const txt = escapeHtml(interpolateEmailVars(b.text, vars));
-      const sub = b.subtext ? escapeHtml(interpolateEmailVars(b.subtext, vars)) : '';
+      const txt = escapeHtml(interpolateEmailVars(b.text, vars, enabledCustomShortcodes));
+      const sub = b.subtext
+        ? escapeHtml(interpolateEmailVars(b.subtext, vars, enabledCustomShortcodes))
+        : '';
       const align = b.align || 'center';
       const blkBg = b.bgColor ? `background-color:${b.bgColor};` : '';
       const blkFg = b.textColor || layout.headerTextColor;
@@ -457,8 +509,10 @@ export function renderBrandedOrderEmail(params: {
   const footerBlocksHtml = layout.footerBlocks
     .filter((b) => b.enabled)
     .map((b) => {
-      const txt = escapeHtml(interpolateEmailVars(b.text, vars));
-      const sub = b.subtext ? escapeHtml(interpolateEmailVars(b.subtext, vars)) : '';
+      const txt = escapeHtml(interpolateEmailVars(b.text, vars, enabledCustomShortcodes));
+      const sub = b.subtext
+        ? escapeHtml(interpolateEmailVars(b.subtext, vars, enabledCustomShortcodes))
+        : '';
       const align = b.align || 'center';
       const blkBg = b.bgColor ? `background-color:${b.bgColor};` : '';
       const blkFg = b.textColor || layout.footerTextColor;
@@ -479,7 +533,7 @@ export function renderBrandedOrderEmail(params: {
   const testNoteHtml = params.customTestNote?.trim()
     ? `<div style="margin:14px 0;padding:12px 14px;background:#FFF8EB;border-left:4px solid ${layout.accentColor};border-radius:6px;font-size:12px;color:#4A3F35;">
          <strong style="display:block;margin-bottom:3px;color:${layout.accentColor};">Admin Test Note Included:</strong>
-         ${escapeHtml(params.customTestNote.trim())}
+         ${escapeHtml(interpolateEmailVars(params.customTestNote.trim(), vars, enabledCustomShortcodes))}
        </div>`
     : '';
 

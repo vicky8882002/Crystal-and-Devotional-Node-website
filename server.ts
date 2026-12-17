@@ -100,6 +100,7 @@ import {
   type CartWidgetPlacement,
 } from './src/lib/storeTypes.ts';
 import {DEFAULT_CONTACT_PAGE_CONFIG} from './src/lib/contactAndPagePresets100.ts';
+import {sanitizeCustomShortcodes} from './src/lib/shortcodesCatalog.ts';
 import {
   calculateCartTotals,
   validateAntiSpamPhone,
@@ -793,6 +794,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   mediaLibrary: [],
   savedSizeCharts: [],
   savedProductSpecTemplates: [],
+  customShortcodes: [],
   globalShowAddToCart: true,
   globalShowBuyNow: true,
   theme: DEFAULT_THEME_CONFIG,
@@ -1483,6 +1485,10 @@ function sanitizeStoryBanners(
     const vidUrl = String(item.videoUrl || '').trim();
     out.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `story-${i + 1}`,
+      blockName:
+        typeof item.blockName === 'string' && item.blockName.trim()
+          ? item.blockName.trim().slice(0, 100)
+          : undefined,
       enabled: item.enabled !== false,
       eyebrow: String(item.eyebrow || fallbackSingle.eyebrow).trim().slice(0, 120),
       title: String(item.title || fallbackSingle.title).trim().slice(0, 200),
@@ -2112,6 +2118,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     mediaLibrary: sanitizeMediaLibrary(saved?.mediaLibrary),
     savedSizeCharts: sanitizeSavedSizeCharts(saved?.savedSizeCharts),
     savedProductSpecTemplates: sanitizeSavedProductSpecTemplates(saved?.savedProductSpecTemplates),
+    customShortcodes: sanitizeCustomShortcodes(saved?.customShortcodes),
     globalShowAddToCart:
       typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
     globalShowBuyNow:
@@ -5121,6 +5128,9 @@ async function startServer() {
       upiDirectConfig: db.settings.upiDirectConfig || DEFAULT_UPI_DIRECT_CONFIG,
       savedSizeCharts: db.settings.savedSizeCharts || [],
       savedProductSpecTemplates: db.settings.savedProductSpecTemplates || [],
+      customShortcodes: sanitizeCustomShortcodes(db.settings.customShortcodes).filter(
+        (c) => c.enabled !== false,
+      ),
       globalShowAddToCart: db.settings.globalShowAddToCart !== false,
       globalShowBuyNow: db.settings.globalShowBuyNow !== false,
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
@@ -9589,6 +9599,9 @@ async function startServer() {
       savedProductSpecTemplates: Array.isArray(body.savedProductSpecTemplates)
         ? sanitizeSavedProductSpecTemplates(body.savedProductSpecTemplates)
         : db.settings.savedProductSpecTemplates || [],
+      customShortcodes: Array.isArray(body.customShortcodes)
+        ? sanitizeCustomShortcodes(body.customShortcodes)
+        : db.settings.customShortcodes || [],
       globalShowAddToCart:
         typeof body.globalShowAddToCart === 'boolean'
           ? body.globalShowAddToCart

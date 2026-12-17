@@ -642,6 +642,7 @@ export interface StoryBannerConfig {
 
 export interface StoryBannerItem extends StoryBannerConfig {
   id: string;
+  blockName?: string;
   enabled?: boolean;
 }
 
@@ -753,6 +754,7 @@ export type ElementorWidgetType =
 export interface ElementorWidget {
   id: string;
   type: ElementorWidgetType;
+  blockName?: string;
   title?: string;
   text?: string;
   tag?: 'h1' | 'h2' | 'h3' | 'p';
@@ -990,6 +992,7 @@ export interface FooterSocialItem {
 export interface FooterWidget {
   id: string;
   type: FooterWidgetType;
+  blockName?: string;
   title?: string;
   text?: string;
   align?: 'left' | 'center' | 'right';
@@ -1509,10 +1512,28 @@ export interface WebhookDeliveryLog {
 export interface CmsContentBlock {
   id: string;
   type: 'text' | 'image' | 'video';
+  blockName?: string;
   heading?: string;
   text?: string;
   mediaUrl?: string;
   caption?: string;
+}
+
+export type CustomShortcodeCategory =
+  | 'email_variable'
+  | 'content_shortcode'
+  | 'menu_shortcode';
+
+export interface CustomShortcodeItem {
+  id: string;
+  code: string;
+  label: string;
+  category: CustomShortcodeCategory;
+  value: string;
+  description?: string;
+  enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ContactFaqItem {
@@ -1944,6 +1965,7 @@ export interface StoreSettings {
   mediaLibrary?: MediaAssetItem[];
   savedSizeCharts?: SavedSizeChartEntry[];
   savedProductSpecTemplates?: SavedProductSpecTemplate[];
+  customShortcodes?: CustomShortcodeItem[];
   contactPageStyleId?: number; // 1..100
   contactPageConfig?: ContactPageConfig;
   defaultPageStyleId?: number; // 1..100
