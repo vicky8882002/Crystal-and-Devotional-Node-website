@@ -1,5 +1,6 @@
 import {
   Bell,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -7,6 +8,7 @@ import {
   Download,
   ExternalLink,
   Gift,
+  Heart,
   HelpCircle,
   Layers,
   MapPin,
@@ -15,6 +17,7 @@ import {
   Plus,
   Ruler,
   Send,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -33,6 +36,7 @@ import {
 } from '../lib/commerceDesignPresets.ts';
 import {
   CURRENCY_META,
+  DEFAULT_STOREFRONT_FEATURES,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   formatCurrency,
   formatINR,
@@ -52,10 +56,18 @@ import {
   type ReviewsSettingsConfig,
   type SavedSizeChartEntry,
   type SellerReview,
+  type StorefrontFeaturesConfig,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
   type VendorProfile,
 } from '../lib/storeTypes.ts';
+import {
+  WISHLIST_EVENT,
+  getRecentlyViewedIds,
+  isProductWishlisted,
+  recordRecentlyViewed,
+  toggleWishlistId,
+} from '../lib/storefrontEnhancements.ts';
 import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ImageLightboxModal} from './ImageLightboxModal.tsx';
@@ -107,6 +119,7 @@ interface ProductDetailViewProps {
   buttonStyleId?: number;
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
+  storefrontFeatures?: StorefrontFeaturesConfig;
   theme?: ThemeTypographyAndColorConfig;
   productPageColors?: ProductPageColorOverrideConfig;
   productDescriptionColors?: ProductDescriptionColorsConfig;
@@ -143,6 +156,7 @@ export function ProductDetailView({
   productReviewStyleId = 1,
   globalShowAddToCart = true,
   globalShowBuyNow = true,
+  storefrontFeatures,
   theme,
   productPageColors,
   productDescriptionColors,
@@ -247,6 +261,62 @@ export function ProductDetailView({
     product.productDescriptionStyleId || productDescriptionStyleId,
   );
   const revStyle = getProductReviewStylePreset(product.productReviewStyleId || productReviewStyleId);
+
+  const features: StorefrontFeaturesConfig = {
+    ...DEFAULT_STOREFRONT_FEATURES,
+    ...(storefrontFeatures || {}),
+  };
+
+  const [wishlisted, setWishlisted] = useState<boolean>(() => isProductWishlisted(product.id));
+  const [shareCopied, setShareCopied] = useState(false);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setWishlisted(isProductWishlisted(product.id));
+    sync();
+    window.addEventListener(WISHLIST_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(WISHLIST_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [product.id]);
+
+  useEffect(() => {
+    if (features.recentlyViewedEnabled) {
+      recordRecentlyViewed(product.id);
+      setRecentIds(getRecentlyViewedIds());
+    }
+  }, [product.id, features.recentlyViewedEnabled]);
+
+  useEffect(() => {
+    if (!features.stickyAddToCartEnabled) {
+      setShowStickyBar(false);
+      return;
+    }
+    const onScroll = () => setShowStickyBar(window.scrollY > 520);
+    onScroll();
+    window.addEventListener('scroll', onScroll, {passive: true});
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [features.stickyAddToCartEnabled]);
+
+  const handleShareProduct = async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({title: product.name, text: product.name, url: shareUrl});
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2200);
+      }
+    } catch {
+      // User dismissed share sheet or clipboard unavailable
+    }
+  };
 
   const showAddToCart =
     product.showAddToCartOverride === 'show'
@@ -1762,6 +1832,55 @@ export function ProductDetailView({
                   className="store-btn-primary store-btn-buy-now flex-1 min-h-12 px-5 py-2.5 inline-flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50 text-center leading-tight cursor-pointer"
                 >
                   <span>Buy Now &amp; Checkout</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Save to Wishlist & Share Product Link Action Row */}
+          {(features.wishlistEnabled || features.shareButtonEnabled) && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {features.wishlistEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = toggleWishlistId(product.id);
+                    setWishlisted(next.saved);
+                  }}
+                  style={{
+                    backgroundColor: wishlisted ? '#FDF2F2' : pdpPal.surface,
+                    borderColor: wishlisted ? '#7A241D' : pdpPal.border,
+                    color: wishlisted ? '#7A241D' : pdpPal.text,
+                  }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 border rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Heart className={`w-3.5 h-3.5 ${wishlisted ? 'fill-[#7A241D] text-[#7A241D]' : ''}`} />
+                  <span>{wishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}</span>
+                </button>
+              )}
+
+              {features.shareButtonEnabled && (
+                <button
+                  type="button"
+                  onClick={() => void handleShareProduct()}
+                  style={{
+                    backgroundColor: shareCopied ? '#EDF7EE' : pdpPal.surface,
+                    borderColor: shareCopied ? '#1D5E2A' : pdpPal.border,
+                    color: shareCopied ? '#1D5E2A' : pdpPal.text,
+                  }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 border rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {shareCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Link Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share Product</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
@@ -3360,6 +3479,129 @@ export function ProductDetailView({
             </div>
           </div>,
           document.body,
+        )}
+
+      {/* Recently Viewed Products Strip */}
+      {features.recentlyViewedEnabled &&
+        (() => {
+          const recentProducts = recentIds
+            .filter((id) => id !== product.id)
+            .map((id) => productPool.find((p) => p.id === id))
+            .filter((p): p is Product => Boolean(p))
+            .slice(0, 6);
+          if (recentProducts.length === 0) return null;
+          return (
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-[#E4D9C8]">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-display text-2xl font-semibold text-[#1F1A16]">
+                  Recently Viewed
+                </h2>
+                <span className="text-[11px] text-[#6B5E52]">
+                  {recentProducts.length} item{recentProducts.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+                {recentProducts.map((item) => (
+                  <div
+                    key={item.id}
+                    className="group bg-white border border-[#E4D9C8] rounded-xl overflow-hidden flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectProduct(item.slug)}
+                      className="aspect-square bg-[#FAF7F2] p-2.5 overflow-hidden cursor-pointer"
+                    >
+                      <ResilientImage
+                        src={item.imageUrl || item.galleryUrls?.[0] || ''}
+                        alt={item.name}
+                        targetWidth={320}
+                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </button>
+                    <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(item.slug)}
+                        className="text-left text-xs font-semibold text-[#1F1A16] line-clamp-2 hover:text-[#7A241D] cursor-pointer"
+                      >
+                        {item.name}
+                      </button>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-[#7A241D] tabular-nums">
+                          {formatCurrency(item.salePrice, currency, rates)}
+                        </span>
+                        {showAddToCart && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAddToCart(item, item.variants[0]?.id || 'var-standard', 1, false)
+                            }
+                            className="px-2 py-1 text-[10px] font-semibold rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#7A241D] hover:text-white hover:border-[#7A241D] transition-colors cursor-pointer"
+                          >
+                            + Add
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
+      {/* Sticky Scroll Add-to-Cart Bar */}
+      {features.stickyAddToCartEnabled &&
+        showStickyBar &&
+        showAddToCart &&
+        product.productType !== 'external' && (
+          <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E4D9C8] shadow-[0_-4px_20px_rgba(31,26,22,0.08)]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-md bg-[#FAF7F2] border border-[#E4D9C8] overflow-hidden shrink-0">
+                  <ResilientImage
+                    src={selectedImage || product.imageUrl}
+                    alt={product.name}
+                    targetWidth={120}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-semibold text-[#1F1A16] truncate">
+                    {product.name}
+                  </p>
+                  <p className="text-xs font-bold text-[#7A241D] tabular-nums">
+                    {formatCurrency(finalSalePrice, currency, rates)}
+                    {customVariantLabel ? (
+                      <span className="ml-1.5 font-normal text-[#6B5E52]">
+                        · {customVariantLabel}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!canPurchase}
+                onClick={() =>
+                  onAddToCart(
+                    product,
+                    activeVariant?.id || selectedVariantId,
+                    quantity,
+                    false,
+                    selectedOptions,
+                    customVariantLabel,
+                  )
+                }
+                className="store-btn-primary shrink-0 px-4 sm:px-6 py-2.5 rounded-md text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span>
+                  {backorderMode === 'allow' && effectiveStock <= 0 ? 'Backorder' : 'Add to Bag'}
+                </span>
+              </button>
+            </div>
+          </div>
         )}
 
       <ImageLightboxModal

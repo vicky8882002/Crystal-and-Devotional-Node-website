@@ -22,14 +22,16 @@ import {
   getProductPageStylePreset,
   getProductReviewStylePreset,
 } from '../../lib/commerceDesignPresets.ts';
-import type {
-  AjaxSearchPlacement,
-  ButtonCustomColorsConfig,
-  CartWidgetPlacement,
-  ProductPageColorOverrideConfig,
-  ProductSizeChart,
-  SizeChartPresetKey,
-  StoreSettings,
+import {
+  DEFAULT_STOREFRONT_FEATURES,
+  type AjaxSearchPlacement,
+  type ButtonCustomColorsConfig,
+  type CartWidgetPlacement,
+  type ProductPageColorOverrideConfig,
+  type ProductSizeChart,
+  type SizeChartPresetKey,
+  type StoreSettings,
+  type StorefrontFeaturesConfig,
 } from '../../lib/storeTypes.ts';
 import {
   DEFAULT_BUTTON_COLORS_CONFIG,
@@ -995,6 +997,132 @@ export function ProductDesignAndCtaStudio({
           />
         </label>
       </div>
+
+      {/* Storefront E-Commerce Features (ON / OFF) */}
+      {(() => {
+        const features: StorefrontFeaturesConfig = {
+          ...DEFAULT_STOREFRONT_FEATURES,
+          ...(settings.storefrontFeatures || {}),
+        };
+        const updateFeature = (patch: Partial<StorefrontFeaturesConfig>) =>
+          setSettings({
+            ...settings,
+            storefrontFeatures: {...features, ...patch},
+          });
+
+        return (
+          <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4D9C8] space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F1A16]">
+                Storefront Features (ON / OFF)
+              </h3>
+              <p className="text-[11px] text-[#6B5E52]">
+                Turn each modern shopping feature ON or OFF individually across your storefront. Click &ldquo;Save Product Page Studio&rdquo; to apply.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <label className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <strong className="block text-[#1F1A16]">Free Shipping Progress Bar</strong>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    Live progress bar inside Cart Drawer showing how much more to unlock free delivery.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={features.freeShippingBarEnabled}
+                  onChange={(e) => updateFeature({freeShippingBarEnabled: e.target.checked})}
+                  className="w-4 h-4 accent-[#7A241D] shrink-0"
+                />
+              </label>
+
+              <label className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <strong className="block text-[#1F1A16]">Saved Wishlist / Favorites</strong>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    Heart toggle on product pages plus floating Saved drawer with Move to Bag.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={features.wishlistEnabled}
+                  onChange={(e) => updateFeature({wishlistEnabled: e.target.checked})}
+                  className="w-4 h-4 accent-[#7A241D] shrink-0"
+                />
+              </label>
+
+              <label className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <strong className="block text-[#1F1A16]">Recently Viewed Strip</strong>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    Shows shoppers up to 6 recently browsed products at the bottom of product pages.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={features.recentlyViewedEnabled}
+                  onChange={(e) => updateFeature({recentlyViewedEnabled: e.target.checked})}
+                  className="w-4 h-4 accent-[#7A241D] shrink-0"
+                />
+              </label>
+
+              <label className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <strong className="block text-[#1F1A16]">Sticky Add-to-Cart Bar</strong>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    Floating bottom bar on product pages as customers scroll past the buy box.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={features.stickyAddToCartEnabled}
+                  onChange={(e) => updateFeature({stickyAddToCartEnabled: e.target.checked})}
+                  className="w-4 h-4 accent-[#7A241D] shrink-0"
+                />
+              </label>
+
+              <label className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <strong className="block text-[#1F1A16]">Share / Copy Product Link</strong>
+                  <span className="text-[11px] text-[#6B5E52]">
+                    One-tap share or copy-link button right below Add to Cart on product pages.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={features.shareButtonEnabled}
+                  onChange={(e) => updateFeature({shareButtonEnabled: e.target.checked})}
+                  className="w-4 h-4 accent-[#7A241D] shrink-0"
+                />
+              </label>
+
+              <div className="p-3.5 rounded-lg bg-white border border-[#E4D9C8] flex flex-col justify-between gap-1.5">
+                <label
+                  htmlFor="free-ship-threshold-inr"
+                  className="font-bold text-[#1F1A16]"
+                >
+                  Free Shipping Bar Target (₹ INR)
+                </label>
+                <input
+                  id="free-ship-threshold-inr"
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  step={1}
+                  disabled={!features.freeShippingBarEnabled}
+                  value={features.freeShippingThresholdInr}
+                  onChange={(e) =>
+                    updateFeature({
+                      freeShippingThresholdInr: Math.max(1, Math.round(Number(e.target.value) || 999)),
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded border border-[#D8CBB8] bg-[#FAF7F2] text-xs font-semibold tabular-nums disabled:opacity-50"
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Product Single Page Background & Custom Color Override (Protected Across Style Changes) */}
       {(() => {

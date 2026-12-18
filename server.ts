@@ -15,12 +15,14 @@ import {
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_FEATURES,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   DEFAULT_UPI_DIRECT_CONFIG,
   ORDER_STATUS_LABELS,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
+  type StorefrontFeaturesConfig,
   type BannerBlock,
   type ButtonCustomColorsConfig,
   type CartCustomColorsConfig,
@@ -813,6 +815,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   customShortcodes: [],
   globalShowAddToCart: true,
   globalShowBuyNow: true,
+  storefrontFeatures: DEFAULT_STOREFRONT_FEATURES,
   theme: DEFAULT_THEME_CONFIG,
   geolocationEnabled: true,
   hideOutOfStock: false,
@@ -1487,6 +1490,36 @@ function sanitizeUpiDirectConfig(raw?: Partial<UpiDirectConfig>): UpiDirectConfi
   };
 }
 
+function sanitizeStorefrontFeatures(raw?: Partial<StorefrontFeaturesConfig>): StorefrontFeaturesConfig {
+  const thresh = Number(raw?.freeShippingThresholdInr);
+  return {
+    freeShippingBarEnabled:
+      typeof raw?.freeShippingBarEnabled === 'boolean'
+        ? raw.freeShippingBarEnabled
+        : DEFAULT_STOREFRONT_FEATURES.freeShippingBarEnabled,
+    freeShippingThresholdInr:
+      Number.isFinite(thresh) && thresh >= 1
+        ? Math.min(1000000, Math.round(thresh))
+        : DEFAULT_STOREFRONT_FEATURES.freeShippingThresholdInr,
+    wishlistEnabled:
+      typeof raw?.wishlistEnabled === 'boolean'
+        ? raw.wishlistEnabled
+        : DEFAULT_STOREFRONT_FEATURES.wishlistEnabled,
+    recentlyViewedEnabled:
+      typeof raw?.recentlyViewedEnabled === 'boolean'
+        ? raw.recentlyViewedEnabled
+        : DEFAULT_STOREFRONT_FEATURES.recentlyViewedEnabled,
+    stickyAddToCartEnabled:
+      typeof raw?.stickyAddToCartEnabled === 'boolean'
+        ? raw.stickyAddToCartEnabled
+        : DEFAULT_STOREFRONT_FEATURES.stickyAddToCartEnabled,
+    shareButtonEnabled:
+      typeof raw?.shareButtonEnabled === 'boolean'
+        ? raw.shareButtonEnabled
+        : DEFAULT_STOREFRONT_FEATURES.shareButtonEnabled,
+  };
+}
+
 function sanitizeStoryBanners(
   raw: unknown,
   fallbackSingle: StoryBannerConfig | StoryBannerItem,
@@ -2140,6 +2173,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
       typeof saved?.globalShowAddToCart === 'boolean' ? saved.globalShowAddToCart : true,
     globalShowBuyNow:
       typeof saved?.globalShowBuyNow === 'boolean' ? saved.globalShowBuyNow : true,
+    storefrontFeatures: sanitizeStorefrontFeatures(saved?.storefrontFeatures),
     theme: sanitizeThemeConfig(saved?.theme),
     geolocationEnabled:
       typeof saved?.geolocationEnabled === 'boolean'
@@ -5185,6 +5219,7 @@ async function startServer() {
       ),
       globalShowAddToCart: db.settings.globalShowAddToCart !== false,
       globalShowBuyNow: db.settings.globalShowBuyNow !== false,
+      storefrontFeatures: sanitizeStorefrontFeatures(db.settings.storefrontFeatures),
       theme: db.settings.theme || DEFAULT_THEME_CONFIG,
       geolocationEnabled: db.settings.geolocationEnabled,
       hideOutOfStock: db.settings.hideOutOfStock,
@@ -9721,6 +9756,10 @@ async function startServer() {
         typeof body.globalShowBuyNow === 'boolean'
           ? body.globalShowBuyNow
           : db.settings.globalShowBuyNow,
+      storefrontFeatures:
+        body.storefrontFeatures && typeof body.storefrontFeatures === 'object'
+          ? sanitizeStorefrontFeatures(body.storefrontFeatures as Partial<StorefrontFeaturesConfig>)
+          : sanitizeStorefrontFeatures(db.settings.storefrontFeatures),
       theme:
         body.theme && typeof body.theme === 'object'
           ? sanitizeThemeConfig(body.theme as Partial<ThemeTypographyAndColorConfig>)

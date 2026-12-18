@@ -1934,6 +1934,24 @@ export const DEFAULT_STOREFRONT_SHIPPING_DISPLAY: StorefrontShippingDisplayConfi
   categoryOverrides: {},
 };
 
+export interface StorefrontFeaturesConfig {
+  freeShippingBarEnabled: boolean;
+  freeShippingThresholdInr: number;
+  wishlistEnabled: boolean;
+  recentlyViewedEnabled: boolean;
+  stickyAddToCartEnabled: boolean;
+  shareButtonEnabled: boolean;
+}
+
+export const DEFAULT_STOREFRONT_FEATURES: StorefrontFeaturesConfig = {
+  freeShippingBarEnabled: true,
+  freeShippingThresholdInr: 999,
+  wishlistEnabled: true,
+  recentlyViewedEnabled: true,
+  stickyAddToCartEnabled: true,
+  shareButtonEnabled: true,
+};
+
 export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
@@ -1974,6 +1992,7 @@ export interface StoreSettings {
   defaultPostStyleId?: number; // 1..100
   globalShowAddToCart?: boolean;
   globalShowBuyNow?: boolean;
+  storefrontFeatures?: StorefrontFeaturesConfig;
   theme?: ThemeTypographyAndColorConfig;
   geolocationEnabled: boolean;
   hideOutOfStock: boolean;

@@ -1,4 +1,4 @@
-import {ArrowRight, Gift, Minus, Plus, Trash2, X} from 'lucide-react';
+import {ArrowRight, Gift, Minus, Plus, Trash2, Truck, X} from 'lucide-react';
 import {createPortal} from 'react-dom';
 import {getCartWidgetStylePreset} from '../lib/commerceDesignPresets.ts';
 import {
@@ -24,6 +24,8 @@ interface CartDrawerProps {
   buttonStyleId?: number;
   cartColors?: CartCustomColorsConfig;
   storefrontShipping?: StorefrontShippingDisplayConfig;
+  freeShippingBarEnabled?: boolean;
+  freeShippingThresholdInr?: number;
   onClose: () => void;
   onUpdateQty: (
     productId: string,
@@ -45,6 +47,8 @@ export function CartDrawer({
   cartWidgetStyleId = 1,
   cartColors,
   storefrontShipping,
+  freeShippingBarEnabled = true,
+  freeShippingThresholdInr = 999,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -218,6 +222,60 @@ export function CartDrawer({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Free Shipping Milestone Progress Bar */}
+        {freeShippingBarEnabled &&
+          (() => {
+            const threshold = Math.max(1, Number(freeShippingThresholdInr) || 999);
+            const remaining = Math.max(0, threshold - subtotal);
+            const pct = Math.min(100, Math.round((subtotal / threshold) * 100));
+            const unlocked = remaining <= 0 && subtotal > 0;
+            return (
+            <div
+              style={{
+                backgroundColor: unlocked ? '#EDF7EE' : pal.surface,
+                borderColor: pal.border,
+              }}
+              className="px-6 py-3 border-b space-y-1.5"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Truck
+                  className="w-4 h-4 shrink-0"
+                  style={{color: unlocked ? '#1D5E2A' : pal.accent}}
+                />
+                {unlocked ? (
+                  <span className="text-[#1D5E2A]">
+                    Congratulations! You unlocked FREE shipping.
+                  </span>
+                ) : subtotal > 0 ? (
+                  <span style={{color: pal.text}}>
+                    Add{' '}
+                    <strong style={{color: pal.accent}} className="tabular-nums">
+                      {formatCurrency(remaining, currency, rates)}
+                    </strong>{' '}
+                    more for <strong>FREE shipping</strong>
+                  </span>
+                ) : (
+                  <span style={{color: pal.muted}}>
+                    Free shipping on orders above{' '}
+                    <strong className="tabular-nums">
+                      {formatCurrency(threshold, currency, rates)}
+                    </strong>
+                  </span>
+                )}
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#E4D9C8]/70 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-500 ease-out"
+                  style={{
+                    width: `${pct}%`,
+                    backgroundColor: unlocked ? '#1D5E2A' : pal.accent,
+                  }}
+                />
+              </div>
+            </div>
+            );
+          })()}
 
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {resolved.length === 0 ? (

@@ -2,6 +2,7 @@ import {CheckCircle2} from 'lucide-react';
 import {lazy, Suspense, useCallback, useEffect, useState} from 'react';
 import type {PublicGatewayOption} from './components/CartCheckoutPage.tsx';
 import {CartDrawer} from './components/CartDrawer.tsx';
+import {WishlistDrawer} from './components/WishlistDrawer.tsx';
 import {CountdownTimer} from './components/CountdownTimer.tsx';
 import {FestivalBackdrop} from './components/FestivalBackdrop.tsx';
 import {Navbar, type ActiveRoute} from './components/Navbar.tsx';
@@ -51,6 +52,7 @@ import {
   DEFAULT_CURRENCY_CONFIG,
   DEFAULT_FRONT_PAGE_DESIGN,
   DEFAULT_SHIPPING_METHODS,
+  DEFAULT_STOREFRONT_FEATURES,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   resolveProductOfferPriceInr,
   type AjaxSearchPlacement,
@@ -79,6 +81,7 @@ import {
   type SavedSizeChartEntry,
   type ShippingMethodOption,
   type ShiprocketConfig,
+  type StorefrontFeaturesConfig,
   type StorefrontShippingDisplayConfig,
   type ThemeTypographyAndColorConfig,
   type TypographySizesConfig,
@@ -435,6 +438,9 @@ export default function App() {
   );
   const [globalShowAddToCart, setGlobalShowAddToCart] = useState<boolean>(true);
   const [globalShowBuyNow, setGlobalShowBuyNow] = useState<boolean>(true);
+  const [storefrontFeatures, setStorefrontFeatures] = useState<StorefrontFeaturesConfig>(
+    DEFAULT_STOREFRONT_FEATURES,
+  );
   const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
@@ -586,6 +592,7 @@ export default function App() {
           upiDirectConfig?: UpiDirectConfig;
           globalShowAddToCart?: boolean;
           globalShowBuyNow?: boolean;
+          storefrontFeatures?: Partial<StorefrontFeaturesConfig>;
           theme?: ThemeTypographyAndColorConfig;
           geolocationEnabled?: boolean;
           currency?: {
@@ -674,6 +681,9 @@ export default function App() {
         }
         if (typeof cfg.globalShowBuyNow === 'boolean') {
           setGlobalShowBuyNow(cfg.globalShowBuyNow);
+        }
+        if (cfg.storefrontFeatures) {
+          setStorefrontFeatures({...DEFAULT_STOREFRONT_FEATURES, ...cfg.storefrontFeatures});
         }
         if (cfg.theme) setTheme({...DEFAULT_THEME_CONFIG, ...cfg.theme});
         if (typeof cfg.geolocationEnabled === 'boolean') {
@@ -1680,6 +1690,7 @@ export default function App() {
             buttonStyleId={buttonStyleId}
             globalShowAddToCart={globalShowAddToCart}
             globalShowBuyNow={globalShowBuyNow}
+            storefrontFeatures={storefrontFeatures}
             theme={theme}
             productPageColors={productPageColors}
             productDescriptionColors={productDescriptionColors}
@@ -1830,11 +1841,22 @@ export default function App() {
         buttonStyleId={buttonStyleId}
         cartColors={cartColors}
         storefrontShipping={storefrontShipping}
+        freeShippingBarEnabled={storefrontFeatures.freeShippingBarEnabled}
+        freeShippingThresholdInr={storefrontFeatures.freeShippingThresholdInr}
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
         onGoToCartPage={() => handleNavigateRoute({page: 'cart'})}
+      />
+
+      <WishlistDrawer
+        enabled={storefrontFeatures.wishlistEnabled}
+        products={products}
+        currency={currency}
+        rates={rates}
+        onSelectProduct={handleSelectProduct}
+        onAddToCart={(prod) => handleAddToCart(prod, undefined, 1, false)}
       />
 
       <StorefrontFooter
