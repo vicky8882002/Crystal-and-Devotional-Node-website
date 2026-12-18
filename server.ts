@@ -104,6 +104,20 @@ import {
 import {DEFAULT_CONTACT_PAGE_CONFIG} from './src/lib/contactAndPagePresets100.ts';
 import {sanitizeCustomShortcodes} from './src/lib/shortcodesCatalog.ts';
 import {
+  DEFAULT_SMS_CONFIG,
+  renderSmsTemplate,
+  sanitizeSmsConfig,
+  type SmsDispatchLog,
+  type SmsTriggerKey,
+} from './src/lib/smsProviders.ts';
+import {
+  dispatchSms,
+  getSmsEnvStatusMap,
+  sendOrderSms,
+} from './server/smsDispatcher.ts';
+import {makeDefaultPromoTemplates} from './src/lib/promoCampaigns.ts';
+import {registerPromoRoutes} from './server/promoRoutes.ts';
+import {
   calculateCartTotals,
   validateAntiSpamPhone,
 } from './src/lib/validationAndPricing.ts';
@@ -844,6 +858,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     },
     emailLayout: DEFAULT_EMAIL_LAYOUT_CONFIG,
   },
+  sms: DEFAULT_SMS_CONFIG,
   auth: DEFAULT_AUTH_CONFIG,
   homepage: {
     ...DEFAULT_HOMEPAGE_CONTENT,
@@ -2207,6 +2222,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         saved?.email?.emailLayout || DEFAULT_SETTINGS.email.emailLayout,
       ),
     },
+    sms: sanitizeSmsConfig(saved?.sms),
     auth: {
       ...DEFAULT_AUTH_CONFIG,
       ...(saved?.auth || {}),
@@ -2459,6 +2475,9 @@ function loadDatabase(): StoreDatabase {
         settings: mergeSettings(recovered.settings),
         subscribers: [],
         emailLogs: [],
+        smsLogs: [],
+        promoTemplates: makeDefaultPromoTemplates(),
+        promoCampaignLogs: [],
         reviews: Array.isArray(recovered.reviews) ? recovered.reviews : [],
         coupons:
           Array.isArray(recovered.coupons) && recovered.coupons.length > 0
@@ -2497,6 +2516,9 @@ function loadDatabase(): StoreDatabase {
       settings: DEFAULT_SETTINGS,
       subscribers: [],
       emailLogs: [],
+      smsLogs: [],
+      promoTemplates: makeDefaultPromoTemplates(),
+      promoCampaignLogs: [],
       reviews: [],
       coupons: DEFAULT_COUPONS,
       pages: DEFAULT_CMS_PAGES,
@@ -2528,6 +2550,11 @@ function loadDatabase(): StoreDatabase {
     settings: mergeSettings(parsed.settings),
     subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
     emailLogs: Array.isArray(parsed.emailLogs) ? parsed.emailLogs : [],
+    smsLogs: Array.isArray(parsed.smsLogs) ? parsed.smsLogs : [],
+    promoTemplates: Array.isArray(parsed.promoTemplates)
+      ? parsed.promoTemplates
+      : makeDefaultPromoTemplates(),
+    promoCampaignLogs: Array.isArray(parsed.promoCampaignLogs) ? parsed.promoCampaignLogs : [],
     reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
     coupons:
       Array.isArray(parsed.coupons) && parsed.coupons.length > 0
@@ -7197,6 +7224,31 @@ async function startServer() {
       });
     }
 
+    // Order confirmation SMS + optional Admin Alert SMS (respects Master & Single switches)
+    if (newOrder.phone) {
+      const orderSmsLog = await sendOrderSms(db, {
+        order: newOrder,
+        triggerKey: 'order_confirmation',
+      });
+      if (orderSmsLog) {
+        appendOrderNote(newOrder, {
+          author: 'Auto SMS',
+          message: `Order confirmation SMS to ${orderSmsLog.to}: ${orderSmsLog.status}.`,
+          visibility: 'private',
+          eventType: 'sms_sent',
+        });
+      }
+    }
+    const smsCfg = sanitizeSmsConfig(db.settings.sms);
+    if (smsCfg.enabled && smsCfg.notifyAdminOnNewOrder && smsCfg.adminAlertPhone) {
+      await dispatchSms(db, {
+        to: smsCfg.adminAlertPhone,
+        message: `[New Order ${orderNumber}] Rs.${calc.totalAmount} from ${customerName} (${phoneCheck.normalized}) — ${storeName}`,
+        triggerKey: 'admin_alert',
+        orderNumber,
+      });
+    }
+
     saveDatabase(db);
     void triggerWebhooks(db, 'order.created', newOrder);
     res.status(201).json({order: newOrder, autoCreatedAccount});
@@ -8603,6 +8655,24 @@ async function startServer() {
       });
     }
 
+    if (
+      order.phone &&
+      (order.paymentVerificationStatus === 'verified' || order.paymentVerificationStatus === 'rejected')
+    ) {
+      const smsLog = await sendOrderSms(db, {
+        order,
+        triggerKey: order.paymentVerificationStatus === 'verified' ? 'upi_verified' : 'upi_rejected',
+      });
+      if (smsLog) {
+        appendOrderNote(order, {
+          author: 'Admin SMS',
+          message: `UPI ${order.paymentVerificationStatus} SMS to ${smsLog.to}: ${smsLog.status}.`,
+          visibility: 'private',
+          eventType: 'sms_sent',
+        });
+      }
+    }
+
     saveDatabase(db);
     void triggerWebhooks(db, 'order.updated', order);
     res.json({order});
@@ -8686,6 +8756,21 @@ async function startServer() {
         visibility: 'private',
         eventType: 'email_sent',
       });
+    }
+
+    if (prevStatus !== order.status && order.phone) {
+      const smsLog = await sendOrderSms(db, {
+        order,
+        triggerKey: order.status,
+      });
+      if (smsLog) {
+        appendOrderNote(order, {
+          author: 'Auto SMS',
+          message: `Status "${ORDER_STATUS_LABELS[order.status] || order.status}" SMS to ${smsLog.to}: ${smsLog.status}.`,
+          visibility: 'private',
+          eventType: 'sms_sent',
+        });
+      }
     }
 
     saveDatabase(db);
@@ -9112,6 +9197,7 @@ async function startServer() {
             (process.env.MICROSOFT_CLIENT_SECRET || '').trim(),
         ),
       },
+      smsEnvStatus: getSmsEnvStatusMap(sanitizeSmsConfig(db.settings.sms)),
     });
   });
 
@@ -9678,6 +9764,10 @@ async function startServer() {
               ),
             }
           : db.settings.email,
+      sms:
+        body.sms && typeof body.sms === 'object'
+          ? sanitizeSmsConfig(body.sms)
+          : sanitizeSmsConfig(db.settings.sms),
       auth: nextAuth,
       homepage: body.homepage ?? db.settings.homepage,
       menu: sanitizedMenu ?? db.settings.menu,
@@ -9816,6 +9906,115 @@ async function startServer() {
     saveDatabase(db);
 
     res.json({sentCount: uniqueEmails.length, logs});
+  });
+
+  // Admin SMS Providers, Logs, Test & Custom/Bulk SMS Endpoints
+  app.get('/api/admin/sms', requireRoles('super_admin', 'order_fulfillment', 'support'), (_req, res) => {
+    const db = loadDatabase();
+    res.json({
+      smsLogs: Array.isArray(db.smsLogs) ? db.smsLogs : [],
+      smsEnvStatus: getSmsEnvStatusMap(sanitizeSmsConfig(db.settings.sms)),
+    });
+  });
+
+  app.post('/api/admin/sms/test', requireRoles('super_admin', 'order_fulfillment', 'support'), async (req, res) => {
+    const body = (req.body || {}) as {
+      to?: unknown;
+      triggerKey?: SmsTriggerKey;
+      message?: unknown;
+    };
+    const to = String(body.to || '').trim();
+    if (!to) {
+      res.status(400).json({error: 'Enter a valid recipient phone number.'});
+      return;
+    }
+    const db = loadDatabase();
+    const smsCfg = sanitizeSmsConfig(db.settings.sms);
+    const triggerKey: SmsTriggerKey = body.triggerKey || 'order_confirmation';
+    const rawTemplate =
+      typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim().slice(0, 480)
+        : smsCfg.templates[triggerKey]?.body || 'Test SMS from {{storeName}}';
+
+    const message = renderSmsTemplate(
+      rawTemplate,
+      {
+        storeName: db.settings.websiteName || 'Advitya Sanatani Store',
+        orderNumber: 'TEST-1001',
+        customerName: 'Valued Devotee',
+        totalAmount: '1499',
+        statusLabel: 'Shipped',
+        courierName: 'BlueDart',
+        awbCode: 'BD987654321',
+        trackingUrl: db.settings.siteUrl ? `${db.settings.siteUrl}/track-order` : '',
+        refundAmount: '499',
+        upiTxnId: '412345678901',
+        reviewUrl: db.settings.siteUrl || '',
+        otpCode: '482910',
+        customNote: 'This is a test SMS verifying your gateway setup.',
+      },
+      db.settings.customShortcodes,
+    );
+
+    const log = await dispatchSms(db, {
+      to,
+      message: `[TEST] ${message}`,
+      triggerKey: 'test',
+      dltTemplateId: smsCfg.templates[triggerKey]?.dltTemplateId,
+      forceWhenMasterOff: true,
+    });
+    saveDatabase(db);
+    res.json({log});
+  });
+
+  app.post('/api/admin/sms/send-custom', requireRoles('super_admin', 'support'), async (req, res) => {
+    const body = (req.body || {}) as {
+      recipients?: unknown;
+      message?: unknown;
+    };
+    const message = String(body.message || '').trim().slice(0, 480);
+    const rawRecipients = Array.isArray(body.recipients)
+      ? body.recipients.map((r) => String(r || '').trim())
+      : String(body.recipients || '')
+          .split(/[\n,;]+/)
+          .map((r) => r.trim());
+    const recipients = Array.from(new Set(rawRecipients.filter(Boolean))).slice(0, 50);
+
+    if (recipients.length === 0 || !message) {
+      res.status(400).json({error: 'Enter at least one phone number and an SMS message.'});
+      return;
+    }
+
+    const db = loadDatabase();
+    const smsCfg = sanitizeSmsConfig(db.settings.sms);
+    if (!smsCfg.enabled || !smsCfg.triggers.custom_broadcast) {
+      res.status(400).json({
+        error: 'Enable both Master SMS and "Custom / Broadcast SMS" toggle before sending.',
+      });
+      return;
+    }
+
+    const renderedMsg = renderSmsTemplate(
+      message,
+      {
+        storeName: db.settings.websiteName || 'Advitya Sanatani Store',
+        customNote: message,
+      },
+      db.settings.customShortcodes,
+    );
+
+    const logs: SmsDispatchLog[] = [];
+    for (const phone of recipients) {
+      const log = await dispatchSms(db, {
+        to: phone,
+        message: renderedMsg,
+        triggerKey: 'custom_broadcast',
+        dltTemplateId: smsCfg.templates.custom_broadcast?.dltTemplateId,
+      });
+      logs.push(log);
+    }
+    saveDatabase(db);
+    res.json({sentCount: logs.length, logs});
   });
 
   // Database Status, Connection Test, Safe Auto-Backup & Upgrade Sync, Readable JSON/CSV Backups
@@ -10184,6 +10383,16 @@ async function startServer() {
       'attachment; filename="advitya-sanatani-php-website-with-db.zip"',
     );
     res.send(zipBuffer);
+  });
+
+  registerPromoRoutes({
+    app,
+    loadDatabase,
+    saveDatabase,
+    requireRoles,
+    isValidEmail,
+    dispatchEmail,
+    getBaseAppUrl,
   });
 
   registerExtendedRoutes({

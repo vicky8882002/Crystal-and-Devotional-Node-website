@@ -21,6 +21,7 @@ import {
   Rows3,
   Send,
   ShieldCheck,
+  Smartphone,
   Star,
   Tag,
   Trash2,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
 import {readFileAsTextSafe} from '../../lib/safeFileRead';
+import {ALL_SMS_TRIGGER_META, type SmsTriggerKey} from '../../lib/smsProviders.ts';
 import {PortalModal} from '../PortalModal.tsx';
 import {
   DEFAULT_COURIER_PARTNERS,
@@ -263,6 +265,17 @@ export function OrdersExtendedManager({
   const [customEmailMessage, setCustomEmailMessage] = useState('');
   const [customEmailIncludeTable, setCustomEmailIncludeTable] = useState(true);
   const [sendingCustomEmail, setSendingCustomEmail] = useState(false);
+
+  const [statusSmsModalOrder, setStatusSmsModalOrder] = useState<Order | null>(null);
+  const [statusSmsTarget, setStatusSmsTarget] = useState<SmsTriggerKey>('order_confirmation');
+  const [statusSmsNote, setStatusSmsNote] = useState('');
+  const [statusSmsAlsoUpdateOrder, setStatusSmsAlsoUpdateOrder] = useState(false);
+  const [sendingStatusSms, setSendingStatusSms] = useState(false);
+
+  const [customSmsOrder, setCustomSmsOrder] = useState<Order | null>(null);
+  const [customSmsPhone, setCustomSmsPhone] = useState('');
+  const [customSmsMessage, setCustomSmsMessage] = useState('');
+  const [sendingCustomSms, setSendingCustomSms] = useState(false);
 
   const [editingUpiOrderId, setEditingUpiOrderId] = useState<string>('');
   const [editUpiTxnId, setEditUpiTxnId] = useState('');
@@ -838,6 +851,90 @@ export function OrdersExtendedManager({
     }
   }
 
+  function openStatusSmsModal(order: Order) {
+    setStatusSmsModalOrder(order);
+    setStatusSmsTarget(order.status);
+    setStatusSmsNote('');
+    setStatusSmsAlsoUpdateOrder(false);
+  }
+
+  async function handleSendStatusSms(e: FormEvent) {
+    e.preventDefault();
+    if (!statusSmsModalOrder) return;
+    setSendingStatusSms(true);
+    onError('');
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${encodeURIComponent(statusSmsModalOrder.id)}/send-status-sms`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            triggerKey: statusSmsTarget,
+            customNote: statusSmsNote.trim(),
+            updateOrderStatus: statusSmsAlsoUpdateOrder,
+          }),
+        },
+      );
+      const data = (await res.json()) as {log?: {status?: string; detail?: string}; error?: string};
+      if (!res.ok) {
+        onError(data.error || 'Could not send status SMS.');
+        return;
+      }
+      setStatusSmsModalOrder(null);
+      await onRefresh();
+      onFeedback(
+        `Status SMS (${statusSmsTarget}) processed for ${statusSmsModalOrder.orderNumber}: ${data.log?.status || 'ok'}`,
+      );
+    } finally {
+      setSendingStatusSms(false);
+    }
+  }
+
+  function openCustomSmsModal(order: Order) {
+    setCustomSmsOrder(order);
+    setCustomSmsPhone(order.phone || '');
+    setCustomSmsMessage(
+      `Namaste ${order.customerName}, update on your order ${order.orderNumber} from ${settings?.websiteName || 'Advitya Sanatani Store'}: `,
+    );
+  }
+
+  async function handleSendCustomOrderSms(e: FormEvent) {
+    e.preventDefault();
+    if (!customSmsOrder) return;
+    setSendingCustomSms(true);
+    onError('');
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${encodeURIComponent(customSmsOrder.id)}/send-custom-sms`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            phone: customSmsPhone.trim(),
+            message: customSmsMessage.trim(),
+          }),
+        },
+      );
+      const data = (await res.json()) as {log?: {status?: string; detail?: string}; error?: string};
+      if (!res.ok) {
+        onError(data.error || 'Could not send custom SMS.');
+        return;
+      }
+      setCustomSmsOrder(null);
+      await onRefresh();
+      onFeedback(`Custom SMS processed for ${customSmsPhone} (${data.log?.status || 'ok'}).`);
+    } finally {
+      setSendingCustomSms(false);
+    }
+  }
+
   const filteredOrders = orders.filter((o) => {
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
     if (!search.trim()) return true;
@@ -1181,6 +1278,16 @@ export function OrdersExtendedManager({
                           </button>
                         </>
                       )}
+                      {order.phone && canModifyOrders && (
+                        <>
+                          <button type="button" onClick={() => openStatusSmsModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#B6E0BA] bg-[#EDF7EE] text-[#1D5E2A] rounded cursor-pointer" title="Send Status SMS">
+                            SMS
+                          </button>
+                          <button type="button" onClick={() => openCustomSmsModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] bg-white rounded cursor-pointer" title="Send Custom SMS">
+                            Custom SMS
+                          </button>
+                        </>
+                      )}
                       {order.shipment && canModifyOrders && (
                         <button
                           type="button"
@@ -1239,6 +1346,11 @@ export function OrdersExtendedManager({
                         Send Email
                       </button>
                     )}
+                    {order.phone && canModifyOrders && (
+                      <button type="button" onClick={() => openStatusSmsModal(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#B6E0BA] text-[#1D5E2A] rounded bg-[#EDF7EE] cursor-pointer">
+                        Send SMS
+                      </button>
+                    )}
                     {order.shipment && canModifyOrders && (
                       <button type="button" disabled={busyId === `sync-${order.id}`} onClick={() => void handleSyncSingleTracking(order)} className="px-2 py-1 text-[11px] font-semibold border border-[#E4D9C8] rounded bg-white cursor-pointer">
                         Sync
@@ -1273,6 +1385,9 @@ export function OrdersExtendedManager({
                         <>
                           <button type="button" onClick={() => openEditModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Edit</button>
                           <button type="button" onClick={() => openCustomEmailModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Custom Mail</button>
+                          {order.phone && (
+                            <button type="button" onClick={() => openCustomSmsModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Custom SMS</button>
+                          )}
                           <button type="button" onClick={() => openCourierModal(order)} className="px-2 py-1 border border-[#E4D9C8] rounded bg-white cursor-pointer">Courier</button>
                         </>
                       )}
@@ -1373,6 +1488,26 @@ export function OrdersExtendedManager({
                             >
                               <Send className="w-3.5 h-3.5 text-[#1D4ED8]" />
                               <span>Custom Email</span>
+                            </button>
+                          </>
+                        )}
+                        {order.phone && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openStatusSmsModal(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#B6E0BA] text-[#1D5E2A] bg-[#EDF7EE] hover:bg-[#DEF2E0] rounded cursor-pointer"
+                            >
+                              <Smartphone className="w-3.5 h-3.5" />
+                              <span>Send SMS</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCustomSmsModal(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-[#E4D9C8] bg-white hover:border-[#1F1A16] rounded cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5 text-[#1D5E2A]" />
+                              <span>Custom SMS</span>
                             </button>
                           </>
                         )}
@@ -1868,6 +2003,133 @@ export function OrdersExtendedManager({
               </button>
               <button type="submit" disabled={sendingCustomEmail} className="px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] rounded cursor-pointer">
                 {sendingCustomEmail ? 'Sending...' : 'Send Custom Email'}
+              </button>
+            </div>
+          </form>
+        </PortalModal>
+      )}
+
+      {/* Manual Status SMS Modal */}
+      {statusSmsModalOrder && (
+        <PortalModal
+          onClose={() => setStatusSmsModalOrder(null)}
+          ariaLabel={`Send Status SMS ${statusSmsModalOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSendStatusSms} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Send Order SMS — {statusSmsModalOrder.orderNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setStatusSmsModalOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#6B5E52]">
+              Sends the selected SMS template to <strong>{statusSmsModalOrder.phone}</strong> using your active gateway in <strong>Admin → SMS Providers</strong>.
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">SMS Template Event *</label>
+                <select
+                  value={statusSmsTarget}
+                  onChange={(e) => setStatusSmsTarget(e.target.value as SmsTriggerKey)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                >
+                  {ALL_SMS_TRIGGER_META.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={statusSmsAlsoUpdateOrder}
+                  onChange={(e) => setStatusSmsAlsoUpdateOrder(e.target.checked)}
+                  className="accent-[#1D5E2A]"
+                />
+                <span>Also update order status if event matches a status</span>
+              </label>
+              <div>
+                <label className="block font-semibold mb-1">Optional Note (fills &#123;&#123;customNote&#125;&#125;)</label>
+                <textarea
+                  rows={2}
+                  value={statusSmsNote}
+                  onChange={(e) => setStatusSmsNote(e.target.value)}
+                  placeholder="Optional short note..."
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setStatusSmsModalOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#CDBEAA] rounded cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={sendingStatusSms} className="px-4 py-2 text-xs font-semibold text-white bg-[#1D5E2A] rounded cursor-pointer">
+                {sendingStatusSms ? 'Sending...' : 'Send SMS'}
+              </button>
+            </div>
+          </form>
+        </PortalModal>
+      )}
+
+      {/* Custom Order SMS Modal */}
+      {customSmsOrder && (
+        <PortalModal
+          onClose={() => setCustomSmsOrder(null)}
+          ariaLabel={`Send Custom SMS ${customSmsOrder.orderNumber}`}
+        >
+          <form onSubmit={handleSendCustomOrderSms} className="bg-white border border-[#E4D9C8] rounded-xl shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white flex items-center justify-between gap-3 border-b border-[#F3ECE1]">
+              <h3 className="font-display text-xl font-semibold text-[#1F1A16]">
+                Send Custom SMS — {customSmsOrder.orderNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCustomSmsOrder(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-md border border-[#E4D9C8] text-[#1F1A16] hover:bg-[#FAF7F2] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Recipient Phone *</label>
+                <input
+                  required
+                  value={customSmsPhone}
+                  onChange={(e) => setCustomSmsPhone(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">SMS Message *</label>
+                  <span className="text-[11px] text-[#6B5E52]">{customSmsMessage.length}/480</span>
+                </div>
+                <textarea
+                  required
+                  maxLength={480}
+                  rows={4}
+                  value={customSmsMessage}
+                  onChange={(e) => setCustomSmsMessage(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCustomSmsOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#CDBEAA] rounded cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={sendingCustomSms} className="px-4 py-2 text-xs font-semibold text-white bg-[#1F1A16] rounded cursor-pointer">
+                {sendingCustomSms ? 'Sending...' : 'Send Custom SMS'}
               </button>
             </div>
           </form>

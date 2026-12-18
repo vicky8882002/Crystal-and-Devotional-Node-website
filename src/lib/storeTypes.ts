@@ -1,3 +1,5 @@
+import type {SmsConfig} from './smsProviders.ts';
+
 export type ProductStatus = 'published' | 'draft';
 export type ProductType = 'simple' | 'grouped' | 'variable' | 'external' | 'virtual' | 'downloadable';
 export type BackorderMode = 'deny' | 'notify' | 'allow';
@@ -1982,6 +1984,7 @@ export interface StoreSettings {
   courierPartners?: CourierPartnerConfig[];
   storefrontShipping?: StorefrontShippingDisplayConfig;
   email: EmailConfig;
+  sms?: SmsConfig;
   auth: AuthSecurityConfig;
   homepage: HomepageContent;
   menu: MenuItemConfig[];

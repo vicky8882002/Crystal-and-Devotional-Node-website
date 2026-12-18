@@ -8,7 +8,7 @@ interface ResilientImageProps {
   loading?: 'lazy' | 'eager';
   /** Optional desired pixel width hint so the server delivers a compressed variant sized for this slot. */
   targetWidth?: number;
-  /** Optional compression quality (40..90, default 78). */
+  /** Optional compression quality (50..95, default 88). */
   quality?: number;
   /** Optional responsive `sizes` attribute for srcset selection. */
   sizes?: string;
@@ -55,7 +55,7 @@ function buildOptimizedUrl(src: string, width: number, quality: number): string 
   const params = new URLSearchParams({
     src,
     w: String(snapBucket(width)),
-    q: String(Math.max(40, Math.min(90, Math.round(quality)))),
+    q: String(Math.max(50, Math.min(95, Math.round(quality)))),
     f: 'auto',
   });
   return `/api/img?${params.toString()}`;
@@ -68,7 +68,7 @@ export function ResilientImage({
   style,
   loading,
   targetWidth,
-  quality = 78,
+  quality = 88,
   sizes,
   priority = false,
   original = false,
@@ -101,14 +101,14 @@ export function ResilientImage({
     }
 
     // Responsive full-width containers (product cards, banners, hero, galleries)
-    const defaultWidth = priority ? 1024 : 640;
-    const widths = priority ? [640, 1024, 1280, 1600] : [320, 480, 640, 1024];
+    const defaultWidth = priority ? 1280 : 1024;
+    const widths = priority ? [800, 1024, 1280, 1600] : [480, 800, 1024, 1280, 1600];
     const srcSet = widths.map((w) => `${buildOptimizedUrl(src, w, quality)} ${w}w`).join(', ');
     const effectiveSizes =
       sizes ||
       (priority
-        ? '(max-width: 640px) 100vw, (max-width: 1200px) 90vw, 1280px'
-        : '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 480px');
+        ? '(max-width: 640px) 100vw, (max-width: 1200px) 95vw, 1440px'
+        : '(max-width: 640px) 100vw, (max-width: 1024px) 60vw, 1024px');
 
     return {
       resolvedSrc: buildOptimizedUrl(src, defaultWidth, quality),

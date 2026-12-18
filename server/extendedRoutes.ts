@@ -43,6 +43,9 @@ import {
   syncOrderWithCourierApi,
   type EmailAttachmentPayload,
 } from './emailAndOrderHelpers.ts';
+import type {SmsDispatchLog, SmsTriggerKey} from '../src/lib/smsProviders.ts';
+import {sendOrderSms} from './smsDispatcher.ts';
+import type {PromoCampaignLog, PromoOfferTemplate} from '../src/lib/promoCampaigns.ts';
 import {generateOrderInvoicePdfBuffer} from './invoicePdf.ts';
 import {getHposStats} from './sqliteStore.ts';
 
@@ -117,6 +120,9 @@ export interface ExtendedStoreDatabase {
     notifiedAt?: string;
   }>;
   emailLogs: EmailDispatchLog[];
+  smsLogs: SmsDispatchLog[];
+  promoTemplates?: PromoOfferTemplate[];
+  promoCampaignLogs?: PromoCampaignLog[];
   reviews: ProductReview[];
   coupons: Coupon[];
   pages: CmsPostPage[];
@@ -1670,6 +1676,21 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         });
       }
 
+      if (newOrder.phone) {
+        const smsLog = await sendOrderSms(db, {
+          order: newOrder,
+          triggerKey: 'order_confirmation',
+        });
+        if (smsLog) {
+          appendOrderNote(newOrder, {
+            author: 'Auto SMS',
+            message: `Order confirmation SMS to ${smsLog.to}: ${smsLog.status}.`,
+            visibility: 'private',
+            eventType: 'sms_sent',
+          });
+        }
+      }
+
       saveDatabase(db);
       void triggerWebhooks(db, 'order.created', newOrder);
       res.status(201).json({order: newOrder});
@@ -1921,6 +1942,21 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         });
       }
 
+      if (body.notifyCustomer && order.phone) {
+        const smsLog = await sendOrderSms(db, {
+          order,
+          triggerKey: order.status === 'delivered' ? 'delivered' : 'shipped',
+        });
+        if (smsLog) {
+          appendOrderNote(order, {
+            author: 'Admin SMS',
+            message: `Sent courier update SMS to ${smsLog.to}: ${smsLog.status}.`,
+            visibility: 'private',
+            eventType: 'sms_sent',
+          });
+        }
+      }
+
       saveDatabase(db);
       void triggerWebhooks(db, 'order.updated', order);
       res.json({order});
@@ -2041,6 +2077,120 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
         message: `Sent custom email "${subject}" to ${order.email} (${log.status}). Message preview: ${message.slice(0, 140)}`,
         visibility: 'private',
         eventType: 'email_sent',
+      });
+      saveDatabase(db);
+      res.json({order, log});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/send-status-sms',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      if (!order.phone) {
+        res.status(400).json({error: 'Customer order does not have a phone number.'});
+        return;
+      }
+      const body = (req.body || {}) as {
+        triggerKey?: SmsTriggerKey;
+        customNote?: string;
+        updateOrderStatus?: boolean;
+      };
+      const triggerKey: SmsTriggerKey = body.triggerKey || order.status;
+      const statusTriggers: OrderStatus[] = [
+        'pending',
+        'on_hold',
+        'processing',
+        'shipped',
+        'delivered',
+        'cancelled',
+        'refunded',
+        'partial_refund',
+        'failed',
+      ];
+      if (
+        body.updateOrderStatus &&
+        statusTriggers.includes(triggerKey as OrderStatus) &&
+        triggerKey !== order.status
+      ) {
+        const prev = order.status;
+        order.status = triggerKey as OrderStatus;
+        order.updatedAt = new Date().toISOString();
+        if (order.status === 'delivered' && !order.deliveredAt) {
+          order.deliveredAt = order.updatedAt;
+        }
+        appendOrderNote(order, {
+          author: 'Admin',
+          message: `Status changed "${ORDER_STATUS_LABELS[prev] || prev}" -> "${ORDER_STATUS_LABELS[order.status] || order.status}".`,
+          visibility: 'private',
+          eventType: 'status_change',
+        });
+      }
+      const log = await sendOrderSms(db, {
+        order,
+        triggerKey,
+        customNote: typeof body.customNote === 'string' ? body.customNote.trim().slice(0, 300) : '',
+      });
+      if (!log) {
+        res.status(400).json({
+          error: 'SMS is disabled globally or for this event. Turn it ON in Admin -> SMS Providers.',
+        });
+        return;
+      }
+      appendOrderNote(order, {
+        author: 'Admin SMS',
+        message: `Manually triggered "${triggerKey}" SMS to ${log.to} (${log.status}).`,
+        visibility: 'private',
+        eventType: 'sms_sent',
+      });
+      saveDatabase(db);
+      res.json({order, log});
+    },
+  );
+
+  app.post(
+    '/api/admin/orders/:id/send-custom-sms',
+    requireRoles('super_admin', 'order_fulfillment', 'support'),
+    async (req, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Order not found.'});
+        return;
+      }
+      const body = (req.body || {}) as {
+        phone?: string;
+        message?: string;
+      };
+      const targetPhone = String(body.phone || order.phone || '').trim();
+      const message = String(body.message || '').trim().slice(0, 480);
+      if (!targetPhone || !message) {
+        res.status(400).json({error: 'Recipient phone number and SMS message are required.'});
+        return;
+      }
+      const log = await sendOrderSms(db, {
+        order,
+        triggerKey: 'custom_broadcast',
+        customMessage: message,
+        overridePhone: targetPhone,
+      });
+      if (!log) {
+        res.status(400).json({
+          error: 'Master SMS or Custom/Broadcast SMS toggle is OFF in Admin -> SMS Providers.',
+        });
+        return;
+      }
+      appendOrderNote(order, {
+        author: 'Admin Custom SMS',
+        message: `Sent custom SMS to ${log.to} (${log.status}): ${message.slice(0, 120)}`,
+        visibility: 'private',
+        eventType: 'sms_sent',
       });
       saveDatabase(db);
       res.json({order, log});
@@ -2392,6 +2542,22 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
           visibility: 'private',
           eventType: 'email_sent',
         });
+      }
+
+      if (order.phone) {
+        const smsLog = await sendOrderSms(db, {
+          order,
+          triggerKey: order.status === 'partial_refund' ? 'partial_refund' : 'refunded',
+          refundAmount: amount,
+        });
+        if (smsLog) {
+          appendOrderNote(order, {
+            author: 'Admin SMS',
+            message: `Sent refund SMS to ${smsLog.to} (${smsLog.status}).`,
+            visibility: 'private',
+            eventType: 'sms_sent',
+          });
+        }
       }
 
       saveDatabase(db);

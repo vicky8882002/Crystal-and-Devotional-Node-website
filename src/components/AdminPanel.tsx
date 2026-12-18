@@ -231,6 +231,8 @@ import {MediaLibraryTab, MediaPickerModal} from './admin/MediaLibraryTab.tsx';
 import {SizeChartsLibraryTab} from './admin/SizeChartsLibraryTab.tsx';
 import {SpecTemplatesLibraryTab} from './admin/SpecTemplatesLibraryTab.tsx';
 import {ShortcodesManagerTab} from './admin/ShortcodesManagerTab.tsx';
+import {SmsManagerTab} from './admin/SmsManagerTab.tsx';
+import {PromoCampaignsTab} from './admin/PromoCampaignsTab.tsx';
 import {PortalModal} from './PortalModal.tsx';
 import {DEFAULT_EMAIL_TEMPLATES} from '../lib/emailLayoutPresets.ts';
 import {setRuntimeCustomShortcodes} from '../lib/shortcodesCatalog.ts';
@@ -267,6 +269,8 @@ type AdminTab =
   | 'analytics'
   | 'multi_seller'
   | 'notifications'
+  | 'sms'
+  | 'promo_campaigns'
   | 'security'
   | 'webhooks_cli'
   | 'php';
@@ -297,6 +301,8 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'analytics',
     'multi_seller',
     'notifications',
+    'sms',
+    'promo_campaigns',
     'security',
     'webhooks_cli',
     'php',
@@ -318,10 +324,11 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'shortcodes',
     'reviews',
     'coupons',
+    'promo_campaigns',
     'cms',
   ],
-  order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'analytics'],
-  support: ['overview', 'orders', 'reviews', 'notifications', 'cms', 'shortcodes'],
+  order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'sms', 'analytics'],
+  support: ['overview', 'orders', 'reviews', 'notifications', 'sms', 'promo_campaigns', 'cms', 'shortcodes'],
 };
 
 function canAccessTab(role: AdminRole, tab: AdminTab): boolean {
@@ -2839,6 +2846,12 @@ export function AdminPanel({
       {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
       {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
       {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
+      {
+        id: 'sms',
+        label: `SMS Providers (${settings?.sms?.enabled ? 'ON' : 'OFF'})`,
+        icon: Smartphone,
+      },
+      {id: 'promo_campaigns', label: 'Offers & Campaigns', icon: Gift},
       {id: 'security', label: 'Roles, Users & 2FA', icon: Shield},
       {id: 'webhooks_cli', label: 'HPOS, Webhooks & CLI', icon: Webhook},
       {id: 'php', label: 'PHP + DB Download', icon: Code2},
@@ -13826,6 +13839,31 @@ export function AdminPanel({
               onOpenShortcodes={() => setActiveTab('shortcodes')}
             />
           </div>
+        )}
+
+        {/* TAB 6A2: Separate SMS Service Providers & Single/All SMS Controls */}
+        {activeTab === 'sms' && settings && (
+          <SmsManagerTab
+            token={token}
+            settings={settings}
+            setSettings={setSettings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {/* TAB 6A3: Separate Promotional Email/SMS Campaigns & Canvas Offer Designer */}
+        {activeTab === 'promo_campaigns' && settings && (
+          <PromoCampaignsTab
+            token={token}
+            products={products}
+            settings={settings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+            onPagesChanged={() => void fetchAdminData(token)}
+          />
         )}
 
         {/* TAB 6B: All SSO Providers, Custom Portal URLs, Admin & User Access Control, Authenticator 2FA & OTP Email Template */}

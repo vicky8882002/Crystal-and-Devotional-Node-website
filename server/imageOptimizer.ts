@@ -44,8 +44,8 @@ export function snapImageWidth(raw: unknown): number {
 
 export function clampImageQuality(raw: unknown): number {
   const n = Number(raw);
-  if (!Number.isFinite(n)) return 78;
-  return Math.max(40, Math.min(90, Math.round(n)));
+  if (!Number.isFinite(n)) return 88;
+  return Math.max(50, Math.min(95, Math.round(n)));
 }
 
 function mimeFromExt(ext: string): string {
@@ -293,15 +293,29 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
           width,
           withoutEnlargement: true,
           fit: 'inside',
+          kernel: sharp.kernel.lanczos3,
         });
       }
 
       if (outFormat === 'webp') {
-        pipeline = pipeline.webp({quality, effort: 4});
+        pipeline = pipeline.webp({
+          quality,
+          alphaQuality: 95,
+          smartSubsample: true,
+          effort: 4,
+        });
       } else if (outFormat === 'png') {
-        pipeline = pipeline.png({compressionLevel: 8, palette: quality < 85});
+        pipeline = pipeline.png({
+          compressionLevel: 7,
+          palette: false,
+        });
       } else {
-        pipeline = pipeline.jpeg({quality, mozjpeg: true, progressive: true});
+        pipeline = pipeline.jpeg({
+          quality,
+          mozjpeg: true,
+          progressive: true,
+          chromaSubsampling: quality >= 86 ? '4:4:4' : '4:2:0',
+        });
       }
 
       const optimized = await pipeline.toBuffer();

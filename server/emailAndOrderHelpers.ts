@@ -25,6 +25,8 @@ import {
   type StoreSettings,
 } from '../src/lib/storeTypes.ts';
 import {getUploadedFileFromSqlite} from './sqliteStore.ts';
+import type {SmsDispatchLog} from '../src/lib/smsProviders.ts';
+import {sendOrderSms} from './smsDispatcher.ts';
 
 export interface EmailAttachmentPayload {
   filename: string;
@@ -863,7 +865,7 @@ function readCourierSecretsFile(dataDir: string): Record<string, {secret?: strin
 }
 
 export async function syncOrderWithCourierApi<
-  TDb extends EmailRenderDatabaseView & {emailLogs: EmailDispatchLog[]},
+  TDb extends EmailRenderDatabaseView & {emailLogs: EmailDispatchLog[]; smsLogs: SmsDispatchLog[]},
 >(params: {
   db: TDb;
   dirs: {dataDir: string; uploadsDir: string; assetsImagesDir: string};
@@ -1093,6 +1095,28 @@ export async function syncOrderWithCourierApi<
       visibility: 'private',
       eventType: 'email_sent',
     });
+  }
+
+  if (
+    statusChanged &&
+    order.phone &&
+    (order.status === 'shipped' ||
+      order.status === 'delivered' ||
+      order.status === 'on_hold' ||
+      order.status === 'cancelled')
+  ) {
+    const smsLog = await sendOrderSms(db, {
+      order,
+      triggerKey: order.status,
+    });
+    if (smsLog) {
+      appendOrderNote(order, {
+        author: 'Auto SMS',
+        message: `Auto SMS (${ORDER_STATUS_LABELS[order.status]}) to ${smsLog.to}: ${smsLog.status}.`,
+        visibility: 'private',
+        eventType: 'sms_sent',
+      });
+    }
   }
 
   return {
