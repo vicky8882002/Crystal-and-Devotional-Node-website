@@ -1,4 +1,4 @@
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties} from 'react';
 
 interface ResilientImageProps {
   src: string;
@@ -6,14 +6,116 @@ interface ResilientImageProps {
   className?: string;
   style?: CSSProperties;
   loading?: 'lazy' | 'eager';
+  /** Optional desired pixel width hint so the server delivers a compressed variant sized for this slot. */
+  targetWidth?: number;
+  /** Optional compression quality (40..90, default 78). */
+  quality?: number;
+  /** Optional responsive `sizes` attribute for srcset selection. */
+  sizes?: string;
+  /** Mark above-the-fold hero/primary product images for immediate eager loading. */
+  priority?: boolean;
+  /** Always serve the untouched original full-resolution image (e.g. full zoom lightbox). */
+  original?: boolean;
 }
 
-export function ResilientImage({src, alt, className = '', style, loading}: ResilientImageProps) {
+const BUCKETS = [96, 160, 240, 320, 480, 640, 800, 1024, 1280, 1600] as const;
+
+function snapBucket(px: number): number {
+  for (const b of BUCKETS) {
+    if (px <= b) return b;
+  }
+  return BUCKETS[BUCKETS.length - 1];
+}
+
+function isOptimizableLocalUrl(url: string): boolean {
+  if (!url) return false;
+  const clean = url.split('?')[0].split('#')[0].toLowerCase();
+  if (!clean.startsWith('/uploads/') && !clean.startsWith('/src/assets/images/')) return false;
+  // Keep SVGs and animated GIFs untouched
+  if (clean.endsWith('.svg') || clean.endsWith('.gif') || clean.endsWith('.ico')) return false;
+  return true;
+}
+
+function inferWidthFromClass(className: string): number {
+  const c = ` ${className} `;
+  // Fixed small thumbnails / avatars / table icons
+  if (/\bw-(?:6|7|8|9|10|11|12|14|16)\b/.test(c) && !/\bw-full\b/.test(c)) {
+    return 160;
+  }
+  if (/\bw-(?:20|24|28|32)\b/.test(c) && !/\bw-full\b/.test(c)) {
+    return 320;
+  }
+  if (/\bw-(?:40|44|48|52|56|64)\b/.test(c) && !/\bw-full\b/.test(c)) {
+    return 480;
+  }
+  return 0; // Responsive full-width slot -> use srcSet
+}
+
+function buildOptimizedUrl(src: string, width: number, quality: number): string {
+  const params = new URLSearchParams({
+    src,
+    w: String(snapBucket(width)),
+    q: String(Math.max(40, Math.min(90, Math.round(quality)))),
+    f: 'auto',
+  });
+  return `/api/img?${params.toString()}`;
+}
+
+export function ResilientImage({
+  src,
+  alt,
+  className = '',
+  style,
+  loading,
+  targetWidth,
+  quality = 78,
+  sizes,
+  priority = false,
+  original = false,
+}: ResilientImageProps) {
+  const [fallbackToOriginal, setFallbackToOriginal] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setFallbackToOriginal(false);
   }, [src]);
+
+  const canOptimize = useMemo(
+    () => !original && !fallbackToOriginal && isOptimizableLocalUrl(src),
+    [original, fallbackToOriginal, src],
+  );
+
+  const {resolvedSrc, resolvedSrcSet, resolvedSizes} = useMemo(() => {
+    if (!canOptimize) {
+      return {resolvedSrc: src, resolvedSrcSet: undefined, resolvedSizes: undefined};
+    }
+
+    const explicitOrInferred = targetWidth || inferWidthFromClass(className);
+    if (explicitOrInferred > 0) {
+      const w1 = snapBucket(explicitOrInferred);
+      const w2 = snapBucket(explicitOrInferred * 2);
+      const src1 = buildOptimizedUrl(src, w1, quality);
+      const srcSet = w2 > w1 ? `${src1} 1x, ${buildOptimizedUrl(src, w2, quality)} 2x` : undefined;
+      return {resolvedSrc: src1, resolvedSrcSet: srcSet, resolvedSizes: undefined};
+    }
+
+    // Responsive full-width containers (product cards, banners, hero, galleries)
+    const defaultWidth = priority ? 1024 : 640;
+    const widths = priority ? [640, 1024, 1280, 1600] : [320, 480, 640, 1024];
+    const srcSet = widths.map((w) => `${buildOptimizedUrl(src, w, quality)} ${w}w`).join(', ');
+    const effectiveSizes =
+      sizes ||
+      (priority
+        ? '(max-width: 640px) 100vw, (max-width: 1200px) 90vw, 1280px'
+        : '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 480px');
+
+    return {
+      resolvedSrc: buildOptimizedUrl(src, defaultWidth, quality),
+      resolvedSrcSet: srcSet,
+      resolvedSizes: effectiveSizes,
+    };
+  }, [canOptimize, src, targetWidth, className, quality, priority, sizes]);
 
   if (failed || !src) {
     return (
@@ -41,12 +143,22 @@ export function ResilientImage({src, alt, className = '', style, loading}: Resil
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
+      srcSet={resolvedSrcSet}
+      sizes={resolvedSizes}
       alt={alt}
-      loading={loading}
+      loading={loading ?? (priority ? 'eager' : 'lazy')}
+      decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : undefined}
       style={style}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (canOptimize) {
+          setFallbackToOriginal(true);
+        } else {
+          setFailed(true);
+        }
+      }}
       className={className}
     />
   );

@@ -1,24 +1,48 @@
 import {CheckCircle2} from 'lucide-react';
-import {useCallback, useEffect, useState} from 'react';
-import {AboutUsPage} from './components/AboutUsPage.tsx';
-import {AdminPanel} from './components/AdminPanel.tsx';
-import {CartCheckoutPage, type PublicGatewayOption} from './components/CartCheckoutPage.tsx';
+import {lazy, Suspense, useCallback, useEffect, useState} from 'react';
+import type {PublicGatewayOption} from './components/CartCheckoutPage.tsx';
 import {CartDrawer} from './components/CartDrawer.tsx';
-import {CategoryPage} from './components/CategoryPage.tsx';
-import {CmsPageView} from './components/CmsPageView.tsx';
-import {ContactUsPage} from './components/ContactUsPage.tsx';
 import {CountdownTimer} from './components/CountdownTimer.tsx';
-import {CustomerAccountPage} from './components/CustomerAccountPage.tsx';
 import {FestivalBackdrop} from './components/FestivalBackdrop.tsx';
 import {Navbar, type ActiveRoute} from './components/Navbar.tsx';
-import {PoliciesPage} from './components/PoliciesPage.tsx';
-import {ProductDetailView} from './components/ProductDetailView.tsx';
 import {SideMenuPanel} from './components/SideMenuPanel.tsx';
 import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
-import {TrackOrderPage} from './components/TrackOrderPage.tsx';
-import {VendorStorefrontPage} from './components/VendorStorefrontPage.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
+
+const AboutUsPage = lazy(() =>
+  import('./components/AboutUsPage.tsx').then((m) => ({default: m.AboutUsPage})),
+);
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel.tsx').then((m) => ({default: m.AdminPanel})),
+);
+const CartCheckoutPage = lazy(() =>
+  import('./components/CartCheckoutPage.tsx').then((m) => ({default: m.CartCheckoutPage})),
+);
+const CategoryPage = lazy(() =>
+  import('./components/CategoryPage.tsx').then((m) => ({default: m.CategoryPage})),
+);
+const CmsPageView = lazy(() =>
+  import('./components/CmsPageView.tsx').then((m) => ({default: m.CmsPageView})),
+);
+const ContactUsPage = lazy(() =>
+  import('./components/ContactUsPage.tsx').then((m) => ({default: m.ContactUsPage})),
+);
+const CustomerAccountPage = lazy(() =>
+  import('./components/CustomerAccountPage.tsx').then((m) => ({default: m.CustomerAccountPage})),
+);
+const PoliciesPage = lazy(() =>
+  import('./components/PoliciesPage.tsx').then((m) => ({default: m.PoliciesPage})),
+);
+const ProductDetailView = lazy(() =>
+  import('./components/ProductDetailView.tsx').then((m) => ({default: m.ProductDetailView})),
+);
+const TrackOrderPage = lazy(() =>
+  import('./components/TrackOrderPage.tsx').then((m) => ({default: m.TrackOrderPage})),
+);
+const VendorStorefrontPage = lazy(() =>
+  import('./components/VendorStorefrontPage.tsx').then((m) => ({default: m.VendorStorefrontPage})),
+);
 import {getButtonStylePreset} from './lib/commerceDesignPresets.ts';
 import {DEFAULT_CONTACT_PAGE_CONFIG} from './lib/contactAndPagePresets100.ts';
 import {setRuntimeCustomShortcodes} from './lib/shortcodesCatalog.ts';
@@ -1605,6 +1629,16 @@ export default function App() {
           />
         )}
 
+        <Suspense
+          fallback={
+            <div className="min-h-[40vh] flex items-center justify-center px-4 py-16">
+              <div className="flex flex-col items-center gap-3 text-[#6B5E52]">
+                <span className="w-7 h-7 rounded-full border-2 border-[#E4D9C8] border-t-[#7A241D] animate-spin" />
+                <span className="text-xs font-medium tracking-wide">Loading view…</span>
+              </div>
+            </div>
+          }
+        >
         {activePage === 'category' && (
           <CategoryPage
             products={products}
@@ -1782,6 +1816,7 @@ export default function App() {
             onViewProduct={handleSelectProduct}
           />
         )}
+        </Suspense>
         </div>
       </div>
 

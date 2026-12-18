@@ -124,6 +124,8 @@ export function ImageLightboxModal({
           <ResilientImage
             src={activeUrl}
             alt={title}
+            original
+            priority
             style={{transform: `scale(${zoom})`, transformOrigin: 'center center'}}
             className="max-h-[76dvh] max-w-[92vw] w-auto h-auto object-contain rounded-lg shadow-2xl transition-transform duration-200 bg-white/5"
           />
@@ -159,7 +161,12 @@ export function ImageLightboxModal({
                 idx === index ? 'border-[#D4AF37] scale-105' : 'border-white/30 opacity-65 hover:opacity-100'
               }`}
             >
-              <ResilientImage src={url} alt={`${title} ${idx + 1}`} className="w-full h-full object-contain" />
+              <ResilientImage
+                src={url}
+                alt={`${title} ${idx + 1}`}
+                targetWidth={128}
+                className="w-full h-full object-contain"
+              />
             </button>
           ))}
         </div>

@@ -938,6 +938,9 @@ export function ProductDetailView({
                 <ResilientImage
                   src={selectedImage}
                   alt={product.name}
+                  priority
+                  targetWidth={1024}
+                  quality={82}
                   className="w-full h-full object-contain"
                 />
                 <button

@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import compression from 'compression';
 import dotenv from 'dotenv';
 import express, {type NextFunction, type Request, type Response} from 'express';
 import JSZip from 'jszip';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {createServer as createViteServer} from 'vite';
+import {createImageOptimizerHandler} from './server/imageOptimizer.ts';
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_COURIER_PARTNERS,
@@ -4934,6 +4936,7 @@ async function processDueReviewInvitations(db: StoreDatabase): Promise<number> {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use(compression({threshold: 1024}));
   app.use(express.json({limit: '30mb'}));
 
   ensureDirs();
@@ -5002,13 +5005,35 @@ async function startServer() {
     }
   }, 60 * 60 * 1000);
   reviewInviteTimer.unref?.();
-  app.use('/src/assets/images', express.static(ASSETS_IMAGES_DIR));
-  app.use('/uploads', express.static(UPLOADS_DIR));
+  app.get(
+    '/api/img',
+    createImageOptimizerHandler({
+      dataDir: DATA_DIR,
+      uploadsDir: UPLOADS_DIR,
+      mediaVaultDir: MEDIA_VAULT_DIR,
+      legacyUploadsDir: LEGACY_UPLOADS_DIR,
+      assetsImagesDir: ASSETS_IMAGES_DIR,
+    }),
+  );
+  app.use(
+    '/src/assets/images',
+    express.static(ASSETS_IMAGES_DIR, {maxAge: '30d', etag: true}),
+  );
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {maxAge: '365d', immutable: true, etag: true}),
+  );
   if (MEDIA_VAULT_DIR !== UPLOADS_DIR) {
-    app.use('/uploads', express.static(MEDIA_VAULT_DIR));
+    app.use(
+      '/uploads',
+      express.static(MEDIA_VAULT_DIR, {maxAge: '365d', immutable: true, etag: true}),
+    );
   }
   if (LEGACY_UPLOADS_DIR !== UPLOADS_DIR) {
-    app.use('/uploads', express.static(LEGACY_UPLOADS_DIR));
+    app.use(
+      '/uploads',
+      express.static(LEGACY_UPLOADS_DIR, {maxAge: '365d', immutable: true, etag: true}),
+    );
   }
   app.get('/uploads/:filename', async (req, res, next) => {
     const rawName = String(req.params.filename || '').trim();
@@ -10212,8 +10237,26 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(ROOT_DIR, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.resolve(distDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+        etag: true,
+      }),
+    );
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
