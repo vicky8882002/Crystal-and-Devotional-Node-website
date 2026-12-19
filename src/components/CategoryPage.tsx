@@ -35,6 +35,7 @@ import {
 } from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
+import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
 
@@ -1066,23 +1067,33 @@ export function CategoryPage({
                   >
                     <div
                       style={{borderColor: catPal.border}}
-                      className={`store-fit-frame relative ${aspectCls} w-full border-b overflow-hidden`}
+                      className="store-fit-frame relative w-full border-b overflow-hidden"
                     >
-                      <button
-                        type="button"
+                      <ProductImageFrame
+                        src={product.imageUrl}
+                        alt={product.name}
+                        floatingIcons={product.floatingIcons}
+                        seed={product.id}
+                        aspectClass="aspect-[1200/896]"
+                        targetWidth={640}
+                        targetHeight={478}
+                        quality={88}
                         onClick={() => onSelectProduct(product.slug)}
-                        className="w-full h-full cursor-pointer block text-left"
-                      >
-                        <ResilientImage
-                          src={product.imageUrl}
-                          alt={product.name}
-                          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
-                        />
-                      </button>
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectProduct(product.slug);
+                          }
+                        }}
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
+                        className="w-full cursor-pointer"
+                      />
                       {discount > 0 && (
                         <span
                           style={{backgroundColor: catPal.accent, color: catPal.accentText}}
-                          className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shadow-xs"
+                          className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shadow-xs"
                         >
                           -{discount}%
                         </span>

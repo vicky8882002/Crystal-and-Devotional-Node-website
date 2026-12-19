@@ -5,7 +5,7 @@ import type {Request, Response} from 'express';
 import sharp from 'sharp';
 import {getUploadedFileFromSqlite} from './sqliteStore.ts';
 
-export const ALLOWED_IMAGE_WIDTHS = [96, 160, 240, 320, 480, 640, 800, 1024, 1280, 1600] as const;
+export const ALLOWED_IMAGE_WIDTHS = [96, 160, 240, 320, 480, 640, 800, 1024, 1200, 1280, 1600] as const;
 
 const PASSTHROUGH_EXTS = new Set(['.svg', '.gif', '.ico']);
 const OPTIMIZABLE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif', '.tiff', '.tif']);
@@ -206,6 +206,13 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
     }
 
     const width = snapImageWidth(req.query.w);
+    const rawH = Number(req.query.h);
+    const height =
+      Number.isFinite(rawH) && rawH >= 64 ? Math.min(2000, Math.round(rawH)) : 0;
+    const fitParam = typeof req.query.fit === 'string' ? req.query.fit.toLowerCase() : 'inside';
+    const fitMode: 'inside' | 'contain' = fitParam === 'contain' ? 'contain' : 'inside';
+    const allowUpscale = req.query.upscale === '1' || req.query.upscale === 'true';
+    const autoEnhance = req.query.enhance === '1' || req.query.enhance === 'true' || allowUpscale;
     const quality = clampImageQuality(req.query.q);
     const requestedFormat = typeof req.query.f === 'string' ? req.query.f.toLowerCase() : 'auto';
     const acceptHeader = String(req.headers.accept || '').toLowerCase();
@@ -245,7 +252,9 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
 
     const cacheKey = crypto
       .createHash('sha256')
-      .update(`${hit.sourceKey}|${hit.sizeBytes}|${hit.mtimeMs}|w=${width}|q=${quality}|f=${outFormat}`)
+      .update(
+        `${hit.sourceKey}|${hit.sizeBytes}|${hit.mtimeMs}|w=${width}|h=${height}|fit=${fitMode}|up=${allowUpscale ? 1 : 0}|enh=${autoEnhance ? 1 : 0}|q=${quality}|f=${outFormat}`,
+      )
       .digest('hex')
       .slice(0, 32);
 
@@ -287,19 +296,66 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
       let pipeline = sharp(sourceBuffer, {failOn: 'none', limitInputPixels: 40_000_000}).rotate();
       const meta = await pipeline.metadata();
       const origW = meta.width || 0;
-      const shouldResize = origW > width;
+      const origH = meta.height || 0;
+      const targetH = height > 0 ? height : undefined;
+
+      // Determine whether the source image is smaller than the target box and needs crisp upscaling
+      const widthScale = origW > 0 ? width / origW : 1;
+      const heightScale = targetH && origH > 0 ? targetH / origH : widthScale;
+      const effectiveScale = targetH ? Math.min(widthScale, heightScale) : widthScale;
+      const isUpscaling = allowUpscale && origW > 0 && effectiveScale > 1.03;
+      const isDownscaling =
+        origW > 0 && (origW > width || (targetH ? origH > targetH : false));
+      const shouldResize = isDownscaling || isUpscaling || (fitMode === 'contain' && Boolean(targetH));
+
       if (shouldResize) {
+        // Cap extreme upscale to 4x so tiny icons never blow up server RAM
+        const cappedW = isUpscaling ? Math.round(origW * Math.min(effectiveScale, 4)) : width;
+        const cappedH =
+          isUpscaling && targetH && origH > 0
+            ? Math.round(origH * Math.min(effectiveScale, 4))
+            : targetH;
+
         pipeline = pipeline.resize({
-          width,
-          withoutEnlargement: true,
-          fit: 'inside',
+          width: fitMode === 'contain' ? width : cappedW,
+          height: fitMode === 'contain' ? targetH : cappedH,
+          withoutEnlargement: !allowUpscale,
+          fit: fitMode,
           kernel: sharp.kernel.lanczos3,
+          background:
+            fitMode === 'contain'
+              ? outFormat === 'jpeg'
+                ? {r: 250, g: 247, b: 242, alpha: 1}
+                : {r: 0, g: 0, b: 0, alpha: 0}
+              : undefined,
         });
+
+        // Adaptive quality enhancement when upscaling small photos so they look sharp, not blurry
+        if (isUpscaling && autoEnhance) {
+          const factor = Math.min(effectiveScale, 4);
+          if (factor >= 2.2) {
+            pipeline = pipeline
+              .sharpen({sigma: 1.15, m1: 1.25, m2: 2.4})
+              .linear(1.03, -3)
+              .modulate({saturation: 1.04});
+          } else if (factor >= 1.45) {
+            pipeline = pipeline
+              .sharpen({sigma: 0.95, m1: 1.0, m2: 2.0})
+              .linear(1.02, -2)
+              .modulate({saturation: 1.03});
+          } else {
+            pipeline = pipeline.sharpen({sigma: 0.75, m1: 0.75, m2: 1.6});
+          }
+        } else if (isDownscaling && autoEnhance) {
+          pipeline = pipeline.sharpen({sigma: 0.5, m1: 0.4, m2: 1.2});
+        }
       }
+
+      const effectiveQuality = isUpscaling ? Math.min(95, Math.max(quality, 92)) : quality;
 
       if (outFormat === 'webp') {
         pipeline = pipeline.webp({
-          quality,
+          quality: effectiveQuality,
           alphaQuality: 95,
           smartSubsample: true,
           effort: 4,
@@ -311,21 +367,24 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
         });
       } else {
         pipeline = pipeline.jpeg({
-          quality,
+          quality: effectiveQuality,
           mozjpeg: true,
           progressive: true,
-          chromaSubsampling: quality >= 86 ? '4:4:4' : '4:2:0',
+          chromaSubsampling: effectiveQuality >= 86 ? '4:4:4' : '4:2:0',
         });
       }
 
       const optimized = await pipeline.toBuffer();
 
-      // Never return an inflated file if we didn't resize down
+      // Never return an inflated file if we didn't resize/enhance
       const finalBuffer =
         !shouldResize && optimized.length >= sourceBuffer.length && outMime === hit.mimeType
           ? sourceBuffer
           : optimized;
       const finalMime = finalBuffer === sourceBuffer ? hit.mimeType : outMime;
+      if (isUpscaling) {
+        res.setHeader('X-Image-Upscaled', String(Math.round(effectiveScale * 100) / 100));
+      }
 
       if (finalBuffer === optimized && cachedFile.startsWith(cacheDir + path.sep)) {
         try {

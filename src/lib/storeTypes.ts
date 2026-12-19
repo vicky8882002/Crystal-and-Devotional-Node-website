@@ -1,4 +1,5 @@
 import type {SmsConfig} from './smsProviders.ts';
+import type {ProductFloatingIconsConfig} from './floatingIcons.ts';
 
 export type ProductStatus = 'published' | 'draft';
 export type ProductType = 'simple' | 'grouped' | 'variable' | 'external' | 'virtual' | 'downloadable';
@@ -2097,6 +2098,7 @@ export interface Product {
   ritualNote: string;
   imageUrl: string;
   galleryUrls: string[];
+  floatingIcons?: ProductFloatingIconsConfig;
   variants: ProductVariant[];
   prepaidBonusEligible?: boolean;
   productOffers?: ProductOfferConfig[];

@@ -442,13 +442,27 @@
   animation: drawerSlideRight 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes productIconFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(var(--fi-rot, 0deg));
+  }
+  50% {
+    transform: translate3d(var(--fi-dx, 4px), var(--fi-dy, -6px), 0) rotate(calc(var(--fi-rot, 0deg) + 8deg));
+  }
+}
+
+.animate-floating-bg-icon {
+  animation: productIconFloat var(--fi-dur, 6s) ease-in-out var(--fi-delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-snow-fall,
   .animate-petal-drift,
   .animate-diya-flame,
   .animate-ember-rise,
   .animate-drawer-left,
-  .animate-drawer-right {
+  .animate-drawer-right,
+  .animate-floating-bg-icon {
     animation: none !important;
   }
 }

@@ -71,6 +71,7 @@ import {
 import {isThemeFieldOverridden} from '../lib/themeAndBuilder.ts';
 import {CountdownTimer} from './CountdownTimer.tsx';
 import {ImageLightboxModal} from './ImageLightboxModal.tsx';
+import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 
 function getNormalizedTerms(attr: ProductAttribute): AttributeOptionTerm[] {
@@ -992,7 +993,16 @@ export function ProductDetailView({
                   ))}
                 </div>
               )}
-              <div
+              <ProductImageFrame
+                src={selectedImage}
+                alt={product.name}
+                floatingIcons={product.floatingIcons}
+                seed={product.id}
+                aspectClass="aspect-[1200/896]"
+                targetWidth={1200}
+                targetHeight={896}
+                priority
+                quality={92}
                 role="button"
                 tabIndex={0}
                 onClick={() => openImageLightbox(selectedImage)}
@@ -1003,61 +1013,75 @@ export function ProductDetailView({
                   }
                 }}
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`store-fit-frame relative group flex-1 aspect-[4/3] w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                className={`store-fit-frame group flex-1 w-full p-1 border ${pdpStyle.archetype.cardRadius} cursor-zoom-in`}
               >
-                <ResilientImage
-                  src={selectedImage}
-                  alt={product.name}
-                  priority
-                  targetWidth={1280}
-                  quality={90}
-                  className="w-full h-full object-contain"
-                />
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     openImageLightbox(selectedImage);
                   }}
-                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
+                  className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                   <span>Full Image</span>
                 </button>
-              </div>
+              </ProductImageFrame>
             </div>
           ) : pdpStyle.archetype.galleryMode === 'grid_2x2' ? (
             <div className="grid grid-cols-2 gap-3">
               {(gallery.length >= 2 ? gallery.slice(0, 4) : [selectedImage]).map((imgUrl, idx) => (
-                <button
+                <ProductImageFrame
                   key={`${imgUrl}-${idx}`}
-                  type="button"
+                  src={imgUrl}
+                  alt={`${product.name} lookbook ${idx + 1}`}
+                  floatingIcons={product.floatingIcons}
+                  seed={`${product.id}-grid-${idx}`}
+                  aspectClass="aspect-[1200/896]"
+                  targetWidth={1200}
+                  targetHeight={896}
+                  priority={idx === 0}
+                  quality={90}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     setSelectedImage(imgUrl);
                     openImageLightbox(imgUrl);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedImage(imgUrl);
+                      openImageLightbox(imgUrl);
+                    }
                   }}
                   style={{
                     backgroundColor: pdpPal.surface,
                     borderColor: selectedImage === imgUrl ? pdpPal.accent : pdpPal.border,
                   }}
-                  className={`store-fit-frame relative group aspect-square w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                  imgClassName="hover:scale-[1.02] transition-transform"
+                  className={`store-fit-frame group w-full p-1 border ${pdpStyle.archetype.cardRadius} cursor-zoom-in`}
                 >
-                  <ResilientImage
-                    src={imgUrl}
-                    alt={`${product.name} lookbook ${idx + 1}`}
-                    className="w-full h-full object-contain hover:scale-[1.02] transition-transform"
-                  />
-                  <span className="absolute top-2 right-2 p-1 rounded bg-white/85 text-[#1F1A16] border border-[#E4D9C8] opacity-85 group-hover:opacity-100">
+                  <span className="absolute top-2 right-2 z-20 p-1 rounded bg-white/85 text-[#1F1A16] border border-[#E4D9C8] opacity-85 group-hover:opacity-100">
                     <ZoomIn className="w-3.5 h-3.5" />
                   </span>
-                </button>
+                </ProductImageFrame>
               ))}
             </div>
           ) : pdpStyle.archetype.galleryMode === 'vertical_stack' ? (
             <div className="space-y-4">
               {gallery.slice(0, 4).map((imgUrl, idx) => (
-                <div
+                <ProductImageFrame
                   key={`${imgUrl}-${idx}`}
+                  src={imgUrl}
+                  alt={`${product.name} angle ${idx + 1}`}
+                  floatingIcons={product.floatingIcons}
+                  seed={`${product.id}-stack-${idx}`}
+                  aspectClass="aspect-[1200/896]"
+                  targetWidth={1200}
+                  targetHeight={896}
+                  priority={idx === 0}
+                  quality={92}
                   role="button"
                   tabIndex={0}
                   onClick={() => {
@@ -1071,23 +1095,27 @@ export function ProductDetailView({
                     }
                   }}
                   style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                  className={`store-fit-frame relative group aspect-[4/3] w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                  className={`store-fit-frame group w-full p-1 border ${pdpStyle.archetype.cardRadius} cursor-zoom-in`}
                 >
-                  <ResilientImage
-                    src={imgUrl}
-                    alt={`${product.name} angle ${idx + 1}`}
-                    className="w-full h-full object-contain"
-                  />
-                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs">
+                  <span className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs">
                     <ZoomIn className="w-3.5 h-3.5" />
                     <span>Full Image</span>
                   </span>
-                </div>
+                </ProductImageFrame>
               ))}
             </div>
           ) : (
             <>
-              <div
+              <ProductImageFrame
+                src={selectedImage}
+                alt={product.name}
+                floatingIcons={product.floatingIcons}
+                seed={product.id}
+                aspectClass="aspect-[1200/896]"
+                targetWidth={1200}
+                targetHeight={896}
+                priority
+                quality={92}
                 role="button"
                 tabIndex={0}
                 onClick={() => openImageLightbox(selectedImage)}
@@ -1098,27 +1126,20 @@ export function ProductDetailView({
                   }
                 }}
                 style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border}}
-                className={`store-fit-frame relative group ${
-                  pdpStyle.archetype.galleryMode === 'wide_stage' ? 'aspect-[16/10]' : 'aspect-[4/3]'
-                } w-full p-1 border ${pdpStyle.archetype.cardRadius} overflow-hidden cursor-zoom-in`}
+                className={`store-fit-frame group w-full p-1 border ${pdpStyle.archetype.cardRadius} cursor-zoom-in`}
               >
-                <ResilientImage
-                  src={selectedImage}
-                  alt={product.name}
-                  className="w-full h-full object-contain"
-                />
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     openImageLightbox(selectedImage);
                   }}
-                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
+                  className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/90 hover:bg-white text-[#1F1A16] border border-[#E4D9C8] text-[11px] font-semibold shadow-xs cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                   <span>Full Image</span>
                 </button>
-              </div>
+              </ProductImageFrame>
 
               {gallery.length > 1 && (
                 <div className="grid grid-cols-4 sm:grid-cols-5 gap-3">

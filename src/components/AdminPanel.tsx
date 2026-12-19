@@ -186,12 +186,18 @@ import {
   formatUnifiedSlugPermalink,
   parseUnifiedSlugPermalink,
 } from '../lib/validationAndPricing.ts';
+import {
+  DEFAULT_FLOATING_ICONS_CONFIG,
+  type ProductFloatingIconsConfig,
+} from '../lib/floatingIcons.ts';
 import {AutoExpandTextarea} from './AutoExpandTextarea.tsx';
 import {BannerMedia} from './BannerMedia.tsx';
 import {GoogleTranslateControl} from './GoogleTranslateControl.tsx';
 import {ImageLightboxModal} from './ImageLightboxModal.tsx';
 import {MENU_SHORTCODE_TEMPLATES} from './MenuShortcodeRenderer.tsx';
+import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
+import {FloatingIconsPicker} from './admin/FloatingIconsPicker.tsx';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {ThemeColorsAdminEditor} from './ThemeColorsAdminEditor.tsx';
 import {
@@ -478,6 +484,7 @@ const EMPTY_FORM = {
   ritualNote: '',
   imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
   galleryUrls: [] as string[],
+  floatingIcons: {...DEFAULT_FLOATING_ICONS_CONFIG} as ProductFloatingIconsConfig,
   prepaidBonusEligible: false,
   productOffers: [] as ProductOfferConfig[],
   featured: false,
@@ -1445,6 +1452,15 @@ export function AdminPanel({
       ritualNote: product.ritualNote,
       imageUrl: product.imageUrl,
       galleryUrls: product.galleryUrls || [],
+      floatingIcons: product.floatingIcons
+        ? {
+            ...DEFAULT_FLOATING_ICONS_CONFIG,
+            ...product.floatingIcons,
+            iconIds: Array.isArray(product.floatingIcons.iconIds)
+              ? [...product.floatingIcons.iconIds]
+              : DEFAULT_FLOATING_ICONS_CONFIG.iconIds,
+          }
+        : {...DEFAULT_FLOATING_ICONS_CONFIG},
       prepaidBonusEligible: false,
       productOffers: Array.isArray(product.productOffers)
         ? product.productOffers.map((o) => ({
@@ -1572,6 +1588,7 @@ export function AdminPanel({
         ritualNote: form.ritualNote,
         imageUrl: form.imageUrl,
         galleryUrls: form.galleryUrls,
+        floatingIcons: form.floatingIcons,
         prepaidBonusEligible: false,
         productOffers: form.productOffers,
         featured: form.featured,
@@ -5479,7 +5496,15 @@ export function AdminPanel({
                     </button>
                   </div>
 
-                  <div
+                  <ProductImageFrame
+                    src={form.imageUrl}
+                    alt={form.name || 'Product preview'}
+                    floatingIcons={form.floatingIcons}
+                    seed={form.id || form.name || 'admin-preview'}
+                    aspectClass="aspect-[1200/896]"
+                    targetWidth={1200}
+                    targetHeight={896}
+                    forceShowIcons={Boolean(form.floatingIcons?.enabled)}
                     role="button"
                     tabIndex={0}
                     onClick={() =>
@@ -5499,18 +5524,16 @@ export function AdminPanel({
                         );
                       }
                     }}
-                    className="relative group aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E4D9C8] bg-[#F3ECE1] cursor-zoom-in"
+                    className="group w-full rounded-lg border border-[#E4D9C8] bg-[#F3ECE1] cursor-zoom-in"
                   >
-                    <ResilientImage
-                      src={form.imageUrl}
-                      alt={form.name || 'Product preview'}
-                      className="w-full h-full object-contain"
-                    />
-                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[10px] font-semibold shadow-xs">
+                    <span className="absolute top-2 left-2 z-20 px-2 py-0.5 rounded bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[10px] font-semibold shadow-xs tabular-nums">
+                      1200 × 896 Auto-Fit
+                    </span>
+                    <span className="absolute bottom-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-1 rounded bg-white/90 text-[#1F1A16] border border-[#E4D9C8] text-[10px] font-semibold shadow-xs">
                       <ZoomIn className="w-3 h-3" />
                       <span>Click to view full image</span>
                     </span>
-                  </div>
+                  </ProductImageFrame>
 
                   <div className="flex flex-wrap gap-2">
                     <label className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1F1A16] bg-[#F3ECE1] hover:bg-[#EAE0CF] border border-[#CDBEAA] rounded-md cursor-pointer transition-colors">
@@ -5623,6 +5646,11 @@ export function AdminPanel({
                       </div>
                     )}
                   </div>
+
+                  <FloatingIconsPicker
+                    value={form.floatingIcons}
+                    onChange={(next) => setForm((prev) => ({...prev, floatingIcons: next}))}
+                  />
 
                   <div>
                     <p className="text-[11px] font-medium text-[#6B5E52] mb-1.5">

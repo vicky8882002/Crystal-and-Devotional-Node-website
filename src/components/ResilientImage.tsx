@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type SyntheticEvent} from 'react';
 
 interface ResilientImageProps {
   src: string;
@@ -8,6 +8,12 @@ interface ResilientImageProps {
   loading?: 'lazy' | 'eager';
   /** Optional desired pixel width hint so the server delivers a compressed variant sized for this slot. */
   targetWidth?: number;
+  /** Optional desired pixel height hint (e.g. 896 for 1200x896 product frames, never cropped). */
+  targetHeight?: number;
+  /** Allow server-side Lanczos3 upscaling when the uploaded photo is smaller than the slot. */
+  autoUpscale?: boolean;
+  /** Apply adaptive sharpening/clarity enhancement when resizing or upscaling. */
+  autoEnhance?: boolean;
   /** Optional compression quality (50..95, default 88). */
   quality?: number;
   /** Optional responsive `sizes` attribute for srcset selection. */
@@ -16,9 +22,11 @@ interface ResilientImageProps {
   priority?: boolean;
   /** Always serve the untouched original full-resolution image (e.g. full zoom lightbox). */
   original?: boolean;
+  /** Callback when image finishes loading (useful to measure naturalWidth/naturalHeight). */
+  onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void;
 }
 
-const BUCKETS = [96, 160, 240, 320, 480, 640, 800, 1024, 1280, 1600] as const;
+const BUCKETS = [96, 160, 240, 320, 480, 640, 800, 1024, 1200, 1280, 1600] as const;
 
 function snapBucket(px: number): number {
   for (const b of BUCKETS) {
@@ -51,13 +59,28 @@ function inferWidthFromClass(className: string): number {
   return 0; // Responsive full-width slot -> use srcSet
 }
 
-function buildOptimizedUrl(src: string, width: number, quality: number): string {
+function buildOptimizedUrl(
+  src: string,
+  width: number,
+  quality: number,
+  opts?: {targetHeight?: number; autoUpscale?: boolean; autoEnhance?: boolean},
+): string {
   const params = new URLSearchParams({
     src,
     w: String(snapBucket(width)),
     q: String(Math.max(50, Math.min(95, Math.round(quality)))),
     f: 'auto',
   });
+  if (opts?.targetHeight && opts.targetHeight > 0) {
+    params.set('h', String(Math.round(opts.targetHeight)));
+    params.set('fit', 'inside');
+  }
+  if (opts?.autoUpscale) {
+    params.set('upscale', '1');
+  }
+  if (opts?.autoEnhance) {
+    params.set('enhance', '1');
+  }
   return `/api/img?${params.toString()}`;
 }
 
@@ -68,10 +91,14 @@ export function ResilientImage({
   style,
   loading,
   targetWidth,
+  targetHeight,
+  autoUpscale = false,
+  autoEnhance = false,
   quality = 88,
   sizes,
   priority = false,
   original = false,
+  onLoad,
 }: ResilientImageProps) {
   const [fallbackToOriginal, setFallbackToOriginal] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -94,16 +121,25 @@ export function ResilientImage({
     const explicitOrInferred = targetWidth || inferWidthFromClass(className);
     if (explicitOrInferred > 0) {
       const w1 = snapBucket(explicitOrInferred);
+      const src1 = buildOptimizedUrl(src, w1, quality, {targetHeight, autoUpscale, autoEnhance});
+      if (targetHeight && autoUpscale) {
+        // Fixed aspect auto-fit product image (e.g. 1200x896) — single crisp upscaled URL
+        return {resolvedSrc: src1, resolvedSrcSet: undefined, resolvedSizes: undefined};
+      }
       const w2 = snapBucket(explicitOrInferred * 2);
-      const src1 = buildOptimizedUrl(src, w1, quality);
-      const srcSet = w2 > w1 ? `${src1} 1x, ${buildOptimizedUrl(src, w2, quality)} 2x` : undefined;
+      const srcSet =
+        w2 > w1
+          ? `${src1} 1x, ${buildOptimizedUrl(src, w2, quality, {targetHeight, autoUpscale, autoEnhance})} 2x`
+          : undefined;
       return {resolvedSrc: src1, resolvedSrcSet: srcSet, resolvedSizes: undefined};
     }
 
     // Responsive full-width containers (product cards, banners, hero, galleries)
     const defaultWidth = priority ? 1280 : 1024;
     const widths = priority ? [800, 1024, 1280, 1600] : [480, 800, 1024, 1280, 1600];
-    const srcSet = widths.map((w) => `${buildOptimizedUrl(src, w, quality)} ${w}w`).join(', ');
+    const srcSet = widths
+      .map((w) => `${buildOptimizedUrl(src, w, quality, {autoUpscale, autoEnhance})} ${w}w`)
+      .join(', ');
     const effectiveSizes =
       sizes ||
       (priority
@@ -111,11 +147,11 @@ export function ResilientImage({
         : '(max-width: 640px) 100vw, (max-width: 1024px) 60vw, 1024px');
 
     return {
-      resolvedSrc: buildOptimizedUrl(src, defaultWidth, quality),
+      resolvedSrc: buildOptimizedUrl(src, defaultWidth, quality, {autoUpscale, autoEnhance}),
       resolvedSrcSet: srcSet,
       resolvedSizes: effectiveSizes,
     };
-  }, [canOptimize, src, targetWidth, className, quality, priority, sizes]);
+  }, [canOptimize, src, targetWidth, targetHeight, autoUpscale, autoEnhance, className, quality, priority, sizes]);
 
   if (failed || !src) {
     return (
@@ -152,6 +188,7 @@ export function ResilientImage({
       fetchPriority={priority ? 'high' : undefined}
       style={style}
       referrerPolicy="no-referrer"
+      onLoad={onLoad as ((e: SyntheticEvent<HTMLImageElement>) => void) | undefined}
       onError={() => {
         if (canOptimize) {
           setFallbackToOriginal(true);

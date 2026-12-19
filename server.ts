@@ -3483,6 +3483,66 @@ function parseCustomTabs(raw: unknown): ProductCustomTabItem[] {
   return out;
 }
 
+const ALLOWED_FLOATING_ICON_IDS = new Set([
+  'sparkles',
+  'star',
+  'flower2',
+  'sun',
+  'moon',
+  'flame',
+  'infinity',
+  'circledot',
+  'leaf',
+  'feather',
+  'waves',
+  'wind',
+  'cloud',
+  'snowflake',
+  'heart',
+  'gem',
+  'diamond',
+  'crown',
+  'award',
+  'shieldcheck',
+  'checkcircle2',
+  'hexagon',
+  'compass',
+  'zap',
+]);
+
+function parseFloatingIcons(raw: unknown): Product['floatingIcons'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const iconIds = Array.isArray(obj.iconIds)
+    ? Array.from(
+        new Set(
+          obj.iconIds
+            .map((id) => String(id || '').trim().toLowerCase())
+            .filter((id) => ALLOWED_FLOATING_ICON_IDS.has(id)),
+        ),
+      ).slice(0, 12)
+    : [];
+  const color =
+    typeof obj.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.color.trim())
+      ? obj.color.trim()
+      : '#B58938';
+  const bgColor =
+    typeof obj.bgColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.bgColor.trim())
+      ? obj.bgColor.trim()
+      : '';
+  const op = Number(obj.opacity);
+  const opacity = Number.isFinite(op) ? Math.max(0.08, Math.min(0.85, op)) : 0.38;
+  const size = obj.size === 'md' || obj.size === 'lg' ? obj.size : 'sm';
+  return {
+    enabled: Boolean(obj.enabled),
+    iconIds,
+    color,
+    bgColor,
+    opacity,
+    size,
+  };
+}
+
 function resolveUniqueUploadFilename(rawOriginalFilename: string, detectedExt: string): string {
   const cleanDetectedExt = detectedExt.replace(/^\./, '').toLowerCase() || 'bin';
   const baseRaw = path.basename(String(rawOriginalFilename || '').trim());
@@ -8215,6 +8275,7 @@ async function startServer() {
         'Cleanse gently with pure water before keeping on your altar.',
       imageUrl,
       galleryUrls,
+      floatingIcons: parseFloatingIcons(body.floatingIcons),
       variants: parseVariants(body.variants),
       prepaidBonusEligible: false,
       productOffers: parseProductOffers(body.productOffers, db.products),
@@ -8445,6 +8506,10 @@ async function startServer() {
         body.customTabs !== undefined
           ? parseCustomTabs(body.customTabs)
           : existing.customTabs || [],
+      floatingIcons:
+        body.floatingIcons !== undefined
+          ? parseFloatingIcons(body.floatingIcons)
+          : existing.floatingIcons,
       showAddToCartOverride:
         body.showAddToCartOverride === 'inherit' ||
         body.showAddToCartOverride === 'show' ||

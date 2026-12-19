@@ -40,6 +40,7 @@ import {
 } from '../lib/themeAndBuilder.ts';
 import {BannerMedia} from './BannerMedia.tsx';
 import {CountdownTimer} from './CountdownTimer.tsx';
+import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {ElementorSectionRenderer} from './RichContentAndElementor.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
@@ -459,21 +460,31 @@ export function StorefrontHome({
         >
           <div
             style={{borderColor: 'var(--theme-border-color, #E4D9C8)'}}
-            className={`store-fit-frame relative ${cardAspectCls} w-full border-b overflow-hidden`}
+            className="store-fit-frame relative w-full border-b overflow-hidden"
           >
-            <button
-              type="button"
+            <ProductImageFrame
+              src={product.imageUrl}
+              alt={product.name}
+              floatingIcons={product.floatingIcons}
+              seed={product.id}
+              aspectClass="aspect-[1200/896]"
+              targetWidth={640}
+              targetHeight={478}
+              quality={88}
               onClick={() => onSelectProduct(product.slug)}
-              className="w-full h-full cursor-pointer block text-left"
-            >
-              <ResilientImage
-                src={product.imageUrl}
-                alt={product.name}
-                className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
-              />
-            </button>
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectProduct(product.slug);
+                }
+              }}
+              imgClassName="transition-transform duration-500 group-hover:scale-[1.03]"
+              className="w-full cursor-pointer"
+            />
             {showAdd && (
-              <div className="hidden md:flex absolute inset-x-3 bottom-3 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 gap-1.5">
+              <div className="hidden md:flex absolute inset-x-3 bottom-3 z-20 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 gap-1.5">
                 <button
                   type="button"
                   disabled={unavailable}
