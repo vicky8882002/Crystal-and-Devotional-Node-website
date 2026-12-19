@@ -211,6 +211,7 @@ export function MediaLibraryTab({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
 
   const [dupPanelOpen, setDupPanelOpen] = useState(false);
   const [dupLoading, setDupLoading] = useState(false);
@@ -455,13 +456,21 @@ export function MediaLibraryTab({
   }
 
   async function handleDelete(item: MediaAssetItem) {
+    if (deletingId) return;
+    setDeletingId(item.id);
     onErrorRef.current('');
     try {
       const res = await fetch(`/api/admin/media/${encodeURIComponent(item.id)}`, {
         method: 'DELETE',
         headers: {Authorization: `Bearer ${token}`},
       });
-      const data = (await res.json()) as {media?: MediaAssetItem[]; error?: string};
+      const data = (await res.json()) as {
+        media?: MediaAssetItem[];
+        vaultCount?: number;
+        message?: string;
+        errors?: string[];
+        error?: string;
+      };
       if (!res.ok) {
         onErrorRef.current(data.error || 'Failed to delete media asset.');
         return;
@@ -469,11 +478,24 @@ export function MediaLibraryTab({
       const list = Array.isArray(data.media) ? data.media : items.filter((m) => m.id !== item.id);
       setItems(list);
       onMediaUpdatedRef.current?.(list);
-      setSelectedIds((prev) => prev.filter((id) => id !== item.id));
-      if (selected?.id === item.id) setSelected(null);
-      onFeedbackRef.current(`Deleted "${item.title || item.filename}" from Media Library & server storage.`);
+      if (typeof data.vaultCount === 'number') {
+        setVaultInfo((prev) =>
+          prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
+        );
+      }
+      setSelectedIds((prev) => prev.filter((id) => list.some((m) => m.id === id)));
+      if (selected && !list.some((m) => m.id === selected.id)) setSelected(null);
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        onErrorRef.current(data.errors.join(' | '));
+      }
+      onFeedbackRef.current(
+        data.message ||
+          `Permanently deleted "${item.title || item.filename}" from Media Library & server storage.`,
+      );
     } catch {
       onErrorRef.current('Could not remove media asset.');
+    } finally {
+      setDeletingId('');
     }
   }
 
@@ -551,6 +573,10 @@ export function MediaLibraryTab({
       const data = (await res.json()) as {
         deletedCount?: number;
         purgedFilesCount?: number;
+        diskFilesDeleted?: number;
+        cacheFilesDeleted?: number;
+        vaultCount?: number;
+        errors?: string[];
         media?: MediaAssetItem[];
         error?: string;
       };
@@ -563,10 +589,18 @@ export function MediaLibraryTab({
         : items.filter((m) => !selectedIds.includes(m.id));
       setItems(list);
       onMediaUpdatedRef.current?.(list);
-      if (selected && selectedIds.includes(selected.id)) setSelected(null);
+      if (typeof data.vaultCount === 'number') {
+        setVaultInfo((prev) =>
+          prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
+        );
+      }
+      if (selected && !list.some((m) => m.id === selected.id)) setSelected(null);
       setSelectedIds([]);
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        onErrorRef.current(data.errors.join(' | '));
+      }
       onFeedbackRef.current(
-        `Bulk deleted ${data.deletedCount || 0} media item(s) (${data.purgedFilesCount || 0} unreferenced upload file(s) purged).`,
+        `Bulk deleted ${data.deletedCount || 0} item(s) — purged ${data.purgedFilesCount || 0} file(s) (${data.diskFilesDeleted || 0} disk copy, ${data.cacheFilesDeleted || 0} cached variant(s)).`,
       );
       if (dupPanelOpen) {
         void loadDuplicates();
@@ -1563,10 +1597,11 @@ export function MediaLibraryTab({
                 </button>
                 <button
                   type="button"
+                  disabled={deletingId === selected.id}
                   onClick={() => void handleDelete(selected)}
-                  className="px-3 py-2 font-semibold text-[#7A241D] border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer"
+                  className="px-3 py-2 font-semibold text-[#7A241D] border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer disabled:opacity-60"
                 >
-                  Delete
+                  {deletingId === selected.id ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
             </div>

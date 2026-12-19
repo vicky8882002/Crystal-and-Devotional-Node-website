@@ -261,11 +261,17 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
     const requestedFormat = typeof req.query.f === 'string' ? req.query.f.toLowerCase() : 'auto';
     const acceptHeader = String(req.headers.accept || '').toLowerCase();
 
-    // Never re-encode animated GIFs, SVGs, or favicons — serve originals with long cache headers
+    // Never re-encode animated GIFs, SVGs, or favicons — serve originals with smart cache headers
     if (PASSTHROUGH_EXTS.has(hit.ext)) {
       const etag = `"orig-${crypto.createHash('sha1').update(`${hit.sourceKey}:${hit.sizeBytes}:${hit.mtimeMs}`).digest('hex').slice(0, 16)}"`;
+      const hasPassVersion = Boolean(req.query.v || req.query.t);
       res.setHeader('ETag', etag);
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader(
+        'Cache-Control',
+        hasPassVersion
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=3600, must-revalidate',
+      );
       res.setHeader('Content-Type', hit.mimeType);
       if (req.headers['if-none-match'] === etag) {
         res.status(304).end();

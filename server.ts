@@ -3137,13 +3137,23 @@ function syncStoreAssetsToMediaLibrary(
 function collectReferencedMediaUrls(db: StoreDatabase): Set<string> {
   const used = new Set<string>();
   const add = (u?: string) => {
-    if (u && typeof u === 'string' && u.trim()) used.add(u.trim());
+    if (u && typeof u === 'string' && u.trim()) {
+      const trimmed = u.trim();
+      used.add(trimmed);
+      used.add(normalizeStoredUploadPath(trimmed));
+    }
   };
   for (const p of db.products || []) {
     add(p.imageUrl);
     for (const g of p.galleryUrls || []) add(g);
     for (const v of p.variants || []) {
+      add(v.imageUrl);
       for (const vg of v.galleryUrls || []) add(vg);
+    }
+    for (const attr of p.attributes || []) {
+      for (const term of attr.terms || []) {
+        add(term.imageUrl);
+      }
     }
   }
   const hp = db.settings.homepage;
@@ -3260,31 +3270,154 @@ function normalizeStoredUploadPath(rawUrl: string): string {
   return clean.split('?')[0].split('#')[0];
 }
 
-function purgeUploadFileIfUnreferenced(db: StoreDatabase, url: string, force = false): boolean {
+interface MediaPurgeResult {
+  purged: boolean;
+  diskFilesDeleted: number;
+  sqliteDeleted: boolean;
+  cacheFilesDeleted: number;
+  externalDbDeleted: number;
+  stillReferenced: boolean;
+  errors: string[];
+}
+
+function countStoreReferencesForUrl(db: StoreDatabase, rawUrl: string): number {
+  const target = normalizeStoredUploadPath(rawUrl);
+  if (!target) return 0;
+  let count = 0;
+  const check = (u?: string) => {
+    if (u && typeof u === 'string' && normalizeStoredUploadPath(u) === target) {
+      count += 1;
+    }
+  };
+  for (const p of db.products || []) {
+    check(p.imageUrl);
+    for (const g of p.galleryUrls || []) check(g);
+    for (const v of p.variants || []) {
+      check(v.imageUrl);
+      for (const vg of v.galleryUrls || []) check(vg);
+    }
+    for (const attr of p.attributes || []) {
+      for (const term of attr.terms || []) check(term.imageUrl);
+    }
+  }
+  const hp = db.settings.homepage;
+  if (hp) {
+    check(hp.brandLogoUrl);
+    check(hp.summerBanner?.imageUrl);
+    check(hp.summerBanner?.videoUrl);
+    for (const s of hp.summerBanner?.slides || []) {
+      check(s.imageUrl);
+      check(s.videoUrl);
+    }
+    check(hp.allSplitLeftBanner?.imageUrl);
+    check(hp.allSplitRightBanner?.imageUrl);
+    for (const r of hp.allSplitRows || []) {
+      for (const b of r.banners || []) {
+        check(b.imageUrl);
+        check(b.videoUrl);
+      }
+    }
+    for (const c of hp.categories || []) {
+      check(c.imageUrl);
+      check(c.splitLeftBanner?.imageUrl);
+      check(c.splitRightBanner?.imageUrl);
+      check(c.fullBanner?.imageUrl);
+      for (const r of c.bannerRows || []) {
+        for (const b of r.banners || []) {
+          check(b.imageUrl);
+          check(b.videoUrl);
+        }
+      }
+    }
+    check(hp.storyBanner?.imageUrl);
+    for (const sb of hp.storyBanners || []) {
+      check(sb.imageUrl);
+      check(sb.videoUrl);
+    }
+  }
+  check(db.settings.upiDirectConfig?.customQrImageUrl);
+  return count;
+}
+
+async function purgeMediaFileFromServer(
+  db: StoreDatabase,
+  url: string,
+  force = false,
+): Promise<MediaPurgeResult> {
+  const result: MediaPurgeResult = {
+    purged: false,
+    diskFilesDeleted: 0,
+    sqliteDeleted: false,
+    cacheFilesDeleted: 0,
+    externalDbDeleted: 0,
+    stillReferenced: false,
+    errors: [],
+  };
   const normalizedUrl = normalizeStoredUploadPath(url);
-  if (!normalizedUrl || !normalizedUrl.startsWith('/uploads/')) return false;
+  if (!normalizedUrl) return result;
+
+  const isUpload = normalizedUrl.startsWith('/uploads/');
+  const isBundledAsset = normalizedUrl.startsWith('/src/assets/images/');
+  if (!isUpload && !isBundledAsset) return result;
+
+  result.stillReferenced = countStoreReferencesForUrl(db, normalizedUrl) > 0;
   if (!force) {
     const stillListed = (db.settings.mediaLibrary || []).some(
       (m) => normalizeStoredUploadPath(m.url) === normalizedUrl,
     );
-    if (stillListed) return false;
+    if (stillListed) return result;
   }
+
   const fname = path.basename(normalizedUrl);
-  if (!isSafeStoredFilename(fname)) return false;
-  deleteUploadedFileFromSqlite(DATA_DIR, fname);
-  purgeCachedVariantsForSource(DATA_DIR, normalizedUrl);
-  void deleteUploadedFileFromExternalDbs(DATA_DIR, fname);
-  for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
-    const p = path.resolve(dir, fname);
-    if (p.startsWith(dir + path.sep) && fs.existsSync(p)) {
-      try {
-        fs.unlinkSync(p);
-      } catch {
-        // ignore if already removed
-      }
-    }
+  if (!fname || fname === '.' || fname === '..' || fname.includes('/') || fname.includes('\\')) {
+    return result;
   }
-  return true;
+
+  // Always purge cached resized/WebP variants for both raw and normalized URLs
+  result.cacheFilesDeleted += purgeCachedVariantsForSource(DATA_DIR, normalizedUrl);
+  if (url !== normalizedUrl) {
+    result.cacheFilesDeleted += purgeCachedVariantsForSource(DATA_DIR, url);
+  }
+
+  const removeFromDir = (baseDir: string, targetFilename: string) => {
+    const resolved = path.resolve(baseDir, targetFilename);
+    if (!resolved.startsWith(baseDir + path.sep)) return;
+    if (!fs.existsSync(resolved)) return;
+    try {
+      fs.unlinkSync(resolved);
+      if (!fs.existsSync(resolved)) {
+        result.diskFilesDeleted += 1;
+      }
+    } catch (err) {
+      result.errors.push(
+        `Could not delete ${targetFilename} from ${path.basename(baseDir)}: ${
+          err instanceof Error ? err.message : 'permission denied'
+        }`,
+      );
+    }
+  };
+
+  if (isUpload) {
+    if (isSafeStoredFilename(fname)) {
+      result.sqliteDeleted = deleteUploadedFileFromSqlite(DATA_DIR, fname);
+      const extRes = await deleteUploadedFileFromExternalDbs(DATA_DIR, fname);
+      result.externalDbDeleted = extRes.deletedCount;
+      result.errors.push(...extRes.errors);
+    }
+    const uniqueDirs = Array.from(new Set([UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]));
+    for (const dir of uniqueDirs) {
+      removeFromDir(dir, fname);
+    }
+  } else if (isBundledAsset) {
+    removeFromDir(ASSETS_IMAGES_DIR, fname);
+  }
+
+  result.purged =
+    result.diskFilesDeleted > 0 ||
+    result.sqliteDeleted ||
+    result.cacheFilesDeleted > 0 ||
+    result.externalDbDeleted > 0;
+  return result;
 }
 
 function computeMediaDuplicateGroups(db: StoreDatabase) {
@@ -5239,10 +5372,6 @@ async function startServer() {
       assetsImagesDir: ASSETS_IMAGES_DIR,
     }),
   );
-  app.use(
-    '/src/assets/images',
-    express.static(ASSETS_IMAGES_DIR, {maxAge: '30d', etag: true}),
-  );
   const setSmartUploadHeaders = (res: Response) => {
     const req = res.req;
     const hasVersion = Boolean(req?.query?.v || req?.query?.t);
@@ -5253,6 +5382,10 @@ async function startServer() {
         : 'public, max-age=3600, must-revalidate',
     );
   };
+  app.use(
+    '/src/assets/images',
+    express.static(ASSETS_IMAGES_DIR, {etag: true, setHeaders: setSmartUploadHeaders}),
+  );
   app.use(
     '/uploads',
     express.static(UPLOADS_DIR, {etag: true, setHeaders: setSmartUploadHeaders}),
@@ -5298,8 +5431,14 @@ async function startServer() {
     } catch {
       // still serve binary from DB even if directory is read-only
     }
+    const hasVersion = Boolean(req.query.v || req.query.t);
     res.setHeader('Content-Type', rec.mimeType || 'application/octet-stream');
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader(
+      'Cache-Control',
+      hasVersion
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600, must-revalidate',
+    );
     res.send(rec.buffer);
   });
 
@@ -8128,7 +8267,7 @@ async function startServer() {
     res.json(report);
   });
 
-  app.post('/api/admin/media/bulk-delete', requireAdmin, (req, res) => {
+  app.post('/api/admin/media/bulk-delete', requireAdmin, async (req, res) => {
     const body = req.body as {
       ids?: unknown;
       purgeFiles?: unknown;
@@ -8159,20 +8298,39 @@ async function startServer() {
       }
     }
 
-    db.settings.mediaLibrary = list.filter((m) => !idSet.has(m.id));
+    const purgedPaths = new Set(
+      deletedItems.map((item) => normalizeStoredUploadPath(item.url)).filter(Boolean),
+    );
+    db.settings.mediaLibrary = list.filter(
+      (m) => !idSet.has(m.id) && (body.purgeFiles === false || !purgedPaths.has(normalizeStoredUploadPath(m.url))),
+    );
     let purgedFilesCount = 0;
+    let totalDiskDeleted = 0;
+    let totalCacheDeleted = 0;
+    const errors: string[] = [];
     if (body.purgeFiles !== false) {
+      const seenPaths = new Set<string>();
       for (const item of deletedItems) {
-        if (purgeUploadFileIfUnreferenced(db, item.url)) {
-          purgedFilesCount += 1;
-        }
+        const norm = normalizeStoredUploadPath(item.url);
+        if (!norm || seenPaths.has(norm)) continue;
+        seenPaths.add(norm);
+        const purgeRes = await purgeMediaFileFromServer(db, item.url, true);
+        if (purgeRes.purged) purgedFilesCount += 1;
+        totalDiskDeleted += purgeRes.diskFilesDeleted;
+        totalCacheDeleted += purgeRes.cacheFilesDeleted;
+        errors.push(...purgeRes.errors);
       }
     }
     saveDatabase(db);
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
     res.json({
       ok: true,
       deletedCount: deletedItems.length,
       purgedFilesCount,
+      diskFilesDeleted: totalDiskDeleted,
+      cacheFilesDeleted: totalCacheDeleted,
+      vaultCount: vaultFiles.length,
+      errors,
       media: db.settings.mediaLibrary,
     });
   });
@@ -8440,7 +8598,7 @@ async function startServer() {
     res.json({mediaItem: target, media: db.settings.mediaLibrary});
   });
 
-  app.post('/api/admin/media/:id/replace', requireAdmin, (req, res) => {
+  app.post('/api/admin/media/:id/replace', requireAdmin, async (req, res) => {
     const body = req.body as {
       dataBase64?: unknown;
       filename?: unknown;
@@ -8481,7 +8639,7 @@ async function startServer() {
     const oldUrl = target.url;
     const oldCleanPath = normalizeStoredUploadPath(oldUrl);
     // Physically purge the old file from disk, SQLite vault, img-cache & external DBs first
-    purgeUploadFileIfUnreferenced(db, oldUrl, true);
+    await purgeMediaFileFromServer(db, oldUrl, true);
 
     const newFilename = resolveUniqueUploadFilename(rawOriginalFilename, detected.ext);
     const targetPath = path.resolve(UPLOADS_DIR, newFilename);
@@ -8534,20 +8692,71 @@ async function startServer() {
     });
   });
 
-  app.delete('/api/admin/media/:id', requireAdmin, (req, res) => {
+  app.delete('/api/admin/media/:id', requireAdmin, async (req, res) => {
     const db = loadDatabase();
     const target = (db.settings.mediaLibrary || []).find((m) => m.id === req.params.id);
     if (!target) {
       res.status(404).json({error: 'Media item not found.'});
       return;
     }
-    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
-    let purged = false;
-    if (String(req.query.keepFile || '').toLowerCase() !== 'true') {
-      purged = purgeUploadFileIfUnreferenced(db, target.url);
+    const keepFile = String(req.query.keepFile || '').toLowerCase() === 'true';
+    const normalizedTargetUrl = normalizeStoredUploadPath(target.url);
+    // Remove target and any duplicate entries pointing to the exact same underlying file path
+    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter(
+      (m) =>
+        m.id !== req.params.id &&
+        (keepFile || !normalizedTargetUrl || normalizeStoredUploadPath(m.url) !== normalizedTargetUrl),
+    );
+
+    const stillReferencedCount = countStoreReferencesForUrl(db, target.url);
+    let purgeResult: MediaPurgeResult = {
+      purged: false,
+      diskFilesDeleted: 0,
+      sqliteDeleted: false,
+      cacheFilesDeleted: 0,
+      externalDbDeleted: 0,
+      stillReferenced: stillReferencedCount > 0,
+      errors: [],
+    };
+    if (!keepFile) {
+      purgeResult = await purgeMediaFileFromServer(db, target.url, true);
     }
     saveDatabase(db);
-    res.json({deleted: true, purgedFile: purged, media: db.settings.mediaLibrary});
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+
+    const isExternalUrl =
+      !normalizedTargetUrl.startsWith('/uploads/') &&
+      !normalizedTargetUrl.startsWith('/src/assets/images/');
+    let message = '';
+    if (keepFile) {
+      message = `Removed "${target.title || target.filename}" from Media Library list (server file kept).`;
+    } else if (isExternalUrl) {
+      message = `Removed external URL "${target.title || target.filename}" from Media Library.`;
+    } else if (purgeResult.errors.length > 0) {
+      message = `Removed "${target.title || target.filename}", with warning: ${purgeResult.errors.join('; ')}`;
+    } else if (purgeResult.purged) {
+      const refNote =
+        stillReferencedCount > 0
+          ? ` Note: ${stillReferencedCount} product/banner slot(s) still point to this URL — update those items.`
+          : '';
+      message = `Permanently deleted "${target.title || target.filename}" from server (${purgeResult.diskFilesDeleted} disk file(s), ${purgeResult.cacheFilesDeleted} cached variant(s)${purgeResult.sqliteDeleted ? ', SQLite vault' : ''}${purgeResult.externalDbDeleted > 0 ? ', external DB' : ''}).${refNote}`;
+    } else {
+      message = `Removed "${target.title || target.filename}" from Media Library (no file copy remained on server).`;
+    }
+
+    res.json({
+      deleted: true,
+      purgedFile: purgeResult.purged,
+      diskFilesDeleted: purgeResult.diskFilesDeleted,
+      sqliteDeleted: purgeResult.sqliteDeleted,
+      cacheFilesDeleted: purgeResult.cacheFilesDeleted,
+      externalDbDeleted: purgeResult.externalDbDeleted,
+      stillReferencedCount,
+      errors: purgeResult.errors,
+      vaultCount: vaultFiles.length,
+      message,
+      media: db.settings.mediaLibrary,
+    });
   });
 
   // Admin Products CRUD

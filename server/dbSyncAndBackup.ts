@@ -2073,8 +2073,9 @@ export async function fetchSingleUploadedFileFromExternalDb(
 export async function deleteUploadedFileFromExternalDbs(
   dataDir: string,
   filename: string,
-): Promise<void> {
-  if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return;
+): Promise<{deletedCount: number; enginesChecked: string[]; errors: string[]}> {
+  const result = {deletedCount: 0, enginesChecked: [] as string[], errors: [] as string[]};
+  if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return result;
   const rep = loadDbReplicationConfig(dataDir);
   const candidates: Array<'mysql' | 'postgres'> = [];
   const active = getConfiguredDbClient();
@@ -2084,26 +2085,38 @@ export async function deleteUploadedFileFromExternalDbs(
   for (const engine of candidates) {
     const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
     if (!cfg.host || !cfg.database || !cfg.user) continue;
+    result.enginesChecked.push(engine);
     try {
       if (engine === 'mysql') {
         const {conn} = await openMysqlConnection(cfg);
         try {
-          await conn.query('DELETE FROM advitya_uploaded_files WHERE filename = ?', [filename]);
+          const [res] = (await conn.query(
+            'DELETE FROM advitya_uploaded_files WHERE LOWER(filename) = LOWER(?)',
+            [filename],
+          )) as Array<{affectedRows?: number}>;
+          result.deletedCount += Number(res?.affectedRows || 0);
         } finally {
           await conn.end().catch(() => {});
         }
       } else {
         const {pool} = await openPostgresPool(cfg);
         try {
-          await pool.query('DELETE FROM advitya_uploaded_files WHERE filename = $1', [filename]);
+          const res = await pool.query(
+            'DELETE FROM advitya_uploaded_files WHERE LOWER(filename) = LOWER($1)',
+            [filename],
+          );
+          result.deletedCount += Number(res.rowCount || 0);
         } finally {
           await pool.end().catch(() => {});
         }
       }
-    } catch {
-      // non-fatal best-effort external vault cleanup
+    } catch (err) {
+      result.errors.push(
+        `${engine}: ${err instanceof Error ? err.message : 'delete failed'}`,
+      );
     }
   }
+  return result;
 }
 
 export async function syncSnapshotToExternalDb(

@@ -728,7 +728,9 @@ export function listUploadedFilesMetaFromSqlite(dataDir: string): UploadedFileMe
 export function deleteUploadedFileFromSqlite(dataDir: string, filename: string): boolean {
   if (!isSafeStoredFilename(filename)) return false;
   const db = initSqliteDatabase(dataDir);
-  const info = db.prepare('DELETE FROM uploaded_files WHERE filename = ?').run(filename);
+  const info = db
+    .prepare('DELETE FROM uploaded_files WHERE LOWER(filename) = LOWER(?)')
+    .run(filename);
   return Number(info.changes || 0) > 0;
 }
 
