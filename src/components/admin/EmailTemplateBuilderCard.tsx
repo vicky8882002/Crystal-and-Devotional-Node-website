@@ -452,6 +452,16 @@ export function EmailTemplateBuilderCard({
               </div>
             </label>
           ))}
+          <div className="col-span-2 sm:col-span-4 lg:col-span-8 flex justify-end pt-1">
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => void onSaveSettings(settings)}
+              className="px-3.5 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+            >
+              {savingSettings ? 'Saving…' : 'Save Email Colors'}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs">

@@ -198,6 +198,7 @@ import {MENU_SHORTCODE_TEMPLATES} from './MenuShortcodeRenderer.tsx';
 import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {FloatingIconsPicker} from './admin/FloatingIconsPicker.tsx';
+import {AdminQuickSearch, type AdminSearchEntry} from './admin/AdminQuickSearch.tsx';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {ThemeColorsAdminEditor} from './ThemeColorsAdminEditor.tsx';
 import {
@@ -3076,7 +3077,49 @@ export function AdminPanel({
       </aside>
 
       {/* Main Full-Screen Workspace */}
-      <div className="flex-1 w-full max-w-none py-6 px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
+      <div className="flex-1 w-full max-w-none py-4 px-3.5 sm:px-5 md:px-6 min-[1501px]:max-w-[1920px] min-[1501px]:px-8">
+        {/* Top Admin Quick Search & Jump Bar */}
+        <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-5 md:-mx-6 min-[1501px]:-mx-8 px-3.5 sm:px-5 md:px-6 min-[1501px]:px-8 py-2.5 mb-5 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E4D9C8] flex flex-wrap items-center justify-between gap-3">
+          <AdminQuickSearch
+            allowedTabIds={new Set(adminNavItems.map((i) => i.id))}
+            onSelectEntry={(entry: AdminSearchEntry) => {
+              const target = entry.tabId as AdminTab;
+              if (target === 'editor' && activeTab !== 'editor') {
+                startNewProduct();
+              } else {
+                setActiveTab(target);
+              }
+              if (entry.colorSectionId) {
+                setFocusColorSectionId(entry.colorSectionId);
+              } else {
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }
+            }}
+          />
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden md:inline-block text-[11px] font-semibold text-[#6B5E52] px-2.5 py-1 rounded-md bg-white border border-[#E4D9C8]">
+              {activeNavItem?.label || 'Overview'}
+            </span>
+            {settings &&
+              activeTab !== 'overview' &&
+              activeTab !== 'products' &&
+              activeTab !== 'orders' &&
+              activeTab !== 'reviews' &&
+              activeTab !== 'coupons' &&
+              activeTab !== 'media' &&
+              activeTab !== 'php' && (
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => void handleSaveSettings(settings)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#7A241D] hover:bg-[#5E1A15] text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {savingSettings ? 'Saving…' : 'Save Changes'}
+                </button>
+              )}
+          </div>
+        </div>
+
         {(feedbackMsg || errorMsg) &&
           typeof document !== 'undefined' &&
           createPortal(

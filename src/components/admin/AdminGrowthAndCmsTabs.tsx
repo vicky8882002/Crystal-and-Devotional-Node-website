@@ -1358,6 +1358,16 @@ export function InvoiceSetupTab({
                   <input type="color" value={inv.promoBgColor || '#FFF7E8'} onChange={(e) => patchInv('promoBgColor', e.target.value)} className="w-7 h-6 rounded cursor-pointer" />
                 </label>
               </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => void onSaveSettings(settings)}
+                  className="px-3.5 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+                >
+                  {savingSettings ? 'Saving…' : 'Save Invoice Colors'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

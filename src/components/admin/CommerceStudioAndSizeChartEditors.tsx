@@ -780,6 +780,14 @@ export function AjaxCartButton100Studio({
               </button>
               <button
                 type="button"
+                disabled={savingSettings}
+                onClick={() => void onSaveSettings(settings)}
+                className="px-3 py-1 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+              >
+                {savingSettings ? 'Saving…' : 'Save Colors'}
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   setSettings({
                     ...settings,
@@ -1169,6 +1177,14 @@ export function ProductDesignAndCtaStudio({
                   className="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-[#7A241D] border border-[#E4D9C8] hover:border-[#7A241D] cursor-pointer"
                 >
                   Reset Custom PDP Colors (Take Style/Theme)
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => void onSaveSettings(settings)}
+                  className="px-3 py-1 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+                >
+                  {savingSettings ? 'Saving…' : 'Save Colors'}
                 </button>
               </div>
             </div>

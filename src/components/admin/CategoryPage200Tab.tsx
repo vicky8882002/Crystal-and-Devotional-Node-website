@@ -552,6 +552,14 @@ export function CategoryPage200Tab({
                 />
                 <span>Lock Custom Category Page Colors (Protected across Style Changes)</span>
               </label>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void onSaveSettings(settings)}
+                className="px-3 py-1 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save Colors'}
+              </button>
             </div>
 
             {currentCfg.customColorsEnabled && (

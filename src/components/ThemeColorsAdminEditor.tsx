@@ -638,14 +638,24 @@ export function ThemeColorsAdminEditor({
                 </h3>
                 <p className="text-[11px] text-[#6B5E52]">{grp.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => resetGroup(grp.fields)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold text-[#4A3F35] hover:border-[#7A241D] cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset Group</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => resetGroup(grp.fields)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold text-[#4A3F35] hover:border-[#7A241D] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Group</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
@@ -707,6 +717,14 @@ export function ThemeColorsAdminEditor({
                   className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
                 >
                   Reset Cart Colors
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>
             </div>
@@ -782,6 +800,14 @@ export function ThemeColorsAdminEditor({
                   className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
                 >
                   Reset Logo Style
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>
             </div>
@@ -910,6 +936,14 @@ export function ThemeColorsAdminEditor({
                 >
                   Reset Desc Colors
                 </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -972,6 +1006,14 @@ export function ThemeColorsAdminEditor({
                   />
                   <span>Enable</span>
                 </label>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(
@@ -1031,6 +1073,14 @@ export function ThemeColorsAdminEditor({
                   />
                   <span>Enable</span>
                 </label>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(
@@ -1100,6 +1150,14 @@ export function ThemeColorsAdminEditor({
                 >
                   Reset
                 </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {(
@@ -1167,6 +1225,14 @@ export function ThemeColorsAdminEditor({
                 >
                   Reset
                 </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onSaveNow}
+                  className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {(
@@ -1226,6 +1292,14 @@ export function ThemeColorsAdminEditor({
                 />
                 <span>Enable Per-Button Overrides</span>
               </label>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={onSaveNow}
+                className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {(
@@ -1302,17 +1376,27 @@ export function ThemeColorsAdminEditor({
               Configure H1, H2, Body copy, Category titles/subtitles, Product titles, Prices &amp; Description sizes in pixels.
             </p>
           </div>
-          {settings && setSettings && (
+          <div className="flex items-center gap-2 shrink-0">
+            {settings && setSettings && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({...settings, typographySizes: {...DEFAULT_TYPOGRAPHY_SIZES_CONFIG}})
+                }
+                className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+              >
+                Reset Pixel Sizes
+              </button>
+            )}
             <button
               type="button"
-              onClick={() =>
-                setSettings({...settings, typographySizes: {...DEFAULT_TYPOGRAPHY_SIZES_CONFIG}})
-              }
-              className="px-2.5 py-1 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[11px] font-semibold cursor-pointer"
+              disabled={saving}
+              onClick={onSaveNow}
+              className="px-3 py-1 rounded bg-[#7A241D] hover:bg-[#5E1A15] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
             >
-              Reset Pixel Sizes
+              {saving ? 'Saving…' : 'Save'}
             </button>
-          )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

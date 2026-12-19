@@ -271,6 +271,16 @@ export function TopHeaderCmsEditorCard({
             />
           </div>
         </div>
+        <div className="md:col-span-12 flex justify-end">
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={() => onSaveSettings(settings)}
+            className="px-3 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+          >
+            {savingSettings ? 'Saving…' : 'Save Top Bar Colors'}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-4 pt-2 border-t border-[#F3ECE1] text-xs font-medium text-[#1F1A16]">
@@ -602,6 +612,16 @@ export function ReviewAndTestimonialStylePicker({
               </div>
             </div>
           ))}
+          <div className="col-span-2 sm:col-span-4 flex justify-end pt-1">
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => onSaveSettings(settings)}
+              className="px-3.5 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+            >
+              {savingSettings ? 'Saving…' : 'Save Colors'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -745,6 +765,16 @@ export function ReviewAndTestimonialStylePicker({
                 </div>
               </div>
             ))}
+            <div className="col-span-2 sm:col-span-4 flex justify-end pt-1">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => onSaveSettings(settings)}
+                className="px-3.5 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+              >
+                {savingSettings ? 'Saving…' : 'Save Colors'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1032,6 +1062,14 @@ export function FooterStudioAndBuilderTab({
               >
                 Reset Custom Footer Colors (Take Style/Theme)
               </button>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => onSaveSettings(settings)}
+                className="px-3 py-1 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+              >
+                {savingSettings ? 'Saving…' : 'Save Footer Colors'}
+              </button>
             </div>
           </div>
 
@@ -1234,6 +1272,14 @@ export function FooterStudioAndBuilderTab({
                       className="w-14 px-1.5 py-1 text-[11px] border border-[#CDBEAA] rounded bg-white"
                     />
                   </label>
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={() => onSaveSettings(settings)}
+                    className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {savingSettings ? 'Saving…' : 'Save'}
+                  </button>
                 </div>
 
                 <div className="flex items-center gap-1.5">
