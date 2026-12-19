@@ -207,6 +207,7 @@ export function MediaLibraryTab({
   const [editAlt, setEditAlt] = useState('');
   const [editFolder, setEditFolder] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
+  const [replacing, setReplacing] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -470,9 +471,67 @@ export function MediaLibraryTab({
       onMediaUpdatedRef.current?.(list);
       setSelectedIds((prev) => prev.filter((id) => id !== item.id));
       if (selected?.id === item.id) setSelected(null);
-      onFeedbackRef.current(`Deleted "${item.title || item.filename}" from Media Library & uploads.`);
+      onFeedbackRef.current(`Deleted "${item.title || item.filename}" from Media Library & server storage.`);
     } catch {
       onErrorRef.current('Could not remove media asset.');
+    }
+  }
+
+  async function handleReplaceMedia(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !selected) return;
+    setReplacing(true);
+    onErrorRef.current('');
+    try {
+      const lower = file.name.toLowerCase();
+      const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/.test(lower);
+      const isDoc =
+        /\.(pdf|doc|docx|xls|xlsx|csv|txt)$/.test(lower) ||
+        file.type.includes('pdf') ||
+        file.type.includes('word') ||
+        file.type.includes('excel') ||
+        file.type.includes('spreadsheet') ||
+        file.type.startsWith('text/');
+      const maxMb = isVideo || isDoc ? 20 : 10;
+      const dataBase64 = await readFileAsDataUrlSafe(file, maxMb);
+      const res = await fetch(`/api/admin/media/${encodeURIComponent(selected.id)}/replace`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          filename: file.name,
+          dataBase64,
+          title: editTitle.trim() || selected.title,
+          altText: editAlt.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        mediaItem?: MediaAssetItem;
+        media?: MediaAssetItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Failed to replace media file.');
+        return;
+      }
+      const list = Array.isArray(data.media) ? data.media : items;
+      setItems(list);
+      onMediaUpdatedRef.current?.(list);
+      if (data.mediaItem) {
+        setSelected(data.mediaItem);
+        setEditTitle(data.mediaItem.title || '');
+        setEditAlt(data.mediaItem.altText || '');
+      }
+      onFeedbackRef.current(
+        `Replaced "${selected.title || selected.filename}". Old file deleted from server, cache cleared, and all store references updated.`,
+      );
+    } catch (err) {
+      onErrorRef.current(err instanceof Error ? err.message : 'Failed to replace media file.');
+    } finally {
+      setReplacing(false);
+      e.target.value = '';
     }
   }
 
@@ -1479,21 +1538,37 @@ export function MediaLibraryTab({
                 </button>
               </div>
             </div>
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={savingMeta}
-                className="flex-1 py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+            <div className="space-y-2 pt-1">
+              <label
+                className={`w-full py-2 px-3 flex items-center justify-center gap-2 font-semibold border border-[#B58938] bg-[#FAF7F2] hover:bg-[#F3ECE1] text-[#7A241D] rounded cursor-pointer ${
+                  replacing ? 'opacity-60 pointer-events-none' : ''
+                }`}
               >
-                {savingMeta ? 'Saving...' : 'Save Metadata'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDelete(selected)}
-                className="px-3 py-2 font-semibold text-[#7A241D] border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer"
-              >
-                Delete
-              </button>
+                <Upload className="w-3.5 h-3.5" />
+                <span>{replacing ? 'Replacing & Clearing Cache...' : 'Replace Old File on Server'}</span>
+                <input
+                  type="file"
+                  accept="image/*,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                  onChange={(e) => void handleReplaceMedia(e)}
+                  className="hidden"
+                />
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingMeta}
+                  className="flex-1 py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+                >
+                  {savingMeta ? 'Saving...' : 'Save Metadata'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(selected)}
+                  className="px-3 py-2 font-semibold text-[#7A241D] border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           </form>
         )}

@@ -8,7 +8,7 @@ import JSZip from 'jszip';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {createServer as createViteServer} from 'vite';
-import {createImageOptimizerHandler} from './server/imageOptimizer.ts';
+import {createImageOptimizerHandler, purgeCachedVariantsForSource} from './server/imageOptimizer.ts';
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_COURIER_PARTNERS,
@@ -174,6 +174,7 @@ import {
   applySelectiveBackupRestore,
   bootstrapLocalFromExternalDbIfMissing,
   createTimestampedBackupSnapshot,
+  deleteUploadedFileFromExternalDbs,
   fetchSingleUploadedFileFromExternalDb,
   generateReadableCsvBackup,
   generateReadableJsonBackup,
@@ -3151,8 +3152,14 @@ function remapUrlAcrossStore(db: StoreDatabase, fromUrl: string, toUrl: string):
       p.galleryUrls = p.galleryUrls.map((g) => (g === fromUrl ? toUrl : g));
     }
     for (const v of p.variants || []) {
+      v.imageUrl = swap(v.imageUrl);
       if (Array.isArray(v.galleryUrls)) {
         v.galleryUrls = v.galleryUrls.map((vg) => (vg === fromUrl ? toUrl : vg));
+      }
+    }
+    for (const attr of p.attributes || []) {
+      for (const term of attr.terms || []) {
+        term.imageUrl = swap(term.imageUrl);
       }
     }
   }
@@ -3201,17 +3208,38 @@ function remapUrlAcrossStore(db: StoreDatabase, fromUrl: string, toUrl: string):
   }
 }
 
-function purgeUploadFileIfUnreferenced(db: StoreDatabase, url: string): boolean {
-  if (!url || !url.startsWith('/uploads/')) return false;
-  const stillListed = (db.settings.mediaLibrary || []).some((m) => m.url === url);
-  if (stillListed) return false;
-  const fname = path.basename(url.split('?')[0]);
+function normalizeStoredUploadPath(rawUrl: string): string {
+  let clean = String(rawUrl || '').trim();
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {
+    // keep raw string
+  }
+  return clean.split('?')[0].split('#')[0];
+}
+
+function purgeUploadFileIfUnreferenced(db: StoreDatabase, url: string, force = false): boolean {
+  const normalizedUrl = normalizeStoredUploadPath(url);
+  if (!normalizedUrl || !normalizedUrl.startsWith('/uploads/')) return false;
+  if (!force) {
+    const stillListed = (db.settings.mediaLibrary || []).some(
+      (m) => normalizeStoredUploadPath(m.url) === normalizedUrl,
+    );
+    if (stillListed) return false;
+  }
+  const fname = path.basename(normalizedUrl);
   if (!isSafeStoredFilename(fname)) return false;
   deleteUploadedFileFromSqlite(DATA_DIR, fname);
+  purgeCachedVariantsForSource(DATA_DIR, normalizedUrl);
+  void deleteUploadedFileFromExternalDbs(DATA_DIR, fname);
   for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
     const p = path.resolve(dir, fname);
     if (p.startsWith(dir + path.sep) && fs.existsSync(p)) {
-      fs.unlinkSync(p);
+      try {
+        fs.unlinkSync(p);
+      } catch {
+        // ignore if already removed
+      }
     }
   }
   return true;
@@ -5173,20 +5201,30 @@ async function startServer() {
     '/src/assets/images',
     express.static(ASSETS_IMAGES_DIR, {maxAge: '30d', etag: true}),
   );
+  const setSmartUploadHeaders = (res: Response) => {
+    const req = res.req;
+    const hasVersion = Boolean(req?.query?.v || req?.query?.t);
+    res.setHeader(
+      'Cache-Control',
+      hasVersion
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600, must-revalidate',
+    );
+  };
   app.use(
     '/uploads',
-    express.static(UPLOADS_DIR, {maxAge: '365d', immutable: true, etag: true}),
+    express.static(UPLOADS_DIR, {etag: true, setHeaders: setSmartUploadHeaders}),
   );
   if (MEDIA_VAULT_DIR !== UPLOADS_DIR) {
     app.use(
       '/uploads',
-      express.static(MEDIA_VAULT_DIR, {maxAge: '365d', immutable: true, etag: true}),
+      express.static(MEDIA_VAULT_DIR, {etag: true, setHeaders: setSmartUploadHeaders}),
     );
   }
   if (LEGACY_UPLOADS_DIR !== UPLOADS_DIR) {
     app.use(
       '/uploads',
-      express.static(LEGACY_UPLOADS_DIR, {maxAge: '365d', immutable: true, etag: true}),
+      express.static(LEGACY_UPLOADS_DIR, {etag: true, setHeaders: setSmartUploadHeaders}),
     );
   }
   app.get('/uploads/:filename', async (req, res, next) => {
@@ -8209,6 +8247,100 @@ async function startServer() {
     res.json({mediaItem: target, media: db.settings.mediaLibrary});
   });
 
+  app.post('/api/admin/media/:id/replace', requireAdmin, (req, res) => {
+    const body = req.body as {
+      dataBase64?: unknown;
+      filename?: unknown;
+      title?: unknown;
+      altText?: unknown;
+    };
+    if (typeof body.dataBase64 !== 'string' || !body.dataBase64) {
+      res.status(400).json({error: 'No replacement media data provided.'});
+      return;
+    }
+    const db = loadDatabase();
+    const list = db.settings.mediaLibrary || [];
+    const target = list.find((m) => m.id === req.params.id);
+    if (!target) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    const cleaned = body.dataBase64.replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(cleaned, 'base64');
+    if (buffer.length === 0 || buffer.length > 20 * 1024 * 1024) {
+      res.status(400).json({error: 'Replacement media must be smaller than 20 MB.'});
+      return;
+    }
+    const rawOriginalFilename = String(body.filename || target.filename || '').trim();
+    const detected = detectMediaExtension(buffer, rawOriginalFilename);
+    if (!detected) {
+      res.status(400).json({
+        error:
+          'Supported formats: PNG, JPEG, WebP, GIF, SVG images, MP4 / WebM videos, and PDF, DOC, DOCX, XLS, XLSX, CSV, TXT documents.',
+      });
+      return;
+    }
+    if (detected.kind === 'image' && buffer.length > 10 * 1024 * 1024) {
+      res.status(400).json({error: 'Images / GIFs must be smaller than 10 MB.'});
+      return;
+    }
+
+    const oldUrl = target.url;
+    const oldCleanPath = normalizeStoredUploadPath(oldUrl);
+    // Physically purge the old file from disk, SQLite vault, img-cache & external DBs first
+    purgeUploadFileIfUnreferenced(db, oldUrl, true);
+
+    const newFilename = resolveUniqueUploadFilename(rawOriginalFilename, detected.ext);
+    const targetPath = path.resolve(UPLOADS_DIR, newFilename);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(400).json({error: 'Invalid upload path.'});
+      return;
+    }
+    writeBufferToAllUploadDirs(newFilename, buffer);
+    const nowIso = new Date().toISOString();
+    const savedMeta = saveUploadedFileToSqlite(DATA_DIR, {
+      filename: newFilename,
+      mimeType: detected.mimeType,
+      buffer,
+      createdAt: nowIso,
+    });
+    const versionTag = Date.now().toString(36);
+    const newUrl = `/uploads/${newFilename}?v=${versionTag}`;
+    purgeCachedVariantsForSource(DATA_DIR, `/uploads/${newFilename}`);
+
+    // Remap every product, gallery, category, banner, and CMS entry pointing to the old URL
+    if (oldCleanPath) {
+      remapUrlAcrossStore(db, oldUrl, newUrl);
+      if (oldCleanPath !== oldUrl) {
+        remapUrlAcrossStore(db, oldCleanPath, newUrl);
+      }
+    }
+
+    target.url = newUrl;
+    target.filename = newFilename.slice(0, 160);
+    target.mediaType = detected.kind;
+    target.mimeType = detected.mimeType;
+    target.fileExt = detected.ext;
+    target.sha256 = savedMeta?.sha256;
+    target.sizeBytes = buffer.length;
+    target.createdAt = nowIso;
+    if (typeof body.title === 'string' && body.title.trim()) {
+      target.title = body.title.trim().slice(0, 140);
+    }
+    if (typeof body.altText === 'string') {
+      target.altText = body.altText.trim().slice(0, 220);
+    }
+    saveDatabase(db);
+
+    res.json({
+      ok: true,
+      oldUrl,
+      newUrl,
+      mediaItem: target,
+      media: db.settings.mediaLibrary,
+    });
+  });
+
   app.delete('/api/admin/media/:id', requireAdmin, (req, res) => {
     const db = loadDatabase();
     const target = (db.settings.mediaLibrary || []).find((m) => m.id === req.params.id);
@@ -8217,11 +8349,12 @@ async function startServer() {
       return;
     }
     db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter((m) => m.id !== req.params.id);
+    let purged = false;
     if (String(req.query.keepFile || '').toLowerCase() !== 'true') {
-      purgeUploadFileIfUnreferenced(db, target.url);
+      purged = purgeUploadFileIfUnreferenced(db, target.url);
     }
     saveDatabase(db);
-    res.json({deleted: true, media: db.settings.mediaLibrary});
+    res.json({deleted: true, purgedFile: purged, media: db.settings.mediaLibrary});
   });
 
   // Admin Products CRUD

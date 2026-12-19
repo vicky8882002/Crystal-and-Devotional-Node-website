@@ -648,7 +648,8 @@ export function saveUploadedFileToSqlite(
        mime_type=excluded.mime_type,
        size_bytes=excluded.size_bytes,
        sha256=excluded.sha256,
-       data_blob=excluded.data_blob`,
+       data_blob=excluded.data_blob,
+       created_at=excluded.created_at`,
   ).run(
     entry.filename,
     mimeType,

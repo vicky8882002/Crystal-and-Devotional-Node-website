@@ -2070,6 +2070,42 @@ export async function fetchSingleUploadedFileFromExternalDb(
   return null;
 }
 
+export async function deleteUploadedFileFromExternalDbs(
+  dataDir: string,
+  filename: string,
+): Promise<void> {
+  if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return;
+  const rep = loadDbReplicationConfig(dataDir);
+  const candidates: Array<'mysql' | 'postgres'> = [];
+  const active = getConfiguredDbClient();
+  if (active === 'mysql' || rep.mysql.enabled) candidates.push('mysql');
+  if (active === 'postgres' || rep.postgres.enabled) candidates.push('postgres');
+
+  for (const engine of candidates) {
+    const cfg = engine === 'mysql' ? rep.mysql : rep.postgres;
+    if (!cfg.host || !cfg.database || !cfg.user) continue;
+    try {
+      if (engine === 'mysql') {
+        const {conn} = await openMysqlConnection(cfg);
+        try {
+          await conn.query('DELETE FROM advitya_uploaded_files WHERE filename = ?', [filename]);
+        } finally {
+          await conn.end().catch(() => {});
+        }
+      } else {
+        const {pool} = await openPostgresPool(cfg);
+        try {
+          await pool.query('DELETE FROM advitya_uploaded_files WHERE filename = $1', [filename]);
+        } finally {
+          await pool.end().catch(() => {});
+        }
+      }
+    } catch {
+      // non-fatal best-effort external vault cleanup
+    }
+  }
+}
+
 export async function syncSnapshotToExternalDb(
   dataDir: string,
   db: ExtendedStoreDatabase,

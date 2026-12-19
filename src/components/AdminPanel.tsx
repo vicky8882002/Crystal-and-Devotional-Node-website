@@ -1343,6 +1343,7 @@ export function AdminPanel({
       setErrorMsg('Failed to process selected image file.');
     } finally {
       setUploadingImage(false);
+      e.target.value = '';
     }
   }
 

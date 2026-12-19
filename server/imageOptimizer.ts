@@ -184,6 +184,50 @@ export function getImageCacheDir(dataDir: string): string {
   return path.resolve(dataDir, 'img-cache');
 }
 
+function normalizeSourceKey(raw: string): string {
+  let clean = raw.trim();
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {
+    // keep raw
+  }
+  clean = clean.split('?')[0].split('#')[0];
+  if (!clean.startsWith('/')) {
+    clean = `/uploads/${path.basename(clean)}`;
+  }
+  return clean;
+}
+
+function computeSourceHash(sourceKey: string): string {
+  return crypto.createHash('sha1').update(normalizeSourceKey(sourceKey)).digest('hex').slice(0, 12);
+}
+
+export function purgeCachedVariantsForSource(dataDir: string, urlOrFilename: string): number {
+  const cacheDir = getImageCacheDir(dataDir);
+  if (!fs.existsSync(cacheDir)) return 0;
+  const normalizedKey = normalizeSourceKey(urlOrFilename);
+  const srcHash = computeSourceHash(normalizedKey);
+  const prefix = `${srcHash}_`;
+  let removed = 0;
+  try {
+    for (const file of fs.readdirSync(cacheDir)) {
+      if (!file.startsWith(prefix)) continue;
+      const full = path.resolve(cacheDir, file);
+      if (full.startsWith(cacheDir + path.sep)) {
+        try {
+          fs.unlinkSync(full);
+          removed += 1;
+        } catch {
+          // ignore locked/already-deleted cache file
+        }
+      }
+    }
+  } catch {
+    // ignore cache dir read errors
+  }
+  return removed;
+}
+
 export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
   const cacheDir = getImageCacheDir(dirs.dataDir);
   try {
@@ -250,25 +294,32 @@ export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
     const outMime =
       outFormat === 'webp' ? 'image/webp' : outFormat === 'png' ? 'image/png' : 'image/jpeg';
 
+    const sourceHash = computeSourceHash(hit.sourceKey);
     const cacheKey = crypto
       .createHash('sha256')
       .update(
         `${hit.sourceKey}|${hit.sizeBytes}|${hit.mtimeMs}|w=${width}|h=${height}|fit=${fitMode}|up=${allowUpscale ? 1 : 0}|enh=${autoEnhance ? 1 : 0}|q=${quality}|f=${outFormat}`,
       )
       .digest('hex')
-      .slice(0, 32);
+      .slice(0, 24);
 
-    const etag = `"img-${cacheKey}"`;
+    const etag = `"img-${sourceHash}-${cacheKey}"`;
+    const hasVersionParam = Boolean(req.query.v || req.query.t);
     res.setHeader('Vary', 'Accept');
     res.setHeader('ETag', etag);
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader(
+      'Cache-Control',
+      hasVersionParam
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600, must-revalidate',
+    );
 
     if (req.headers['if-none-match'] === etag) {
       res.status(304).end();
       return;
     }
 
-    const cachedFile = path.resolve(cacheDir, `${cacheKey}.${outFormat}`);
+    const cachedFile = path.resolve(cacheDir, `${sourceHash}_${cacheKey}.${outFormat}`);
     // Guard resolved cache path strictly inside cacheDir
     if (cachedFile.startsWith(cacheDir + path.sep) && fs.existsSync(cachedFile)) {
       res.setHeader('Content-Type', outMime);
