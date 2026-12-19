@@ -534,6 +534,7 @@ export function AdminPanel({
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authView, setAuthView] = useState<
     | 'login'
+    | 'force_setup'
     | 'forgot'
     | 'reset'
     | 'totp_challenge'
@@ -543,6 +544,11 @@ export function AdminPanel({
   >('login');
   const [adminEmail, setAdminEmail] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
+  const [setupToken, setSetupToken] = useState('');
+  const [setupName, setSetupName] = useState('');
+  const [setupEmail, setSetupEmail] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [resetOtp, setResetOtp] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [adminChallengeToken, setAdminChallengeToken] = useState('');
@@ -1072,11 +1078,27 @@ export function AdminPanel({
         token?: string;
         role?: AdminRole;
         requiresTotp?: boolean;
+        requiresSetup?: boolean;
+        setupToken?: string;
         challengeToken?: string;
         email?: string;
         message?: string;
         error?: string;
       };
+      if (res.ok && data.requiresSetup && data.setupToken) {
+        setSetupToken(data.setupToken);
+        setSetupName('');
+        setSetupEmail('');
+        setSetupPassword('');
+        setSetupConfirmPassword('');
+        setPasscodeInput('');
+        setAuthNotice(
+          data.message ||
+            'First-time demo login verified. Create your permanent Admin account now — demo@demo.com will be deleted immediately after.',
+        );
+        setAuthView('force_setup');
+        return;
+      }
       if (res.ok && data.requiresTotp && data.challengeToken) {
         setAdminChallengeToken(data.challengeToken);
         if (data.email) setAdminEmail(data.email);
@@ -1097,6 +1119,74 @@ export function AdminPanel({
       loadAdminAuthStatus();
     } catch {
       setAuthError('Could not connect to admin authentication service.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleForceAdminSetup(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    const trimmedEmail = setupEmail.trim().toLowerCase();
+    if (trimmedEmail === 'demo@demo.com') {
+      setAuthError('You must replace demo@demo.com with your own Admin Email ID.');
+      return;
+    }
+    if (setupPassword.trim().length < 8) {
+      setAuthError('Choose a strong password of at least 8 characters.');
+      return;
+    }
+    if (setupPassword.trim().toLowerCase() === 'demo') {
+      setAuthError('You cannot reuse the temporary demo password.');
+      return;
+    }
+    if (setupPassword !== setupConfirmPassword) {
+      setAuthError('New password and confirm password do not match.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/admin/complete-initial-setup', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          setupToken,
+          name: setupName.trim() || 'Super Admin',
+          email: trimmedEmail,
+          password: setupPassword,
+          confirmPassword: setupConfirmPassword,
+          rememberMe,
+        }),
+      });
+      const data = (await res.json()) as {
+        token?: string;
+        email?: string;
+        role?: AdminRole;
+        error?: string;
+      };
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'Could not create permanent Admin account.');
+        return;
+      }
+      setSetupToken('');
+      setSetupPassword('');
+      setSetupConfirmPassword('');
+      setAdminEmail(data.email || trimmedEmail);
+      setAdminRole(data.role || 'super_admin');
+      setAuthView('login');
+      setAuthStatus((prev) => ({
+        ...(prev || {mode: 'configured', initialized: true, hasEmail: true}),
+        mode: 'configured',
+        initialized: true,
+        demoActive: false,
+        hasEmail: true,
+      }));
+      setToken(data.token);
+      loadAdminAuthStatus();
+    } catch {
+      setAuthError('Could not connect to admin setup service.');
     } finally {
       setAuthLoading(false);
     }
@@ -2385,7 +2475,8 @@ export function AdminPanel({
 
   if (!token) {
     const isBootstrap = authStatus && !authStatus.initialized;
-    const requireEmailOnLogin = isBootstrap || Boolean(authStatus?.hasEmail);
+    const isDemoMode = Boolean(authStatus?.demoActive || authStatus?.mode === 'demo');
+    const requireEmailOnLogin = isBootstrap || isDemoMode || Boolean(authStatus?.hasEmail);
     const adminEnabledSsoMap: Partial<Record<OAuthProviderId, boolean>> =
       authStatus?.enabledProviders || {
         google: Boolean(authStatus?.googleEnabled),
@@ -2396,6 +2487,7 @@ export function AdminPanel({
     );
     const showAdminSso =
       !isBootstrap &&
+      !isDemoMode &&
       authView === 'login' &&
       Boolean(authStatus?.allowAdminSso) &&
       anyAdminSsoEnabled;
@@ -2426,39 +2518,59 @@ export function AdminPanel({
             </div>
           </div>
           <h1 className="font-display text-3xl font-semibold text-[#1F1A16] mb-2">
-            {authView === 'forgot'
-              ? 'Forgot Admin Password'
-              : authView === 'reset'
-                ? 'Reset Admin Password'
-                : authView === 'totp_challenge'
-                  ? 'Admin Authenticator 2FA'
-                  : authView === 'recovery_email'
-                    ? 'Admin Lost-Mobile Recovery'
-                    : authView === 'recovery_otp'
-                      ? 'Verify Admin Email OTP'
-                      : authView === 'recovery_new_totp'
-                        ? 'Link New Admin Authenticator'
-                        : isBootstrap
-                          ? 'Claim Store Admin Access'
-                          : 'Merchant Admin Sign In'}
+            {authView === 'force_setup'
+              ? 'Create Permanent Admin Account'
+              : authView === 'forgot'
+                ? 'Forgot Admin Password'
+                : authView === 'reset'
+                  ? 'Reset Admin Password'
+                  : authView === 'totp_challenge'
+                    ? 'Admin Authenticator 2FA'
+                    : authView === 'recovery_email'
+                      ? 'Admin Lost-Mobile Recovery'
+                      : authView === 'recovery_otp'
+                        ? 'Verify Admin Email OTP'
+                        : authView === 'recovery_new_totp'
+                          ? 'Link New Admin Authenticator'
+                          : isBootstrap
+                            ? 'Claim Store Admin Access'
+                            : 'Merchant Admin Sign In'}
           </h1>
           <p className="text-sm text-[#6B5E52] mb-6 leading-relaxed">
-            {authView === 'forgot'
-              ? 'Enter your registered Admin Email ID to receive a 6-digit verification code via email.'
-              : authView === 'reset'
-                ? 'Enter the 6-digit verification code sent to your email and choose a new admin password.'
-                : authView === 'totp_challenge'
-                  ? 'Enter the current 6-digit code from your Admin Authenticator App.'
-                  : authView === 'recovery_email'
-                    ? 'Lost your mobile phone? Verify your Admin Email ID with an online OTP to remove the lost authenticator and link a new device.'
-                    : authView === 'recovery_otp'
-                      ? 'Enter the 6-digit online OTP sent to your Admin Email ID.'
-                      : authView === 'recovery_new_totp'
-                        ? 'Scan the new QR code in your Authenticator App and verify with a 6-digit code.'
-                        : isBootstrap
-                          ? 'First-run setup: register your Admin Email ID and password (minimum 6 characters) to unlock products, Homepage CMS banners, Indian gateways, Shiprocket, and PHP ZIP export.'
-                          : 'Sign in with Admin Email & Password, or an authorized SSO account.'}
+            {authView === 'force_setup'
+              ? 'Required step: create your real Super Admin email and strong password (min 8 characters). As soon as you save, the temporary demo@demo.com account and password will be permanently deleted.'
+              : authView === 'forgot'
+                ? 'Enter your registered Admin Email ID to receive a 6-digit verification code via email.'
+                : authView === 'reset'
+                  ? 'Enter the 6-digit verification code sent to your email and choose a new admin password.'
+                  : authView === 'totp_challenge'
+                    ? 'Enter the current 6-digit code from your Admin Authenticator App.'
+                    : authView === 'recovery_email'
+                      ? 'Lost your mobile phone? Verify your Admin Email ID with an online OTP to remove the lost authenticator and link a new device.'
+                      : authView === 'recovery_otp'
+                        ? 'Enter the 6-digit online OTP sent to your Admin Email ID.'
+                        : authView === 'recovery_new_totp'
+                          ? 'Scan the new QR code in your Authenticator App and verify with a 6-digit code.'
+                          : isBootstrap
+                            ? 'First-run setup: register your Admin Email ID and password (minimum 8 characters) to unlock products, Homepage CMS banners, Indian gateways, Shiprocket, and PHP ZIP export.'
+                            : isDemoMode
+                              ? 'First-time login is active. Sign in with the temporary demo credentials below — you will be required to create your own permanent Admin account right after.'
+                              : 'Sign in with Admin Email & Password, or an authorized SSO account.'}
           </p>
+
+          {authView === 'login' && isDemoMode && (
+            <div className="mb-5 rounded-lg border border-[#9A6F26]/35 bg-[#FAF4E8] px-4 py-3 text-xs text-[#4A3F35] space-y-1">
+              <p className="font-semibold text-[#7A241D]">First-Time Demo Login Active</p>
+              <p>
+                Email: <code className="font-mono-tabular font-semibold bg-white px-1.5 py-0.5 rounded border border-[#E4D9C8]">demo@demo.com</code>
+                {' · '}
+                Password: <code className="font-mono-tabular font-semibold bg-white px-1.5 py-0.5 rounded border border-[#E4D9C8]">demo</code>
+              </p>
+              <p className="text-[11px] text-[#6B5E52]">
+                This temporary account is permanently deleted the moment you create your new Admin account.
+              </p>
+            </div>
+          )}
 
           {authNotice && (
             <p className="mb-4 text-xs text-[#2E6F40] font-medium bg-[#2E6F40]/10 px-3 py-2 rounded">
@@ -2501,7 +2613,7 @@ export function AdminPanel({
                   <label className="block text-xs font-semibold text-[#4A3F35]">
                     {isBootstrap ? 'Create Admin Password *' : 'Admin Password *'}
                   </label>
-                  {!isBootstrap && authStatus?.mode !== 'env' && (
+                  {!isBootstrap && !isDemoMode && authStatus?.mode !== 'env' && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2518,7 +2630,7 @@ export function AdminPanel({
                 <input
                   required
                   type="password"
-                  minLength={isBootstrap ? 6 : 1}
+                  minLength={isBootstrap ? 8 : 1}
                   value={passcodeInput}
                   onChange={(e) => setPasscodeInput(e.target.value)}
                   placeholder="Enter password"
@@ -2550,7 +2662,7 @@ export function AdminPanel({
                     : 'Sign In to Admin Panel'}
               </button>
 
-              {!isBootstrap && authStatus?.authenticatorEnabled !== false && (
+              {!isBootstrap && !isDemoMode && authStatus?.authenticatorEnabled !== false && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2564,6 +2676,114 @@ export function AdminPanel({
                   <span>Lost mobile / Authenticator unavailable? Verify via Admin Email OTP</span>
                 </button>
               )}
+              {!isBootstrap && !isDemoMode && authStatus?.mode !== 'env' && (
+                <p className="pt-2 border-t border-[#E4D9C8]/70 text-[11px] text-[#6B5E52] leading-relaxed">
+                  No email access? You can reset your Admin email or password from the server terminal with{' '}
+                  <code className="font-mono-tabular bg-[#FAF7F2] px-1 py-0.5 rounded border border-[#E4D9C8]">
+                    npm run admin:reset
+                  </code>{' '}
+                  (see README).
+                </p>
+              )}
+            </form>
+          )}
+
+          {authView === 'force_setup' && (
+            <form onSubmit={handleForceAdminSetup} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Admin Display Name (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={setupName}
+                  onChange={(e) => setSetupName(e.target.value)}
+                  placeholder="Store Owner"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  New Permanent Admin Email ID *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  type="email"
+                  value={setupEmail}
+                  onChange={(e) => setSetupEmail(e.target.value)}
+                  placeholder="owner@yourdomain.com"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  New Admin Password (min 8 characters) *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={8}
+                  value={setupPassword}
+                  onChange={(e) => setSetupPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#4A3F35] mb-1.5">
+                  Confirm New Password *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={8}
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E4D9C8] rounded-md bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#9A6F26]"
+                />
+              </div>
+
+              <label className="flex items-start gap-2 text-xs text-[#4A3F35] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="mt-0.5 accent-[#7A241D]"
+                />
+                <span>
+                  <strong>Remember me for 1 month</strong>
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 text-sm font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#5E1A15] rounded-md transition-colors cursor-pointer"
+              >
+                {authLoading
+                  ? 'Creating Admin & Deleting Demo...'
+                  : 'Create Admin & Delete demo@demo.com'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSetupToken('');
+                  setSetupPassword('');
+                  setSetupConfirmPassword('');
+                  setAuthError('');
+                  setAuthNotice('');
+                  setAuthView('login');
+                }}
+                className="w-full text-xs font-semibold text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer"
+              >
+                Cancel & Return to Sign In
+              </button>
             </form>
           )}
 

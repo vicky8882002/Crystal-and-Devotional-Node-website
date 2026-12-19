@@ -74,12 +74,15 @@ export interface ExtendedStoreDatabase {
   nextOrderSeq: number;
   adminCredential: {
     email?: string;
+    name?: string;
     salt: string;
     hash: string;
+    isDemo?: boolean;
     totpSecret?: string;
     pendingTotpSecret?: string;
     totpEnabled?: boolean;
     createdAt: string;
+    updatedAt?: string;
   } | null;
   adminUsers: AdminUserRecord[];
   customers: ExtendedCustomerRecord[];
@@ -659,6 +662,72 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     res.json({enabled: true, reviews: items, averageRating: avg, totalCount: items.length});
   });
 
+  app.get('/api/products/:productId/review-eligibility', (req, res) => {
+    const db = loadDatabase();
+    const product = db.products.find(
+      (p) => p.id === req.params.productId || p.slug === req.params.productId,
+    );
+    if (!product) {
+      res.status(404).json({error: 'Product not found.'});
+      return;
+    }
+    if (!db.settings.reviews.enabled) {
+      res.json({
+        enabled: false,
+        loggedIn: false,
+        hasPurchased: false,
+        alreadyReviewed: false,
+        canReview: false,
+        reason: 'Product ratings & reviews are currently disabled.',
+      });
+      return;
+    }
+    const authCustomer = verifyCustomerToken(req);
+    if (!authCustomer) {
+      res.json({
+        enabled: true,
+        loggedIn: false,
+        hasPurchased: false,
+        alreadyReviewed: false,
+        canReview: false,
+        reason: 'Please sign in to your account to review this product.',
+      });
+      return;
+    }
+    const email = authCustomer.email.trim().toLowerCase();
+    const existingReview = db.reviews.find(
+      (r) => r.productId === product.id && r.customerEmail.toLowerCase() === email,
+    );
+    const matchedOrder = db.orders.find(
+      (o) =>
+        o.email &&
+        o.email.toLowerCase() === email &&
+        o.status !== 'cancelled' &&
+        o.status !== 'failed' &&
+        o.items.some((it) => it.productId === product.id),
+    );
+    const customerRecord = db.customers.find(
+      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === email,
+    );
+    const hasPurchased = Boolean(matchedOrder);
+    const alreadyReviewed = Boolean(existingReview);
+    const canReview = hasPurchased && !alreadyReviewed;
+    res.json({
+      enabled: true,
+      loggedIn: true,
+      hasPurchased,
+      alreadyReviewed,
+      canReview,
+      orderNumber: matchedOrder?.orderNumber || '',
+      customerName: customerRecord?.name || matchedOrder?.customerName || '',
+      reason: alreadyReviewed
+        ? 'Your review for this product has already been submitted.'
+        : hasPurchased
+          ? ''
+          : 'You can only review this product after purchasing it.',
+    });
+  });
+
   app.post('/api/reviews', (req, res) => {
     const db = loadDatabase();
     if (!db.settings.reviews.enabled) {
@@ -672,8 +741,9 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       });
       return;
     }
+    const email = String(authCustomer.email || '').trim().toLowerCase();
     const customerRecord = db.customers.find(
-      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === authCustomer.email.toLowerCase(),
+      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === email,
     );
     const body = req.body as {
       productId?: string;
@@ -692,13 +762,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       res.status(404).json({error: 'Product not found.'});
       return;
     }
-    const email = (authCustomer.email || String(body.customerEmail || '')).trim().toLowerCase();
     const comment = String(body.comment || '').trim();
     const title = String(body.title || '').trim().slice(0, 120);
     const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating || 5))));
 
     if (!isValidEmail(email) || !comment) {
-      res.status(400).json({error: 'Valid email address and review comment are required.'});
+      res.status(400).json({error: 'Valid account email and review comment are required.'});
       return;
     }
 
@@ -713,13 +782,17 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       return;
     }
 
-    // Check verified purchase via order email/orderNumber OR email verification token
+    // Strict verified purchase check: must match non-cancelled, non-failed order containing this product
     let matchedOrder: Order | undefined;
     if (body.verificationToken) {
       matchedOrder = db.orders.find(
         (o) =>
           o.reviewVerificationToken === String(body.verificationToken).trim() &&
-          (!o.email || o.email.toLowerCase() === email),
+          o.email &&
+          o.email.toLowerCase() === email &&
+          o.status !== 'cancelled' &&
+          o.status !== 'failed' &&
+          o.items.some((it) => it.productId === product.id),
       );
     }
     if (!matchedOrder) {
@@ -735,10 +808,10 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     }
 
     const verifiedBuyer = Boolean(matchedOrder);
-    if (db.settings.reviews.verifiedBuyersOnly && !verifiedBuyer) {
+    if (!verifiedBuyer) {
       res.status(403).json({
         error:
-          'Verified Purchase Required: Only buyers who purchased this item can submit a review from their Customer Account.',
+          'You can only review a product after logging in and purchasing it.',
       });
       return;
     }
@@ -749,7 +822,7 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
       productName: product.name,
       orderNumber: matchedOrder?.orderNumber,
       customerName: String(
-        body.customerName || customerRecord?.name || matchedOrder?.customerName || 'Verified Devotee',
+        customerRecord?.name || matchedOrder?.customerName || body.customerName || 'Verified Buyer',
       ).trim(),
       customerEmail: email,
       rating,
@@ -3161,6 +3234,12 @@ export function registerExtendedRoutes(ctx: ExtendedRoutesContext): void {
     if (!name || !isValidEmail(email) || password.length < 6) {
       res.status(400).json({
         error: 'Name, valid email address, and password (6+ characters) are required.',
+      });
+      return;
+    }
+    if (email === 'demo@demo.com') {
+      res.status(400).json({
+        error: 'The reserved demo@demo.com email cannot be used for admin accounts.',
       });
       return;
     }

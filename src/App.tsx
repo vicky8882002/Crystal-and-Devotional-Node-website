@@ -1709,6 +1709,7 @@ export default function App() {
             storefrontShipping={storefrontShipping}
             questionsEnabled={reviewsConfig.questionsEnabled !== false}
             multiSellerEnabled={Boolean(multiSellerConfig?.enabled)}
+            customerToken={customerToken}
             onOpenAccount={() => handleNavigateRoute({page: 'account', mode: 'customer'})}
             onNavigateVendor={(vendorSlug) =>
               handleNavigateRoute({page: 'vendor_store', slug: vendorSlug})
@@ -1746,6 +1747,8 @@ export default function App() {
             onSelectVendor={(slug) => handleNavigateRoute({page: 'vendor_store', slug})}
             onOpenDirectory={() => handleNavigateRoute({page: 'vendors'})}
             onBecomeSeller={() => handleNavigateRoute({page: 'account', mode: 'seller'})}
+            customerToken={customerToken}
+            onOpenAccount={() => handleNavigateRoute({page: 'account', mode: 'customer'})}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
           />
         )}

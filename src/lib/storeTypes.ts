@@ -2536,9 +2536,10 @@ export interface CourierEstimate {
 }
 
 export interface AdminAuthStatus {
-  mode: 'env' | 'bootstrap' | 'configured';
+  mode: 'env' | 'bootstrap' | 'demo' | 'configured';
   initialized: boolean;
   hasEmail: boolean;
+  demoActive?: boolean;
   googleEnabled?: boolean;
   googleConfigured?: boolean;
   microsoftEnabled?: boolean;

@@ -51,7 +51,7 @@ Complete full-stack TypeScript e-commerce storefront and CMS-driven Admin Portal
 | `PORT` | Yes | `3000` | HTTP server port (must remain `3000` in AI Studio / Cloud Run preview). |
 | `APP_URL` | Recommended | `http://localhost:3000` | Public HTTPS URL of your live site (e.g. `https://yourstore.com`). Required for OAuth callback redirects and payment webhook verification. |
 | `SESSION_SECRET` | **Yes (Prod)** | Random fallback in dev | Long random string (`openssl rand -hex 32`) used to sign cookies and admin/customer tokens. |
-| `ADMIN_PASSCODE` | **Yes (Prod)** | First-run claim UI if unset | Master admin passcode. If left blank, the portal lets you claim/create the first admin password via UI on first launch; once set in env, `ADMIN_PASSCODE` overrides any claimed fallback. |
+| `ADMIN_PASSCODE` | Optional *(Prod Override)* | First-login `demo@demo.com` / `demo` setup | If left blank, the very first Admin login uses email **`demo@demo.com`** and password **`demo`**, which forces creating a new permanent Admin account and permanently deletes the demo credentials. If `ADMIN_PASSCODE` is set in env, it overrides database login. |
 | `GEMINI_API_KEY` | Optional | — | Needed only if AI features are configured. |
 
 ### B. Email Delivery (Worldwide SMTP & Cloud HTTP APIs)
@@ -124,25 +124,49 @@ Supports **SQLite 3 WAL** (default zero-config), **MySQL 8.0+ / MariaDB 10.4+** 
 
 ## 4. Important Notices for New Users & Store Owners
 
-1. **First-Time Admin Sign-In & Custom Portal URLs**
+1. **First-Time Admin Sign-In (`demo@demo.com` / `demo`), Forced Setup & Custom Portal URLs**
    - Default Admin Portal slug is `/login-admin` (can be customized anytime under **Admin Panel → Security, Roles & 2FA → Portal URL Paths** along with Vendor Portal & Customer Login paths).
+   - **First Login Credentials** *(when `ADMIN_PASSCODE` is not set in `.env`)*:
+     - **Email:** `demo@demo.com`
+     - **Password:** `demo`
+   - As soon as you sign in with `demo@demo.com` / `demo`, the website **forces you to create a new permanent Super Admin account** (new Email ID + strong password of at least 8 characters) before granting access to any Admin Panel feature.
+   - Immediately after your new Admin account is created, the **`demo@demo.com` email and `demo` password are permanently deleted** and can never be used again.
    - Admin, Vendor, and Customer custom URL slugs must each be unique.
    - Login cookies persist for **7 days** by default, or **30 days** when **Remember Me** is checked.
 
-2. **Email Deliverability Checklist (Avoid Spam Folder)**
+2. **Forgot Admin Email or Password (No Email Access) — Terminal Recovery**
+   If you lose both your Admin email/password (or lose access to your email / 2FA app), reset your Super Admin credentials directly from the server terminal:
+   - **Interactive Mode** (prompts for new email, name, password, and 2FA reset):
+     ```bash
+     npm run admin:reset
+     ```
+   - **One-Line Command Mode**:
+     ```bash
+     npm run admin:reset -- --email you@yourdomain.com --password "YourStrongPassword123"
+     ```
+   - **Optional Flags**:
+     - `--name "Store Owner"` — Set the Super Admin display name.
+     - `--disable-2fa` — Turn off Authenticator App 2FA if you lost your phone.
+     - `--list` — Show current admin emails, roles, and 2FA status (never prints passwords).
+     - `--reset-to-demo` — Re-enable the one-time `demo@demo.com` / `demo` first-login setup screen.
+   - **Custom Data Folder**: If you configured `STORE_DATA_DIR`, run with the same environment variable (e.g. `STORE_DATA_DIR=/path/to/data npm run admin:reset`).
+   - **Important**: If `ADMIN_PASSCODE` is set in `.env` or your host's Secrets panel, it overrides the database login — update or remove `ADMIN_PASSCODE` there as well.
+
+3. **Email Deliverability Checklist (Avoid Spam Folder)**
    - **Never use a free `@gmail.com` From Email** when sending through SendGrid, Resend, Brevo, AWS SES, or Mailgun — modern DMARC policies (Gmail/Yahoo 2024+ requirements) will reject unauthenticated `@gmail.com` mail. Send from an address on **your own verified domain** (e.g. `orders@yourdomain.com`).
    - Add **SPF**, **DKIM**, and **DMARC** TXT/CNAME records provided by your email vendor in your domain DNS.
    - Always test delivery using **Admin Panel → Notifications & Email → Send Test** after saving settings.
 
-3. **Data Storage, Readable JSON/CSV Backups & GitHub Sync**
+4. **Data Storage, Readable JSON/CSV Backups & GitHub Sync**
    - Storefront catalog, orders, CMS pages, multi-seller ledger, theme presets, reviews, and website settings persist across **`store.json`**, **`store.db` (SQLite WAL)**, optional **MySQL / PostgreSQL**, and automatic readable **`backups/latest_settings_backup.json`** & **`backups/latest_settings_backup.csv`**.
    - Download or restore any `.json` / `.csv` backup anytime under **Admin Panel → Download PHP Website + MySQL Database**.
 
-4. **Website Name, Tagline, Logo & Theme Overrides**
+5. **Website Name, Tagline, Logo & Theme Overrides**
    - Edit **Website Name** and **Website Tagline** under **Admin Panel → Homepage Banners, Categories & Testimonials** (clearing the tagline removes tagline text everywhere).
    - Enable **Replace Logo Text with Image Logo Only** to hide header text and render just your custom image logo with adjustable height, max width, and 4-side padding.
 
-5. **Security Best Practices**
-   - Change `SESSION_SECRET` and `ADMIN_PASSCODE` before going live on a public domain.
+6. **Security Best Practices**
+   - Set a strong `SESSION_SECRET` before going live on a public domain.
+   - Complete the forced Admin account replacement immediately after first launch (removing `demo@demo.com` / `demo`).
    - Never share `.env` files, `SMTP_PASS`, or payment gateway secrets in screenshots, support tickets, or Git commits.
    - Restrict Admin SSO access to trusted admin emails under **Security, Roles & 2FA**.

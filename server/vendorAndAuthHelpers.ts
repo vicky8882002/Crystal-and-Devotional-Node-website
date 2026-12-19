@@ -370,6 +370,36 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
     return (db.vendors || []).find((v) => v.id === payload.sub) || null;
   }
 
+  function verifyCustomerAuth(req: Request): {sub: string; email: string} | null {
+    const {token, fromCookie} = extractBearerOrCookieToken(req, CUSTOMER_COOKIE_NAME);
+    if (!token) return null;
+    if (fromCookie && !isCookieAuthMutationAllowed(req)) return null;
+    const payload = verifyTokenPayload(token, 'customer');
+    if (!payload) return null;
+    return {sub: payload.sub, email: payload.email};
+  }
+
+  function findVerifiedVendorOrder(
+    db: ExtendedStoreDatabase,
+    vendorId: string,
+    customerEmail: string,
+    orderNo?: string,
+  ): Order | undefined {
+    return db.orders.find(
+      (o) =>
+        o.email &&
+        o.email.toLowerCase() === customerEmail &&
+        o.status !== 'cancelled' &&
+        o.status !== 'failed' &&
+        (!orderNo || o.orderNumber.toUpperCase() === orderNo) &&
+        ((o.vendorSplits || []).some((sp) => sp.vendorId === vendorId) ||
+          (o.items || []).some((it) => {
+            const p = db.products.find((prod) => prod.id === it.productId);
+            return p?.vendorId === vendorId;
+          })),
+    );
+  }
+
   // Public Newsletter Subscription
   app.post('/api/newsletter', (req, res) => {
     const body = req.body as {email?: unknown; source?: unknown};
@@ -505,7 +535,53 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
     });
   });
 
-  // Buyer Submits Seller Review (Shipping Speed + Seller Service separately from product)
+  // Check if logged-in customer is eligible to review this seller
+  app.get('/api/vendors/:id/review-eligibility', (req, res) => {
+    const db = loadDatabase();
+    const vendor = (db.vendors || []).find(
+      (v) => v.id === req.params.id || v.slug === req.params.id,
+    );
+    if (!vendor) {
+      res.status(404).json({error: 'Seller not found.'});
+      return;
+    }
+    const authCustomer = verifyCustomerAuth(req);
+    if (!authCustomer) {
+      res.json({
+        loggedIn: false,
+        hasPurchased: false,
+        alreadyReviewed: false,
+        canReview: false,
+        reason: 'Please sign in to your account to rate this seller.',
+      });
+      return;
+    }
+    const customerEmail = authCustomer.email.trim().toLowerCase();
+    const existing = (db.sellerReviews || []).find(
+      (r) => r.vendorId === vendor.id && r.customerEmail.toLowerCase() === customerEmail,
+    );
+    const matchedOrder = findVerifiedVendorOrder(db, vendor.id, customerEmail);
+    const customerRecord = db.customers.find(
+      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === customerEmail,
+    );
+    const hasPurchased = Boolean(matchedOrder);
+    const alreadyReviewed = Boolean(existing);
+    res.json({
+      loggedIn: true,
+      hasPurchased,
+      alreadyReviewed,
+      canReview: hasPurchased && !alreadyReviewed,
+      orderNumber: matchedOrder?.orderNumber || '',
+      customerName: customerRecord?.name || matchedOrder?.customerName || '',
+      reason: alreadyReviewed
+        ? 'You have already submitted a review for this seller.'
+        : hasPurchased
+          ? ''
+          : 'You can only rate this seller after purchasing one of their products.',
+    });
+  });
+
+  // Buyer Submits Seller Review (Requires Login + Verified Purchase of Seller's Product)
   app.post('/api/vendors/:id/reviews', (req, res) => {
     const db = loadDatabase();
     const vendor = (db.vendors || []).find(
@@ -515,6 +591,17 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
       res.status(404).json({error: 'Seller not found.'});
       return;
     }
+    const authCustomer = verifyCustomerAuth(req);
+    if (!authCustomer) {
+      res.status(401).json({
+        error: 'Please sign in to your Customer Account to submit a seller review.',
+      });
+      return;
+    }
+    const customerEmail = String(authCustomer.email || '').trim().toLowerCase();
+    const customerRecord = db.customers.find(
+      (c) => c.id === authCustomer.sub || c.email.toLowerCase() === customerEmail,
+    );
     const body = req.body as {
       customerName?: unknown;
       customerEmail?: unknown;
@@ -523,35 +610,50 @@ export function registerVendorAndNewsletterRoutes(ctx: VendorRoutesContext): voi
       serviceRating?: unknown;
       comment?: unknown;
     };
-    const customerName = String(body.customerName || '').trim().slice(0, 80);
-    const customerEmail = String(body.customerEmail || '').trim().toLowerCase();
     const comment = String(body.comment || '').trim().slice(0, 1200);
     const shippingRating = Math.max(1, Math.min(5, Math.round(Number(body.shippingRating || 5))));
     const serviceRating = Math.max(1, Math.min(5, Math.round(Number(body.serviceRating || 5))));
-    if (!customerName || !isValidEmail(customerEmail) || !comment) {
-      res.status(400).json({error: 'Name, valid email address, and review feedback are required.'});
+    if (!isValidEmail(customerEmail) || !comment) {
+      res.status(400).json({error: 'Valid account email and review feedback are required.'});
+      return;
+    }
+
+    const duplicate = (db.sellerReviews || []).find(
+      (r) => r.vendorId === vendor.id && r.customerEmail.toLowerCase() === customerEmail,
+    );
+    if (duplicate) {
+      res.status(409).json({
+        error: 'You have already submitted a review for this seller.',
+      });
       return;
     }
 
     const orderNo = String(body.orderNumber || '').trim().toUpperCase();
-    const matchedOrder = db.orders.find(
-      (o) =>
-        o.email?.toLowerCase() === customerEmail &&
-        (!orderNo || o.orderNumber.toUpperCase() === orderNo) &&
-        (o.vendorSplits || []).some((sp) => sp.vendorId === vendor.id),
-    );
+    const matchedOrder = findVerifiedVendorOrder(db, vendor.id, customerEmail, orderNo || undefined);
+    if (!matchedOrder) {
+      res.status(403).json({
+        error: 'You can only rate a seller after logging in and purchasing one of their products.',
+      });
+      return;
+    }
+
+    const customerName = String(
+      customerRecord?.name || matchedOrder.customerName || body.customerName || 'Verified Buyer',
+    )
+      .trim()
+      .slice(0, 80);
 
     const rev: SellerReview = {
       id: `srev-${crypto.randomUUID().slice(0, 8)}`,
       vendorId: vendor.id,
       vendorName: vendor.storeName,
-      orderNumber: matchedOrder?.orderNumber || (orderNo || undefined),
+      orderNumber: matchedOrder.orderNumber,
       customerName,
       customerEmail,
       shippingRating,
       serviceRating,
       comment,
-      verifiedBuyer: Boolean(matchedOrder),
+      verifiedBuyer: true,
       status: 'published',
       createdAt: new Date().toISOString(),
     };

@@ -128,6 +128,7 @@ interface ProductDetailViewProps {
   storefrontShipping?: StorefrontShippingDisplayConfig;
   questionsEnabled?: boolean;
   multiSellerEnabled?: boolean;
+  customerToken?: string;
   onOpenAccount?: () => void;
   onNavigateVendor?: (slug: string) => void;
   onChangeCurrency: (c: CurrencyCode) => void;
@@ -165,6 +166,7 @@ export function ProductDetailView({
   storefrontShipping,
   questionsEnabled,
   multiSellerEnabled = false,
+  customerToken = '',
   onOpenAccount,
   onNavigateVendor,
   onChangeCurrency,
@@ -247,8 +249,6 @@ export function ProductDetailView({
   const [inqSuccess, setInqSuccess] = useState('');
   const [inqErr, setInqErr] = useState('');
   const [sRevOpen, setSRevOpen] = useState(false);
-  const [sRevName, setSRevName] = useState('');
-  const [sRevEmail, setSRevEmail] = useState('');
   const [sRevOrderNo, setSRevOrderNo] = useState('');
   const [sRevShipRating, setSRevShipRating] = useState(5);
   const [sRevServRating, setSRevServRating] = useState(5);
@@ -256,6 +256,23 @@ export function ProductDetailView({
   const [sRevSubmitting, setSRevSubmitting] = useState(false);
   const [sRevSuccess, setSRevSuccess] = useState('');
   const [sRevErr, setSRevErr] = useState('');
+  const [reviewEligibility, setReviewEligibility] = useState<{
+    enabled: boolean;
+    loggedIn: boolean;
+    hasPurchased: boolean;
+    alreadyReviewed: boolean;
+    canReview: boolean;
+    orderNumber?: string;
+    reason?: string;
+  } | null>(null);
+  const [sellerReviewEligibility, setSellerReviewEligibility] = useState<{
+    loggedIn: boolean;
+    hasPurchased: boolean;
+    alreadyReviewed: boolean;
+    canReview: boolean;
+    orderNumber?: string;
+    reason?: string;
+  } | null>(null);
 
   const pdpStyle = getProductPageStylePreset(product.productPageStyleId || productPageStyleId);
   const descStyle = getProductDescriptionStylePreset(
@@ -558,6 +575,66 @@ export function ProductDetailView({
     };
   }, [product.id, reviewsConfig.enabled]);
 
+  // Check customer login & purchase eligibility for product review
+  useEffect(() => {
+    if (!reviewsConfig.enabled) {
+      setReviewEligibility({
+        enabled: false,
+        loggedIn: false,
+        hasPurchased: false,
+        alreadyReviewed: false,
+        canReview: false,
+      });
+      return;
+    }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
+    fetch(`/api/products/${encodeURIComponent(product.id)}/review-eligibility`, {
+      credentials: 'include',
+      headers,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setReviewEligibility(data);
+      })
+      .catch(() => {
+        if (!cancelled) setReviewEligibility(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [product.id, customerToken, reviewsConfig.enabled]);
+
+  // Check customer login & purchase eligibility for seller review
+  useEffect(() => {
+    const vid = productVendor?.id;
+    if (!vid) {
+      setSellerReviewEligibility(null);
+      return;
+    }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
+    fetch(`/api/vendors/${encodeURIComponent(vid)}/review-eligibility`, {
+      credentials: 'include',
+      headers,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setSellerReviewEligibility(data);
+          if (data.orderNumber) setSRevOrderNo(String(data.orderNumber));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSellerReviewEligibility(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [productVendor?.id, customerToken]);
+
   // Load Product Q&A, Sold By Seller Info, Shared Catalog Offers, and Seller Reviews
   useEffect(() => {
     let cancelled = false;
@@ -831,13 +908,14 @@ export function ProductDetailView({
     setSRevSuccess('');
     setSRevSubmitting(true);
     try {
+      const headers: Record<string, string> = {'Content-Type': 'application/json'};
+      if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
       const res = await fetch(`/api/vendors/${encodeURIComponent(productVendor.id)}/reviews`, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
-          customerName: sRevName,
-          customerEmail: sRevEmail,
-          orderNumber: sRevOrderNo,
+          orderNumber: sRevOrderNo || undefined,
           shippingRating: sRevShipRating,
           serviceRating: sRevServRating,
           comment: sRevComment,
@@ -846,10 +924,25 @@ export function ProductDetailView({
       const data = (await res.json()) as {review?: SellerReview; error?: string};
       if (!res.ok) {
         setSRevErr(data.error || 'Could not submit seller review.');
+        if (res.status === 409) {
+          setSellerReviewEligibility((prev) =>
+            prev ? {...prev, alreadyReviewed: true, canReview: false} : prev,
+          );
+        }
         return;
       }
-      setSRevSuccess('Thank you! Your seller rating has been published.');
+      setSRevSuccess('Thank you! Your verified seller rating has been published.');
       setSRevComment('');
+      setSellerReviewEligibility((prev) =>
+        prev
+          ? {
+              ...prev,
+              alreadyReviewed: true,
+              canReview: false,
+              reason: 'You have already submitted a review for this seller.',
+            }
+          : prev,
+      );
       if (data.review) {
         setSellerReviews((prev) => [data.review!, ...prev]);
       }
@@ -2373,84 +2466,90 @@ export function ProductDetailView({
                   )}
 
                   {sRevOpen && productVendor && (
-                    <form
-                      onSubmit={handleSellerReviewSubmit}
+                    <div
                       style={{backgroundColor: pdpPal.bg, borderColor: pdpPal.border}}
                       className="border rounded-lg p-3 space-y-2 text-xs"
                     >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                          required
-                          type="text"
-                          value={sRevName}
-                          onChange={(e) => setSRevName(e.target.value)}
-                          placeholder="Your Name *"
-                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                          className="px-2.5 py-1.5 border rounded"
-                        />
-                        <input
-                          required
-                          type="email"
-                          value={sRevEmail}
-                          onChange={(e) => setSRevEmail(e.target.value)}
-                          placeholder="Order Email *"
-                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                          className="px-2.5 py-1.5 border rounded"
-                        />
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          value={sRevOrderNo}
-                          onChange={(e) => setSRevOrderNo(e.target.value)}
-                          placeholder="Order # (Optional)"
-                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                          className="px-2.5 py-1.5 border rounded font-mono-tabular"
-                        />
-                        <select
-                          value={sRevShipRating}
-                          onChange={(e) => setSRevShipRating(Number(e.target.value))}
-                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                          className="px-2 py-1.5 border rounded"
-                        >
-                          {[5, 4, 3, 2, 1].map((n) => (
-                            <option key={n} value={n}>
-                              Shipping: {n} ★
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={sRevServRating}
-                          onChange={(e) => setSRevServRating(Number(e.target.value))}
-                          style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                          className="px-2 py-1.5 border rounded"
-                        >
-                          {[5, 4, 3, 2, 1].map((n) => (
-                            <option key={n} value={n}>
-                              Service: {n} ★
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <textarea
-                        required
-                        rows={2}
-                        value={sRevComment}
-                        onChange={(e) => setSRevComment(e.target.value)}
-                        placeholder="Comment on packaging, dispatch speed & seller support..."
-                        style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
-                        className="w-full px-2.5 py-1.5 border rounded"
-                      />
-                      {sRevSuccess && <p className="text-[11px] text-[#2E6F40] font-medium">{sRevSuccess}</p>}
-                      {sRevErr && <p className="text-[11px] text-[#DC2626] font-medium">{sRevErr}</p>}
-                      <button
-                        type="submit"
-                        disabled={sRevSubmitting}
-                        className="store-btn-primary px-3 py-1.5 text-[11px] font-semibold rounded cursor-pointer"
-                      >
-                        {sRevSubmitting ? 'Publishing...' : 'Submit Seller Rating'}
-                      </button>
-                    </form>
+                      {!sellerReviewEligibility?.loggedIn ? (
+                        <div className="space-y-2">
+                          <p style={{color: pdpPal.muted}} className="leading-relaxed">
+                            Please log in to your account and purchase from this seller to leave a seller rating.
+                          </p>
+                          {onOpenAccount && (
+                            <button
+                              type="button"
+                              onClick={onOpenAccount}
+                              className="store-btn-primary px-3 py-1.5 text-[11px] font-semibold rounded cursor-pointer"
+                            >
+                              Sign In to Rate Seller
+                            </button>
+                          )}
+                        </div>
+                      ) : sellerReviewEligibility.alreadyReviewed ? (
+                        <p className="text-[11px] text-[#2E6F40] font-medium">
+                          {sRevSuccess || 'You have already submitted a verified review for this seller.'}
+                        </p>
+                      ) : !sellerReviewEligibility.hasPurchased ? (
+                        <p style={{color: pdpPal.muted}} className="leading-relaxed">
+                          Verified purchase required: you can rate this seller only after purchasing one of their products.
+                        </p>
+                      ) : (
+                        <form onSubmit={handleSellerReviewSubmit} className="space-y-2">
+                          {sellerReviewEligibility.orderNumber && (
+                            <p style={{color: pdpPal.muted}} className="text-[11px]">
+                              Verified Order:{' '}
+                              <span className="font-mono-tabular font-semibold" style={{color: pdpPal.text}}>
+                                {sellerReviewEligibility.orderNumber}
+                              </span>
+                            </p>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <select
+                              value={sRevShipRating}
+                              onChange={(e) => setSRevShipRating(Number(e.target.value))}
+                              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                              className="px-2 py-1.5 border rounded"
+                            >
+                              {[5, 4, 3, 2, 1].map((n) => (
+                                <option key={n} value={n}>
+                                  Shipping: {n} ★
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={sRevServRating}
+                              onChange={(e) => setSRevServRating(Number(e.target.value))}
+                              style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                              className="px-2 py-1.5 border rounded"
+                            >
+                              {[5, 4, 3, 2, 1].map((n) => (
+                                <option key={n} value={n}>
+                                  Service: {n} ★
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <textarea
+                            required
+                            rows={2}
+                            value={sRevComment}
+                            onChange={(e) => setSRevComment(e.target.value)}
+                            placeholder="Comment on packaging, dispatch speed & seller support..."
+                            style={{backgroundColor: pdpPal.surface, borderColor: pdpPal.border, color: pdpPal.text}}
+                            className="w-full px-2.5 py-1.5 border rounded"
+                          />
+                          {sRevSuccess && <p className="text-[11px] text-[#2E6F40] font-medium">{sRevSuccess}</p>}
+                          {sRevErr && <p className="text-[11px] text-[#DC2626] font-medium">{sRevErr}</p>}
+                          <button
+                            type="submit"
+                            disabled={sRevSubmitting}
+                            className="store-btn-primary px-3 py-1.5 text-[11px] font-semibold rounded cursor-pointer"
+                          >
+                            {sRevSubmitting ? 'Publishing...' : 'Submit Seller Rating'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   )}
 
                   {sellerReviews.length === 0 ? (
@@ -3175,20 +3274,50 @@ export function ProductDetailView({
                   <ShieldCheck className="w-5 h-5" style={{color: rPal.accent}} />
                   <h3 className="font-display text-xl font-semibold">Write a Verified Review</h3>
                 </div>
-                <p style={{color: rPal.muted}} className="text-xs leading-relaxed">
-                  To ensure authentic feedback and prevent duplicate submissions, reviews are submitted
-                  directly inside your logged-in <strong>Customer Account → Product Reviews</strong>{' '}
-                  section (or via your post-delivery review email link). Once submitted, your verified
-                  review cannot be edited.
-                </p>
-                {onOpenAccount && (
-                  <button
-                    type="button"
-                    onClick={onOpenAccount}
-                    className="store-btn-primary w-full py-2.5 text-xs font-semibold transition-all cursor-pointer"
-                  >
-                    Open My Account to Write Review
-                  </button>
+                {reviewEligibility?.loggedIn ? (
+                  reviewEligibility.alreadyReviewed ? (
+                    <p className="text-xs font-medium text-[#2E6F40] leading-relaxed">
+                      Thank you — your verified review for this product has already been submitted.
+                    </p>
+                  ) : reviewEligibility.hasPurchased ? (
+                    <>
+                      <p style={{color: rPal.muted}} className="text-xs leading-relaxed">
+                        Verified purchase detected
+                        {reviewEligibility.orderNumber ? ` (Order ${reviewEligibility.orderNumber})` : ''}. Submit your
+                        one-time review from <strong>Customer Account → Product Reviews</strong>.
+                      </p>
+                      {onOpenAccount && (
+                        <button
+                          type="button"
+                          onClick={onOpenAccount}
+                          className="store-btn-primary w-full py-2.5 text-xs font-semibold transition-all cursor-pointer"
+                        >
+                          Write My Verified Review
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <p style={{color: rPal.muted}} className="text-xs leading-relaxed">
+                      Only customers who have purchased this product can write a review. Purchase this item first, then return to{' '}
+                      <strong>Customer Account → Product Reviews</strong>.
+                    </p>
+                  )
+                ) : (
+                  <>
+                    <p style={{color: rPal.muted}} className="text-xs leading-relaxed">
+                      You can only write a review after <strong>logging in</strong> and <strong>purchasing this product</strong>.
+                      Reviews are submitted inside <strong>Customer Account → Product Reviews</strong> and cannot be edited once submitted.
+                    </p>
+                    {onOpenAccount && (
+                      <button
+                        type="button"
+                        onClick={onOpenAccount}
+                        className="store-btn-primary w-full py-2.5 text-xs font-semibold transition-all cursor-pointer"
+                      >
+                        Sign In to Review
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

@@ -253,14 +253,32 @@ function getSessionSecret(): string {
   return process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET;
 }
 
+const DEFAULT_DEMO_ADMIN_EMAIL = 'demo@demo.com';
+
 interface AdminCredential {
   email?: string;
+  name?: string;
   salt: string;
   hash: string;
+  isDemo?: boolean;
   totpSecret?: string;
   pendingTotpSecret?: string;
   totpEnabled?: boolean;
   createdAt: string;
+  updatedAt?: string;
+}
+
+function createDemoAdminCredential(): AdminCredential {
+  const {salt, hash} = hashPassword('demo');
+  return {
+    email: DEFAULT_DEMO_ADMIN_EMAIL,
+    name: 'Demo Setup Admin',
+    salt,
+    hash,
+    isDemo: true,
+    totpEnabled: false,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 type CustomerRecord = ExtendedCustomerRecord;
@@ -2523,7 +2541,12 @@ function loadDatabase(): StoreDatabase {
           Array.isArray(recovered.orders) && recovered.orders.length > 0
             ? 1001 + recovered.orders.length
             : 1001,
-        adminCredential: null,
+        adminCredential:
+          Array.isArray(recovered.adminUsers) && recovered.adminUsers.length > 0
+            ? null
+            : (process.env.ADMIN_PASSCODE || '').trim()
+              ? null
+              : createDemoAdminCredential(),
         adminUsers: Array.isArray(recovered.adminUsers)
           ? (recovered.adminUsers as AdminUserRecord[])
           : [],
@@ -2568,7 +2591,9 @@ function loadDatabase(): StoreDatabase {
       products: DEFAULT_PRODUCTS,
       orders: [],
       nextOrderSeq: 1001,
-      adminCredential: null,
+      adminCredential: (process.env.ADMIN_PASSCODE || '').trim()
+        ? null
+        : createDemoAdminCredential(),
       adminUsers: [],
       customers: [],
       vendors: [],
@@ -2598,12 +2623,29 @@ function loadDatabase(): StoreDatabase {
   }
   const raw = fs.readFileSync(STORE_FILE, 'utf8');
   const parsed = JSON.parse(raw) as Partial<StoreDatabase>;
+  const loadedAdminUsers = Array.isArray(parsed.adminUsers) ? parsed.adminUsers : [];
+  let loadedAdminCred: AdminCredential | null = parsed.adminCredential ?? null;
+  if (
+    !loadedAdminCred &&
+    loadedAdminUsers.length === 0 &&
+    !(process.env.ADMIN_PASSCODE || '').trim()
+  ) {
+    loadedAdminCred = createDemoAdminCredential();
+    try {
+      const updatedRaw = {...parsed, adminCredential: loadedAdminCred};
+      const tmpFile = `${STORE_FILE}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(updatedRaw, null, 2), 'utf8');
+      fs.renameSync(tmpFile, STORE_FILE);
+    } catch {
+      // ignore if read-only
+    }
+  }
   return {
     products: hydrateProducts(parsed.products),
     orders: Array.isArray(parsed.orders) ? parsed.orders : [],
     nextOrderSeq: typeof parsed.nextOrderSeq === 'number' ? parsed.nextOrderSeq : 1001,
-    adminCredential: parsed.adminCredential ?? null,
-    adminUsers: Array.isArray(parsed.adminUsers) ? parsed.adminUsers : [],
+    adminCredential: loadedAdminCred,
+    adminUsers: loadedAdminUsers,
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
     vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
     vendorPayouts: Array.isArray(parsed.vendorPayouts) ? parsed.vendorPayouts : [],
@@ -3975,7 +4017,7 @@ async function buildTotpSetupPayload(
 }
 
 function signActionToken(
-  kind: 'totp_challenge' | 'totp_recovery' | 'oauth_state',
+  kind: 'totp_challenge' | 'totp_recovery' | 'oauth_state' | 'admin_setup',
   data: Record<string, string>,
   ttlMs = 10 * 60 * 1000,
 ): string {
@@ -3987,7 +4029,7 @@ function signActionToken(
 
 function verifyActionToken(
   token: string,
-  expectedKind: 'totp_challenge' | 'totp_recovery' | 'oauth_state',
+  expectedKind: 'totp_challenge' | 'totp_recovery' | 'oauth_state' | 'admin_setup',
 ): Record<string, string> | null {
   const parts = String(token || '').split('.');
   if (parts.length !== 2) return null;
@@ -5745,6 +5787,15 @@ async function startServer() {
       const verifiedName = profile.name;
 
       if (role === 'admin') {
+        if (db.adminCredential?.isDemo && !(process.env.ADMIN_PASSCODE || '').trim()) {
+          renderPopupReply({
+            type: 'OAUTH_AUTH_ERROR',
+            provider,
+            role: 'admin',
+            error: 'Complete first-time admin setup using demo@demo.com before using Admin SSO.',
+          });
+          return;
+        }
         const primaryAdminEmail = (db.adminCredential?.email || '').trim().toLowerCase();
         const allowedList = db.settings.auth.allowedAdminEmails.map((e) => e.toLowerCase());
         const matchedSubAdmin = (db.adminUsers || []).find(
@@ -7441,8 +7492,20 @@ async function startServer() {
       res.json({
         mode: 'env',
         initialized: true,
+        demoActive: false,
         hasEmail: Boolean(db.adminCredential?.email),
         ...commonFlags,
+      });
+      return;
+    }
+    if (db.adminCredential?.isDemo) {
+      res.json({
+        mode: 'demo',
+        initialized: true,
+        demoActive: true,
+        hasEmail: true,
+        ...commonFlags,
+        allowAdminSso: false,
       });
       return;
     }
@@ -7450,12 +7513,13 @@ async function startServer() {
       res.json({
         mode: 'configured',
         initialized: true,
+        demoActive: false,
         hasEmail: Boolean(db.adminCredential.email),
         ...commonFlags,
       });
       return;
     }
-    res.json({mode: 'bootstrap', initialized: false, hasEmail: false, ...commonFlags});
+    res.json({mode: 'bootstrap', initialized: false, demoActive: false, hasEmail: false, ...commonFlags});
   });
 
   app.post('/api/admin/bootstrap', (req, res) => {
@@ -7465,6 +7529,12 @@ async function startServer() {
       return;
     }
     const db = loadDatabase();
+    if (db.adminCredential?.isDemo) {
+      res.status(403).json({
+        error: 'Sign in with demo@demo.com and password demo first to create your permanent admin account.',
+      });
+      return;
+    }
     if (db.adminCredential) {
       res.status(403).json({error: 'Admin account has already been claimed.'});
       return;
@@ -7475,19 +7545,21 @@ async function startServer() {
       .toLowerCase();
     const password = String(body.password ?? body.passcode ?? '').trim();
 
-    if (!isValidEmail(email)) {
-      res.status(400).json({error: 'Please enter a valid Admin Email ID.'});
+    if (!isValidEmail(email) || email === DEFAULT_DEMO_ADMIN_EMAIL) {
+      res.status(400).json({error: 'Please enter a valid Admin Email ID (cannot be demo@demo.com).'});
       return;
     }
-    if (password.length < 6) {
-      res.status(400).json({error: 'Choose an admin password of at least 6 characters.'});
+    if (password.length < 8 || password.toLowerCase() === 'demo') {
+      res.status(400).json({error: 'Choose a strong admin password of at least 8 characters.'});
       return;
     }
     const {salt, hash} = hashPassword(password);
     db.adminCredential = {
       email,
+      name: 'Super Admin',
       salt,
       hash,
+      isDemo: false,
       totpEnabled: false,
       createdAt: new Date().toISOString(),
     };
@@ -7495,6 +7567,96 @@ async function startServer() {
     const adminToken = signToken('admin', 'admin', email, 'super_admin', Boolean((req.body as {rememberMe?: unknown}).rememberMe));
     setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, (req.body as {rememberMe?: unknown}).rememberMe);
     res.json({token: adminToken, email});
+  });
+
+  app.post('/api/admin/complete-initial-setup', (req, res) => {
+    const envPass = (process.env.ADMIN_PASSCODE || '').trim();
+    if (envPass) {
+      res.status(403).json({error: 'Admin passcode is managed by environment secrets.'});
+      return;
+    }
+    const body = req.body as {
+      setupToken?: unknown;
+      name?: unknown;
+      email?: unknown;
+      password?: unknown;
+      confirmPassword?: unknown;
+      rememberMe?: unknown;
+    };
+    const verifiedSetup = verifyActionToken(String(body.setupToken || ''), 'admin_setup');
+    if (!verifiedSetup || verifiedSetup.role !== 'admin') {
+      res.status(401).json({error: 'Setup session expired. Please sign in with demo@demo.com again.'});
+      return;
+    }
+    const db = loadDatabase();
+    if (!db.adminCredential?.isDemo) {
+      res.status(403).json({
+        error: 'Initial admin setup is already complete and the demo account has been permanently deleted.',
+      });
+      return;
+    }
+    const email = String(body.email || '')
+      .trim()
+      .toLowerCase();
+    const password = String(body.password || '');
+    const confirmPassword =
+      typeof body.confirmPassword === 'string' ? body.confirmPassword : password;
+    const name = String(body.name || '').trim().slice(0, 80) || 'Super Admin';
+    const rememberMe = Boolean(body.rememberMe);
+
+    if (!isValidEmail(email)) {
+      res.status(400).json({error: 'Please enter a valid Admin Email ID.'});
+      return;
+    }
+    if (email === DEFAULT_DEMO_ADMIN_EMAIL) {
+      res.status(400).json({
+        error: 'You must replace demo@demo.com with your own real Admin Email ID.',
+      });
+      return;
+    }
+    if (password.trim().length < 8) {
+      res.status(400).json({error: 'New admin password must be at least 8 characters long.'});
+      return;
+    }
+    if (password.trim().toLowerCase() === 'demo') {
+      res.status(400).json({error: 'You cannot reuse the default demo password.'});
+      return;
+    }
+    if (password !== confirmPassword) {
+      res.status(400).json({error: 'Password and confirm password do not match.'});
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const {salt, hash} = hashPassword(password);
+    // Permanently replace & delete the demo account credentials
+    db.adminCredential = {
+      email,
+      name,
+      salt,
+      hash,
+      isDemo: false,
+      totpEnabled: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.adminUsers = (db.adminUsers || []).filter(
+      (u) => u.email.toLowerCase() !== DEFAULT_DEMO_ADMIN_EMAIL,
+    );
+    db.resetCodes = (db.resetCodes || []).filter(
+      (r) => !(r.role === 'admin' && r.email.toLowerCase() === DEFAULT_DEMO_ADMIN_EMAIL),
+    );
+    saveDatabase(db);
+
+    const adminToken = signToken('admin', 'admin', email, 'super_admin', rememberMe);
+    setAuthSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, rememberMe);
+    res.json({
+      token: adminToken,
+      email,
+      name,
+      role: 'super_admin',
+      demoDeleted: true,
+    });
   });
 
   app.post('/api/admin/login', (req, res) => {
@@ -7567,12 +7729,37 @@ async function startServer() {
       return;
     }
 
-    if (db.adminCredential.email && email && db.adminCredential.email !== email) {
+    if (db.adminCredential.email && email && db.adminCredential.email.toLowerCase() !== email) {
       res.status(401).json({error: 'Incorrect admin email ID or password.'});
+      return;
+    }
+    if (db.adminCredential.isDemo && !email) {
+      res.status(400).json({error: 'Admin Email ID is required.'});
       return;
     }
     if (!verifyPassword(password, db.adminCredential)) {
       res.status(401).json({error: 'Incorrect admin email ID or password.'});
+      return;
+    }
+
+    // Force permanent admin creation before granting Admin Panel access on first demo login
+    if (db.adminCredential.isDemo) {
+      const setupToken = signActionToken(
+        'admin_setup',
+        {
+          role: 'admin',
+          sub: 'demo-setup',
+          email: DEFAULT_DEMO_ADMIN_EMAIL,
+        },
+        30 * 60 * 1000,
+      );
+      res.json({
+        requiresSetup: true,
+        setupToken,
+        email: DEFAULT_DEMO_ADMIN_EMAIL,
+        message:
+          'First-time demo login verified. Create your permanent Admin account now — the demo login will be permanently deleted right after.',
+      });
       return;
     }
 
@@ -7607,7 +7794,7 @@ async function startServer() {
       token,
       email: db.adminCredential.email || email,
       role: 'super_admin',
-      name: 'Super Admin',
+      name: db.adminCredential.name || 'Super Admin',
     });
   });
 
@@ -7667,7 +7854,7 @@ async function startServer() {
       token,
       email: payload.email || db.adminCredential?.email || '',
       role: 'super_admin',
-      name: 'Super Admin',
+      name: db.adminCredential?.name || 'Super Admin',
     });
   });
 
@@ -7728,6 +7915,12 @@ async function startServer() {
     }
 
     const db = loadDatabase();
+    if (db.adminCredential?.isDemo) {
+      res.status(403).json({
+        error: 'Password reset is unavailable on the temporary demo login. Sign in with demo@demo.com and password demo to create your permanent admin account.',
+      });
+      return;
+    }
     const storedEmail = db.adminCredential?.email?.toLowerCase();
     if (storedEmail && storedEmail === email) {
       const otp = String(crypto.randomInt(100000, 999999));

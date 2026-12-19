@@ -58,6 +58,8 @@ interface VendorStorefrontPageProps {
   onSelectVendor: (slug: string) => void;
   onOpenDirectory: () => void;
   onBecomeSeller: () => void;
+  customerToken?: string;
+  onOpenAccount?: () => void;
   onBackHome: () => void;
 }
 
@@ -71,6 +73,8 @@ export function VendorStorefrontPage({
   onSelectVendor,
   onOpenDirectory,
   onBecomeSeller,
+  customerToken = '',
+  onOpenAccount,
   onBackHome,
 }: VendorStorefrontPageProps) {
   const [directoryLoading, setDirectoryLoading] = useState(false);
@@ -85,8 +89,6 @@ export function VendorStorefrontPage({
   const [activeTab, setActiveTab] = useState<'catalog' | 'reviews' | 'contact'>('catalog');
 
   // Seller Review Form
-  const [revName, setRevName] = useState('');
-  const [revEmail, setRevEmail] = useState('');
   const [revOrderNo, setRevOrderNo] = useState('');
   const [shipRating, setShipRating] = useState(5);
   const [servRating, setServRating] = useState(5);
@@ -94,6 +96,14 @@ export function VendorStorefrontPage({
   const [revBusy, setRevBusy] = useState(false);
   const [revMsg, setRevMsg] = useState('');
   const [revErr, setRevErr] = useState('');
+  const [sellerEligibility, setSellerEligibility] = useState<{
+    loggedIn: boolean;
+    hasPurchased: boolean;
+    alreadyReviewed: boolean;
+    canReview: boolean;
+    orderNumber?: string;
+    reason?: string;
+  } | null>(null);
 
   // Ask Seller Inquiry Form
   const [inqName, setInqName] = useState('');
@@ -156,6 +166,34 @@ export function VendorStorefrontPage({
     }
   }, [vendorSlug, loadDirectory, loadStore]);
 
+  useEffect(() => {
+    const vid = vendor?.id;
+    if (!vid) {
+      setSellerEligibility(null);
+      return;
+    }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
+    fetch(`/api/vendors/${encodeURIComponent(vid)}/review-eligibility`, {
+      credentials: 'include',
+      headers,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setSellerEligibility(data);
+          if (data.orderNumber) setRevOrderNo(String(data.orderNumber));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSellerEligibility(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [vendor?.id, customerToken]);
+
   async function handleSubmitSellerReview(e: FormEvent) {
     e.preventDefault();
     if (!vendor) return;
@@ -163,12 +201,13 @@ export function VendorStorefrontPage({
     setRevMsg('');
     setRevErr('');
     try {
+      const headers: Record<string, string> = {'Content-Type': 'application/json'};
+      if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
       const res = await fetch(`/api/vendors/${encodeURIComponent(vendor.id)}/reviews`, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
-          customerName: revName,
-          customerEmail: revEmail,
           orderNumber: revOrderNo || undefined,
           shippingRating: shipRating,
           serviceRating: servRating,
@@ -178,13 +217,26 @@ export function VendorStorefrontPage({
       const data = (await res.json()) as {review?: SellerReview; error?: string};
       if (!res.ok || !data.review) {
         setRevErr(data.error || 'Could not submit seller review.');
+        if (res.status === 409) {
+          setSellerEligibility((prev) =>
+            prev ? {...prev, alreadyReviewed: true, canReview: false} : prev,
+          );
+        }
         return;
       }
-      setRevName('');
-      setRevEmail('');
       setRevOrderNo('');
       setRevComment('');
-      setRevMsg('Thank you! Your seller shipping and service review has been published.');
+      setRevMsg('Thank you! Your verified seller shipping and service review has been published.');
+      setSellerEligibility((prev) =>
+        prev
+          ? {
+              ...prev,
+              alreadyReviewed: true,
+              canReview: false,
+              reason: 'You have already submitted a review for this seller.',
+            }
+          : prev,
+      );
       if (vendorSlug) await loadStore(vendorSlug);
     } catch {
       setRevErr('Network error submitting review.');
@@ -679,8 +731,7 @@ export function VendorStorefrontPage({
                 )}
               </div>
 
-              <form
-                onSubmit={handleSubmitSellerReview}
+              <div
                 style={{
                   backgroundColor: 'var(--theme-surface-bg, #FFFFFF)',
                   borderColor: 'var(--theme-border-color, #E4D9C8)',
@@ -692,89 +743,92 @@ export function VendorStorefrontPage({
                   Evaluate packaging, dispatch speed, and seller communication separately from the product itself.
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Your Name *</label>
-                    <input
-                      required
-                      type="text"
-                      value={revName}
-                      onChange={(e) => setRevName(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
+                {!sellerEligibility?.loggedIn ? (
+                  <div className="space-y-3 pt-1">
+                    <p className="text-xs text-[var(--theme-muted-color,#6B5E52)] leading-relaxed">
+                      You can only rate this seller after <strong>logging in</strong> and <strong>purchasing one of their products</strong>.
+                    </p>
+                    {onOpenAccount && (
+                      <button
+                        type="button"
+                        onClick={onOpenAccount}
+                        className="store-btn-primary w-full py-2.5 text-xs font-semibold cursor-pointer"
+                      >
+                        Sign In to Rate Seller
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Email Address *</label>
-                    <input
-                      required
-                      type="email"
-                      value={revEmail}
-                      onChange={(e) => setRevEmail(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-                </div>
+                ) : sellerEligibility.alreadyReviewed ? (
+                  <p className="text-xs text-[#2E6F40] font-medium">
+                    {revMsg || 'You have already submitted a verified review for this seller.'}
+                  </p>
+                ) : !sellerEligibility.hasPurchased ? (
+                  <p className="text-xs text-[var(--theme-muted-color,#6B5E52)] leading-relaxed">
+                    Verified purchase required: you can rate {vendor.storeName} only after purchasing a product from this store.
+                  </p>
+                ) : (
+                  <form onSubmit={handleSubmitSellerReview} className="space-y-4">
+                    {sellerEligibility.orderNumber && (
+                      <p className="text-xs text-[var(--theme-muted-color,#6B5E52)]">
+                        Verified Order:{' '}
+                        <span className="font-mono-tabular font-semibold text-[#231B15]">
+                          {sellerEligibility.orderNumber}
+                        </span>
+                      </p>
+                    )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Order # (Opt)</label>
-                    <input
-                      type="text"
-                      value={revOrderNo}
-                      onChange={(e) => setRevOrderNo(e.target.value)}
-                      placeholder="ORD-1001"
-                      className="w-full px-3 py-2 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Shipping Speed</label>
-                    <select
-                      value={shipRating}
-                      onChange={(e) => setShipRating(Number(e.target.value))}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold mb-1">Shipping Speed</label>
+                        <select
+                          value={shipRating}
+                          onChange={(e) => setShipRating(Number(e.target.value))}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          {[5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>{n} ★</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold mb-1">Seller Service</label>
+                        <select
+                          value={servRating}
+                          onChange={(e) => setServRating(Number(e.target.value))}
+                          className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                        >
+                          {[5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>{n} ★</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Seller Feedback *</label>
+                      <textarea
+                        required
+                        rows={3}
+                        value={revComment}
+                        onChange={(e) => setRevComment(e.target.value)}
+                        placeholder="Packaging quality, courier turnaround, and responsiveness..."
+                        className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
+                      />
+                    </div>
+
+                    {revMsg && <p className="text-xs text-[#2E6F40] font-medium">{revMsg}</p>}
+                    {revErr && <p className="text-xs text-[#7A241D] font-medium">{revErr}</p>}
+
+                    <button
+                      type="submit"
+                      disabled={revBusy}
+                      className="store-btn-primary w-full py-2.5 text-xs font-semibold cursor-pointer"
                     >
-                      {[5, 4, 3, 2, 1].map((n) => (
-                        <option key={n} value={n}>{n} ★</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Seller Service</label>
-                    <select
-                      value={servRating}
-                      onChange={(e) => setServRating(Number(e.target.value))}
-                      className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                    >
-                      {[5, 4, 3, 2, 1].map((n) => (
-                        <option key={n} value={n}>{n} ★</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Seller Feedback *</label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={revComment}
-                    onChange={(e) => setRevComment(e.target.value)}
-                    placeholder="Packaging quality, courier turnaround, and responsiveness..."
-                    className="w-full px-3 py-2 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                  />
-                </div>
-
-                {revMsg && <p className="text-xs text-[#2E6F40] font-medium">{revMsg}</p>}
-                {revErr && <p className="text-xs text-[#7A241D] font-medium">{revErr}</p>}
-
-                <button
-                  type="submit"
-                  disabled={revBusy}
-                  className="store-btn-primary w-full py-2.5 text-xs font-semibold cursor-pointer"
-                >
-                  {revBusy ? 'Submitting...' : 'Submit Seller Review'}
-                </button>
-              </form>
+                      {revBusy ? 'Submitting...' : 'Submit Seller Review'}
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           )}
 
