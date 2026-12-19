@@ -1337,7 +1337,11 @@ export function Navbar({
                   backgroundColor: ajaxStyle.palette.surface,
                   borderColor: ajaxStyle.palette.border,
                 }}
-                className={`border ${ajaxStyle.archetype.shapeClass} max-h-88 overflow-y-auto`}
+                className={`border ${
+                  ajaxStyle.archetype.shapeClass === 'rounded-full'
+                    ? 'rounded-2xl'
+                    : ajaxStyle.archetype.shapeClass
+                } max-h-88 overflow-y-auto shadow-sm`}
               >
                 {searchPreviewItems.length === 0 ? (
                   <div style={{color: ajaxStyle.palette.muted}} className="p-5 text-center text-xs">
@@ -1619,7 +1623,11 @@ export function Navbar({
                       backgroundColor: ajaxStyle.palette.surface,
                       borderColor: ajaxStyle.palette.border,
                     }}
-                    className={`mb-2 p-2 border ${ajaxStyle.archetype.shapeClass} space-y-2`}
+                    className={`mb-2 p-2.5 border ${
+                      ajaxStyle.archetype.shapeClass === 'rounded-full'
+                        ? 'rounded-2xl'
+                        : ajaxStyle.archetype.shapeClass
+                    } space-y-2`}
                   >
                     <div className="flex items-center gap-2">
                       <Search className="w-4 h-4 shrink-0" style={{color: ajaxStyle.palette.accent}} />

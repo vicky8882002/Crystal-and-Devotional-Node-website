@@ -1871,7 +1871,7 @@ export const DEFAULT_CATEGORY_PAGE_CONFIG: CategoryPageConfig = {
   mobileShowExcerpt: false,
   mobileShowRatingAndOrigin: true,
   mobileStickySortBar: false,
-  showDesktopSidebarFilters: false,
+  showDesktopSidebarFilters: true,
   showCurrencySwitcher: true,
   customColorsEnabled: false,
   bgColor: '#FAF7F2',

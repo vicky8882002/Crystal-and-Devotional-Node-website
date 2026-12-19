@@ -4,9 +4,13 @@ import {
   Check,
   LayoutGrid,
   List,
+  PanelLeft,
+  PanelTop,
+  Percent,
   Search,
   SlidersHorizontal,
   Star,
+  Tag,
   Truck,
   X,
 } from 'lucide-react';
@@ -39,7 +43,7 @@ import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {SacredShowcaseHeader} from './SacredArt.tsx';
 
-export type SortOrder = 'newest' | 'price_asc' | 'price_desc' | 'featured';
+export type SortOrder = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc' | 'featured';
 
 interface CategoryPageProps {
   products: Product[];
@@ -99,9 +103,35 @@ export function CategoryPage({
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [priceBand, setPriceBand] = useState<'all' | 'under_999' | 'under_1999' | 'premium'>('all');
+  const [onSaleOnly, setOnSaleOnly] = useState(false);
+  const [featuredOnly, setFeaturedOnly] = useState(false);
+  const [minDiscount, setMinDiscount] = useState<number>(0);
+  const [selectedTag, setSelectedTag] = useState<string>('all');
+  const [priceBand, setPriceBand] = useState<
+    'all' | 'under_999' | '1000_1999' | '2000_4999' | '5000_plus'
+  >('all');
+  const [customMinPrice, setCustomMinPrice] = useState<string>('');
+  const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
+  const [sidebarPref, setSidebarPref] = useState<'default' | 'side' | 'top'>(() => {
+    try {
+      const saved = window.localStorage.getItem('advitya_cat_nav_layout');
+      if (saved === 'side' || saved === 'top') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'default';
+  });
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(arch.defaultViewMode);
   const [mobileFilterDrawerOpen, setMobileFilterDrawerOpen] = useState(false);
+
+  const toggleCategoryLayout = (mode: 'side' | 'top') => {
+    setSidebarPref(mode);
+    try {
+      window.localStorage.setItem('advitya_cat_nav_layout', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     setViewMode(arch.defaultViewMode);
@@ -179,12 +209,44 @@ export function CategoryPage({
     );
   }, [categories, activeCategorySlug]);
 
+  const isAllCategorySelected =
+    !activeCategorySlug || activeCategorySlug.toLowerCase() === 'all';
+
+  const availableBadgesAndTags = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      const vals = [p.badge, ...(Array.isArray(p.tags) ? p.tags : [])]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      for (const v of new Set(vals)) {
+        map.set(v, (map.get(v) || 0) + 1);
+      }
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12);
+  }, [products]);
+
+  const discountCounts = useMemo(() => {
+    const thresholds = [10, 20, 30, 40, 50];
+    const counts: Record<number, number> = {};
+    for (const t of thresholds) {
+      counts[t] = products.filter(
+        (p) => getDiscountPercent(p.regularPrice, p.salePrice) >= t,
+      ).length;
+    }
+    return counts;
+  }, [products]);
+
   const filteredAndSorted = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const minP = customMinPrice.trim() !== '' ? Number(customMinPrice) : null;
+    const maxP = customMaxPrice.trim() !== '' ? Number(customMaxPrice) : null;
+
     const list = products.filter((p) => {
+      const discount = getDiscountPercent(p.regularPrice, p.salePrice);
       const matchesCat =
-        !activeCategorySlug ||
-        activeCategorySlug.toLowerCase() === 'all' ||
+        isAllCategorySelected ||
         (activeCategoryObj
           ? p.category.toLowerCase() === activeCategoryObj.name.toLowerCase()
           : slugify(p.category) === activeCategorySlug.toLowerCase() ||
@@ -194,20 +256,45 @@ export function CategoryPage({
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         p.shortDescription.toLowerCase().includes(q) ||
-        p.origin.toLowerCase().includes(q);
+        p.origin.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q));
       const matchesStock =
         !inStockOnly ||
         p.stock > (p.outOfStockThreshold ?? 0) ||
         p.backorderMode === 'allow';
+      const matchesSale = !onSaleOnly || discount > 0;
+      const matchesFeatured = !featuredOnly || Boolean(p.featured);
+      const matchesDiscount = minDiscount <= 0 || discount >= minDiscount;
+      const matchesTag =
+        selectedTag === 'all' ||
+        String(p.badge || '').trim().toLowerCase() === selectedTag.toLowerCase() ||
+        (Array.isArray(p.tags) &&
+          p.tags.some((t) => String(t).trim().toLowerCase() === selectedTag.toLowerCase()));
       const matchesPrice =
         priceBand === 'all'
           ? true
           : priceBand === 'under_999'
             ? p.salePrice <= 999
-            : priceBand === 'under_1999'
-              ? p.salePrice <= 1999
-              : p.salePrice >= 2000;
-      return matchesCat && matchesSearch && matchesStock && matchesPrice;
+            : priceBand === '1000_1999'
+              ? p.salePrice >= 1000 && p.salePrice <= 1999
+              : priceBand === '2000_4999'
+                ? p.salePrice >= 2000 && p.salePrice <= 4999
+                : p.salePrice >= 5000;
+      const matchesCustomMin = minP === null || !Number.isFinite(minP) || p.salePrice >= minP;
+      const matchesCustomMax = maxP === null || !Number.isFinite(maxP) || p.salePrice <= maxP;
+
+      return (
+        matchesCat &&
+        matchesSearch &&
+        matchesStock &&
+        matchesSale &&
+        matchesFeatured &&
+        matchesDiscount &&
+        matchesTag &&
+        matchesPrice &&
+        matchesCustomMin &&
+        matchesCustomMax
+      );
     });
 
     if (sortOrder === 'price_asc') {
@@ -216,13 +303,58 @@ export function CategoryPage({
     if (sortOrder === 'price_desc') {
       return [...list].sort((a, b) => b.salePrice - a.salePrice);
     }
+    if (sortOrder === 'discount_desc') {
+      return [...list].sort(
+        (a, b) =>
+          getDiscountPercent(b.regularPrice, b.salePrice) -
+          getDiscountPercent(a.regularPrice, a.salePrice),
+      );
+    }
     if (sortOrder === 'featured') {
       return [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
     }
     return [...list].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-  }, [products, activeCategorySlug, activeCategoryObj, searchQuery, sortOrder, inStockOnly, priceBand]);
+  }, [
+    products,
+    isAllCategorySelected,
+    activeCategorySlug,
+    activeCategoryObj,
+    searchQuery,
+    sortOrder,
+    inStockOnly,
+    onSaleOnly,
+    featuredOnly,
+    minDiscount,
+    selectedTag,
+    priceBand,
+    customMinPrice,
+    customMaxPrice,
+  ]);
+
+  const hasActiveFilters =
+    priceBand !== 'all' ||
+    inStockOnly ||
+    onSaleOnly ||
+    featuredOnly ||
+    minDiscount > 0 ||
+    selectedTag !== 'all' ||
+    customMinPrice.trim() !== '' ||
+    customMaxPrice.trim() !== '' ||
+    searchQuery.trim() !== '';
+
+  const clearAllFilters = () => {
+    setPriceBand('all');
+    setCustomMinPrice('');
+    setCustomMaxPrice('');
+    setInStockOnly(false);
+    setOnSaleOnly(false);
+    setFeaturedOnly(false);
+    setMinDiscount(0);
+    setSelectedTag('all');
+    setSearchQuery('');
+  };
 
   // Grid & Density Class Computation
   const mobileColsCls = cfg.mobileColumns === 1 ? 'grid-cols-1' : 'grid-cols-2';
@@ -272,7 +404,11 @@ export function CategoryPage({
           ? 'aspect-[3/4]'
           : 'aspect-[4/3]';
 
-  const activeTitle = activeCategoryObj ? activeCategoryObj.name : 'All Sacred Offerings';
+  const activeTitle = activeCategoryObj
+    ? activeCategoryObj.name
+    : !isAllCategorySelected
+      ? activeCategorySlug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : 'All Sacred Offerings';
   const activeSubtitle = activeCategoryObj
     ? activeCategoryObj.subtitle
     : 'Browse authentic Rudraksha beads, Kumbakonam lost-wax brass idols, japa malas, and curated spiritual essentials.';
@@ -298,7 +434,12 @@ export function CategoryPage({
     />
   ) : null;
 
-  const showSidebar = Boolean(cfg.showDesktopSidebarFilters);
+  const showSidebar =
+    sidebarPref === 'side'
+      ? true
+      : sidebarPref === 'top'
+        ? false
+        : Boolean(cfg.showDesktopSidebarFilters);
 
   function renderMobileAndDesktopCtas(product: Product) {
     const showAdd =
@@ -664,7 +805,7 @@ export function CategoryPage({
               type="button"
               onClick={() => onSelectCategory('all')}
               style={
-                !activeCategoryObj
+                isAllCategorySelected
                   ? {backgroundColor: catPal.accent, color: catPal.accentText}
                   : {color: catPal.text}
               }
@@ -696,25 +837,67 @@ export function CategoryPage({
           </div>
         )}
 
-        {/* Toolbar: Count + Search + Sort + View Mode + Currency */}
+        {/* Toolbar: Count + Active Chips + Layout Switch + Search + Sort + View Mode + Currency */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <p className="text-xs font-medium opacity-80">
-            Showing <strong>{filteredAndSorted.length}</strong> item(s)
-            {priceBand !== 'all' || inStockOnly ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-medium opacity-80">
+              Showing <strong>{filteredAndSorted.length}</strong> item(s)
+            </p>
+            {minDiscount > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setPriceBand('all');
-                  setInStockOnly(false);
-                  setSearchQuery('');
-                }}
-                style={{color: ensureContrastText(catPal.bg, catPal.accent, 3.2)}}
-                className="ml-2 underline font-semibold cursor-pointer"
+                onClick={() => setMinDiscount(0)}
+                style={{backgroundColor: catPal.surface, borderColor: catPal.border, color: catPal.text}}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold cursor-pointer"
               >
-                Reset Filters
+                <span>{minDiscount}%+ Off</span>
+                <X className="w-3 h-3" />
               </button>
-            ) : null}
-          </p>
+            )}
+            {onSaleOnly && (
+              <button
+                type="button"
+                onClick={() => setOnSaleOnly(false)}
+                style={{backgroundColor: catPal.surface, borderColor: catPal.border, color: catPal.text}}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold cursor-pointer"
+              >
+                <span>On Sale</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {featuredOnly && (
+              <button
+                type="button"
+                onClick={() => setFeaturedOnly(false)}
+                style={{backgroundColor: catPal.surface, borderColor: catPal.border, color: catPal.text}}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold cursor-pointer"
+              >
+                <span>Featured</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {selectedTag !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedTag('all')}
+                style={{backgroundColor: catPal.surface, borderColor: catPal.border, color: catPal.text}}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold cursor-pointer"
+              >
+                <span>{selectedTag}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                style={{color: ensureContrastText(catPal.bg, catPal.accent, 3.2)}}
+                className="text-xs underline font-semibold cursor-pointer"
+              >
+                Reset All Filters
+              </button>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             {/* Search */}
@@ -762,8 +945,47 @@ export function CategoryPage({
                 <option value="newest">Newest First</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
+                <option value="discount_desc">Discount: High to Low (%)</option>
                 <option value="featured">Featured Offerings</option>
               </select>
+            </div>
+
+            {/* Desktop Side Menu Bar / Top Bar Switch */}
+            <div
+              style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+              className="hidden lg:inline-flex items-center border rounded-md p-0.5 shrink-0"
+              title="Switch Category Layout: Side Menu Bar or Top Bar"
+            >
+              <button
+                type="button"
+                onClick={() => toggleCategoryLayout('side')}
+                aria-label="Category Side Menu Bar"
+                aria-pressed={showSidebar}
+                style={
+                  showSidebar
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+              >
+                <PanelLeft className="w-3.5 h-3.5" />
+                <span>Side Menu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleCategoryLayout('top')}
+                aria-label="Category Top Bar"
+                aria-pressed={!showSidebar}
+                style={
+                  !showSidebar
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+              >
+                <PanelTop className="w-3.5 h-3.5" />
+                <span>Top Bar</span>
+              </button>
             </div>
 
             {/* Grid / List View Switcher */}
@@ -853,7 +1075,7 @@ export function CategoryPage({
                     type="button"
                     onClick={() => onSelectCategory('all')}
                     style={
-                      !activeCategoryObj
+                      isAllCategorySelected
                         ? {backgroundColor: catPal.accent, color: catPal.accentText}
                         : {color: catPal.text}
                     }
@@ -889,7 +1111,7 @@ export function CategoryPage({
               </ul>
             </div>
 
-            <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+            <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2.5">
               <h3
                 style={{color: catPal.accentOnSurface}}
                 className="text-xs font-bold uppercase tracking-[0.14em]"
@@ -901,14 +1123,19 @@ export function CategoryPage({
                   [
                     {key: 'all', label: 'Any Price'},
                     {key: 'under_999', label: 'Under ₹999'},
-                    {key: 'under_1999', label: 'Under ₹1,999'},
-                    {key: 'premium', label: '₹2,000+ Flagship'},
+                    {key: '1000_1999', label: '₹1,000 – ₹1,999'},
+                    {key: '2000_4999', label: '₹2,000 – ₹4,999'},
+                    {key: '5000_plus', label: '₹5,000+ Flagship'},
                   ] as const
                 ).map((pb) => (
                   <button
                     key={pb.key}
                     type="button"
-                    onClick={() => setPriceBand(pb.key)}
+                    onClick={() => {
+                      setPriceBand(pb.key);
+                      setCustomMinPrice('');
+                      setCustomMaxPrice('');
+                    }}
                     style={
                       priceBand === pb.key
                         ? {backgroundColor: catPal.accent, color: catPal.accentText}
@@ -920,9 +1147,117 @@ export function CategoryPage({
                   </button>
                 ))}
               </div>
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <input
+                  type="number"
+                  min={0}
+                  value={customMinPrice}
+                  onChange={(e) => {
+                    setCustomMinPrice(e.target.value);
+                    if (e.target.value) setPriceBand('all');
+                  }}
+                  placeholder="Min ₹"
+                  aria-label="Minimum price"
+                  style={{backgroundColor: catPal.bg, borderColor: catPal.border, color: catPal.text}}
+                  className="w-full px-2 py-1 text-[11px] border rounded tabular-nums"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={customMaxPrice}
+                  onChange={(e) => {
+                    setCustomMaxPrice(e.target.value);
+                    if (e.target.value) setPriceBand('all');
+                  }}
+                  placeholder="Max ₹"
+                  aria-label="Maximum price"
+                  style={{backgroundColor: catPal.bg, borderColor: catPal.border, color: catPal.text}}
+                  className="w-full px-2 py-1 text-[11px] border rounded tabular-nums"
+                />
+              </div>
             </div>
 
-            <div style={{borderColor: catPal.border}} className="pt-4 border-t">
+            {/* Discount % Filter */}
+            <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+              <h3
+                style={{color: catPal.accentOnSurface}}
+                className="text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-1.5"
+              >
+                <Percent className="w-3.5 h-3.5" />
+                <span>Discount %</span>
+              </h3>
+              <div className="space-y-1">
+                {[0, 10, 20, 30, 40, 50].map((pct) => (
+                  <button
+                    key={`disc-${pct}`}
+                    type="button"
+                    onClick={() => setMinDiscount(pct)}
+                    style={
+                      minDiscount === pct
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                        : {color: catPal.text}
+                    }
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer"
+                  >
+                    <span>{pct === 0 ? 'All Discounts' : `${pct}% Off or More`}</span>
+                    <span className="opacity-75 tabular-nums">
+                      {pct === 0 ? products.length : discountCounts[pct] || 0}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Badges & Tags Filter */}
+            {availableBadgesAndTags.length > 0 && (
+              <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+                <h3
+                  style={{color: catPal.accentOnSurface}}
+                  className="text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-1.5"
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>Badges &amp; Tags</span>
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag('all')}
+                    style={
+                      selectedTag === 'all'
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                        : {backgroundColor: catPal.bg, color: catPal.text, borderColor: catPal.border}
+                    }
+                    className="px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer"
+                  >
+                    All
+                  </button>
+                  {availableBadgesAndTags.map(([tagName, cnt]) => (
+                    <button
+                      key={`tag-${tagName}`}
+                      type="button"
+                      onClick={() => setSelectedTag(tagName)}
+                      style={
+                        selectedTag === tagName
+                          ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                          : {backgroundColor: catPal.bg, color: catPal.text, borderColor: catPal.border}
+                      }
+                      className="px-2 py-1 rounded border text-[11px] font-medium cursor-pointer"
+                    >
+                      {tagName} ({cnt})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Availability & Special Offer Toggles */}
+            <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+              <h3
+                style={{color: catPal.accentOnSurface}}
+                className="text-xs font-bold uppercase tracking-[0.14em]"
+              >
+                Availability &amp; Offers
+              </h3>
               <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                 <input
                   type="checkbox"
@@ -932,7 +1267,36 @@ export function CategoryPage({
                 />
                 <span>In-Stock Ready to Ship Only</span>
               </label>
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onSaleOnly}
+                  onChange={(e) => setOnSaleOnly(e.target.checked)}
+                  className="accent-current"
+                />
+                <span>On Sale / Discounted Only</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={featuredOnly}
+                  onChange={(e) => setFeaturedOnly(e.target.checked)}
+                  className="accent-current"
+                />
+                <span>Featured Offerings Only</span>
+              </label>
             </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                style={{borderColor: catPal.border, color: catPal.accentOnSurface}}
+                className="w-full py-2 rounded border text-xs font-semibold hover:opacity-80 cursor-pointer"
+              >
+                Clear All Filters
+              </button>
+            )}
           </aside>
         )}
 
@@ -957,9 +1321,7 @@ export function CategoryPage({
                 type="button"
                 onClick={() => {
                   onSelectCategory('all');
-                  setSearchQuery('');
-                  setPriceBand('all');
-                  setInStockOnly(false);
+                  clearAllFilters();
                 }}
                 className="store-btn-primary px-5 py-2 text-xs font-semibold cursor-pointer"
               >
@@ -1463,14 +1825,19 @@ export function CategoryPage({
                       [
                         {key: 'all', label: 'Any Price'},
                         {key: 'under_999', label: 'Under ₹999'},
-                        {key: 'under_1999', label: 'Under ₹1,999'},
-                        {key: 'premium', label: '₹2,000+'},
+                        {key: '1000_1999', label: '₹1,000 – ₹1,999'},
+                        {key: '2000_4999', label: '₹2,000 – ₹4,999'},
+                        {key: '5000_plus', label: '₹5,000+'},
                       ] as const
                     ).map((pb) => (
                       <button
                         key={`mob-pb-${pb.key}`}
                         type="button"
-                        onClick={() => setPriceBand(pb.key)}
+                        onClick={() => {
+                          setPriceBand(pb.key);
+                          setCustomMinPrice('');
+                          setCustomMaxPrice('');
+                        }}
                         style={
                           priceBand === pb.key
                             ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
@@ -1485,7 +1852,34 @@ export function CategoryPage({
                   </div>
                 </div>
 
-                <div style={{borderColor: catPal.border}} className="pt-4 border-t">
+                {/* Mobile Discount % Filter */}
+                <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
+                  <p
+                    style={{color: catPal.accentOnSurface}}
+                    className="font-bold uppercase tracking-wider"
+                  >
+                    Discount %
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[0, 10, 20, 30, 40, 50].map((pct) => (
+                      <button
+                        key={`mob-disc-${pct}`}
+                        type="button"
+                        onClick={() => setMinDiscount(pct)}
+                        style={
+                          minDiscount === pct
+                            ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
+                            : {backgroundColor: catPal.bg, color: catPal.text, borderColor: catPal.border}
+                        }
+                        className="px-2 py-1.5 rounded border font-semibold cursor-pointer text-center"
+                      >
+                        {pct === 0 ? 'All' : `${pct}%+`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{borderColor: catPal.border}} className="pt-4 border-t space-y-2">
                   <label className="flex items-center gap-2 font-semibold cursor-pointer">
                     <input
                       type="checkbox"
@@ -1493,6 +1887,22 @@ export function CategoryPage({
                       onChange={(e) => setInStockOnly(e.target.checked)}
                     />
                     <span>Show In-Stock Items Only</span>
+                  </label>
+                  <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={onSaleOnly}
+                      onChange={(e) => setOnSaleOnly(e.target.checked)}
+                    />
+                    <span>On Sale / Discounted Only</span>
+                  </label>
+                  <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={featuredOnly}
+                      onChange={(e) => setFeaturedOnly(e.target.checked)}
+                    />
+                    <span>Featured Offerings Only</span>
                   </label>
                 </div>
 
@@ -1531,9 +1941,7 @@ export function CategoryPage({
                 <button
                   type="button"
                   onClick={() => {
-                    setPriceBand('all');
-                    setInStockOnly(false);
-                    setSearchQuery('');
+                    clearAllFilters();
                     onSelectCategory('all');
                   }}
                   className="store-secondary-btn flex-1 py-2.5 text-xs font-semibold border rounded cursor-pointer"

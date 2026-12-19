@@ -942,6 +942,13 @@ export default function App() {
       return;
     }
 
+    if (activePage === 'home') {
+      if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
+        window.history.pushState({}, '', '/');
+      }
+      return;
+    }
+
     if (
       currentSeg === adminSlug ||
       currentSeg === vendorSlug ||
@@ -966,6 +973,10 @@ export default function App() {
       setActiveVendorSlug('');
     } else if (next.page === 'account') {
       setAccountPortalMode(next.mode === 'seller' ? 'seller' : 'customer');
+    } else if (next.page === 'home' && typeof window !== 'undefined') {
+      if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
+        window.history.pushState({}, '', '/');
+      }
     }
     setActivePage(next.page);
     window.scrollTo({top: 0, behavior: 'smooth'});
