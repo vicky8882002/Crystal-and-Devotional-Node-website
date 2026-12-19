@@ -19,6 +19,7 @@ import {
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   DEFAULT_UPI_DIRECT_CONFIG,
   ORDER_STATUS_LABELS,
+  isValidTaxMode,
   type ActiveFestivalTheme,
   type AdminRole,
   type AuthSecurityConfig,
@@ -1821,7 +1822,36 @@ function sanitizeCategoryPageConfig(raw?: Partial<CategoryPageConfig>): Category
     showDesktopSidebarFilters:
       typeof raw?.showDesktopSidebarFilters === 'boolean'
         ? raw.showDesktopSidebarFilters
-        : DEFAULT_CATEGORY_PAGE_CONFIG.showDesktopSidebarFilters,
+        : raw?.categoryMenuOrientation === 'horizontal'
+          ? false
+          : raw?.categoryMenuOrientation === 'vertical'
+            ? true
+            : DEFAULT_CATEGORY_PAGE_CONFIG.showDesktopSidebarFilters,
+    categoryMenuOrientation:
+      raw?.categoryMenuOrientation === 'horizontal' || raw?.categoryMenuOrientation === 'vertical'
+        ? raw.categoryMenuOrientation
+        : typeof raw?.showDesktopSidebarFilters === 'boolean'
+          ? raw.showDesktopSidebarFilters
+            ? 'vertical'
+            : 'horizontal'
+          : DEFAULT_CATEGORY_PAGE_CONFIG.categoryMenuOrientation,
+    mobileCategoryMenuOrientation:
+      raw?.mobileCategoryMenuOrientation === 'horizontal' ||
+      raw?.mobileCategoryMenuOrientation === 'vertical'
+        ? raw.mobileCategoryMenuOrientation
+        : DEFAULT_CATEGORY_PAGE_CONFIG.mobileCategoryMenuOrientation,
+    categorySidebarSide:
+      raw?.categorySidebarSide === 'right' || raw?.categorySidebarSide === 'left'
+        ? raw.categorySidebarSide
+        : DEFAULT_CATEGORY_PAGE_CONFIG.categorySidebarSide,
+    categoryMenuSwitchDesktop:
+      typeof raw?.categoryMenuSwitchDesktop === 'boolean'
+        ? raw.categoryMenuSwitchDesktop
+        : DEFAULT_CATEGORY_PAGE_CONFIG.categoryMenuSwitchDesktop,
+    categoryMenuSwitchMobile:
+      typeof raw?.categoryMenuSwitchMobile === 'boolean'
+        ? raw.categoryMenuSwitchMobile
+        : DEFAULT_CATEGORY_PAGE_CONFIG.categoryMenuSwitchMobile,
     showCurrencySwitcher:
       typeof raw?.showCurrencySwitcher === 'boolean'
         ? raw.showCurrencySwitcher
@@ -2391,6 +2421,9 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     tax: {
       ...DEFAULT_SETTINGS.tax,
       ...(saved?.tax || {}),
+      defaultTaxMode: isValidTaxMode(saved?.tax?.defaultTaxMode)
+        ? saved.tax.defaultTaxMode
+        : DEFAULT_SETTINGS.tax.defaultTaxMode,
       classes:
         Array.isArray(saved?.tax?.classes) && saved.tax.classes.length > 0
           ? saved.tax.classes
@@ -8257,7 +8290,7 @@ async function startServer() {
       weightKg: body.weightKg !== undefined ? Math.max(0.01, Number(body.weightKg)) : 0.35,
       shippingClass: body.shippingClass ? String(body.shippingClass).trim() : '',
       taxClass: body.taxClass ? String(body.taxClass).trim() : 'standard',
-      taxMode: (body.taxMode as Product['taxMode']) || 'inclusive',
+      taxMode: isValidTaxMode(body.taxMode) ? body.taxMode : 'inclusive',
       upsellProductIds: Array.isArray(body.upsellProductIds) ? body.upsellProductIds.map(String) : [],
       crossSellProductIds: Array.isArray(body.crossSellProductIds)
         ? body.crossSellProductIds.map(String)
@@ -8436,7 +8469,9 @@ async function startServer() {
           : existing.shippingClass || '',
       taxClass:
         body.taxClass !== undefined ? String(body.taxClass).trim() : existing.taxClass || 'standard',
-      taxMode: (body.taxMode as Product['taxMode']) ?? existing.taxMode ?? 'inclusive',
+      taxMode: isValidTaxMode(body.taxMode)
+        ? body.taxMode
+        : existing.taxMode || 'inclusive',
       upsellProductIds: Array.isArray(body.upsellProductIds)
         ? body.upsellProductIds.map(String)
         : existing.upsellProductIds || [],

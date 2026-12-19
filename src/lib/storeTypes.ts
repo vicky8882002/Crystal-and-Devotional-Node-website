@@ -5,12 +5,170 @@ export type ProductStatus = 'published' | 'draft';
 export type ProductType = 'simple' | 'grouped' | 'variable' | 'external' | 'virtual' | 'downloadable';
 export type BackorderMode = 'deny' | 'notify' | 'allow';
 export type TaxMode =
-  | 'exclusive'
   | 'inclusive'
-  | 'exclusive_after_coupon'
-  | 'exclusive_after_shipping'
+  | 'exclusive'
   | 'inclusive_after_coupon'
-  | 'inclusive_after_shipping';
+  | 'exclusive_after_coupon'
+  | 'inclusive_after_shipping'
+  | 'exclusive_after_shipping'
+  | 'inclusive_product_excl_shipping'
+  | 'inclusive_discount_after_tax'
+  | 'exclusive_discount_after_tax'
+  | 'inclusive_shipping_discount_after_tax'
+  | 'exclusive_shipping_discount_after_tax'
+  | 'zero_rated_export';
+
+export interface TaxModeOption {
+  value: TaxMode;
+  group: 'Standard' | 'India & Global Discount Before Tax' | 'Post-Tax Discount & Rebates' | 'Mixed & Export';
+  label: string;
+  shortLabel: string;
+  countries: string;
+  description: string;
+  formulaExample: string;
+}
+
+export const TAX_MODE_OPTIONS: TaxModeOption[] = [
+  {
+    value: 'inclusive',
+    group: 'Standard',
+    label: 'Inclusive of Tax (India MRP / EU / UK / AU / NZ / SG / UAE / JP)',
+    shortLabel: 'Inclusive of Tax',
+    countries: 'India MRP, EU, UK, Australia, New Zealand, Singapore, UAE, Japan',
+    description:
+      'Displayed product price already includes tax. Tax is extracted from the full product price; shipping is separate.',
+    formulaExample: '₹1,000 incl. 18% → Tax ₹152.54 extracted · Net ₹847.46 · Ship ₹100 (untaxed)',
+  },
+  {
+    value: 'exclusive',
+    group: 'Standard',
+    label: 'Exclusive of Tax (USA / Canada B2C / India B2B Pre-Discount)',
+    shortLabel: 'Exclusive of Tax',
+    countries: 'USA, Canada B2C, India B2B (pre-discount)',
+    description:
+      'Tax is added on top of the full product price before any coupon or rebate. Shipping is separate and untaxed.',
+    formulaExample: '₹1,000 + 18% → Tax ₹180.00 added · Less ₹200 disc. + ₹100 ship = ₹1,080',
+  },
+  {
+    value: 'inclusive_after_coupon',
+    group: 'India & Global Discount Before Tax',
+    label: 'Inclusive of Tax — Discount Before Tax (India / EU / UK / AU / NZ / SG)',
+    shortLabel: 'Incl. · Discount Before Tax',
+    countries: 'India, EU, UK, Australia, New Zealand, Singapore',
+    description:
+      'Discount is deducted from the product price first, then tax is extracted from the discounted product amount. Shipping is untaxed.',
+    formulaExample: '₹1,000 − ₹200 = ₹800 incl. 18% → Tax ₹122.03 extracted · + ₹100 ship = ₹900',
+  },
+  {
+    value: 'exclusive_after_coupon',
+    group: 'India & Global Discount Before Tax',
+    label:
+      'Exclusive of Tax — Discount Before Tax, Shipping Not Taxed (USA Exempt-Shipping States / India Pure-Agent Freight)',
+    shortLabel: 'Excl. · Discount Before Tax',
+    countries: 'USA (exempt-shipping states), India (pure-agent courier), Canada (exempt freight)',
+    description:
+      'Discount is applied before tax on the product only, then tax is added on the discounted product price. Shipping is added untaxed.',
+    formulaExample: '₹1,000 − ₹200 = ₹800 + 18% (₹144.00) + ₹100 ship = ₹1,044',
+  },
+  {
+    value: 'inclusive_after_shipping',
+    group: 'India & Global Discount Before Tax',
+    label:
+      'Inclusive of Tax & Shipping — Discount Before Tax (India GST Sec 15(3)(a) & 15(2)(c) MRP / EU / UK / AU / NZ)',
+    shortLabel: 'Incl. + Ship · Discount Before Tax',
+    countries: 'India GST Sec 15(3)(a) & 15(2)(c) MRP, EU, UK, Australia, New Zealand',
+    description:
+      'Product tax included; discount is applied to the product first, shipping is added after the product discount, and tax is extracted from (discounted product + shipping) per India composite-supply GST rule.',
+    formulaExample: '₹1,000 − ₹200 = ₹800 + ₹100 ship = ₹900 incl. 18% → Tax ₹137.29 (Prod ₹122.03 + Ship ₹15.25) · Total ₹900',
+  },
+  {
+    value: 'exclusive_after_shipping',
+    group: 'India & Global Discount Before Tax',
+    label:
+      'Exclusive of Tax & Shipping — Discount Before Tax (India GST Sec 15(3)(a) & 15(2)(c) B2B / EU / UK / CA HST / AU)',
+    shortLabel: 'Excl. + Ship · Discount Before Tax',
+    countries: 'India GST B2B Sec 15(3)(a) & 15(2)(c), EU, UK, Canada HST, Australia',
+    description:
+      'Discount is applied to the product first, shipping is calculated and added after the product discount, and tax is added on (discounted product + shipping) per India composite-supply GST rule.',
+    formulaExample: '₹1,000 − ₹200 = ₹800 + ₹100 ship = ₹900 + 18% (₹162.00 = Prod ₹144 + Ship ₹18) · Total ₹1,062',
+  },
+  {
+    value: 'inclusive_product_excl_shipping',
+    group: 'Mixed & Export',
+    label:
+      'Inclusive Product Tax + Exclusive Shipping Tax — Discount Before Tax (India MRP Product + GST-Extra Courier / UK & AU Retail)',
+    shortLabel: 'Incl. Prod + Excl. Ship',
+    countries: 'India (MRP product + GST-extra courier), UK & Australia retail express fees',
+    description:
+      'Product discount is applied first; product tax is extracted from the discounted MRP, while shipping tax is added on top of the shipping charge.',
+    formulaExample: '₹800 incl. 18% (Tax ₹122.03) + ₹100 ship + 18% ship tax (₹18.00) · Total ₹918',
+  },
+  {
+    value: 'inclusive_discount_after_tax',
+    group: 'Post-Tax Discount & Rebates',
+    label:
+      'Inclusive of Tax — Discount After Tax (India Sec 15(3)(b) Cashback / Post-Sale Rebate / Platform Coupon)',
+    shortLabel: 'Incl. · Discount After Tax',
+    countries: 'India Sec 15(3)(b) post-sale cashback / platform coupon, EU commercial rebate',
+    description:
+      'Tax is extracted from the original full product price before discount. Discount is deducted after tax so the original tax liability is preserved.',
+    formulaExample: '₹1,000 incl. 18% → Tax ₹152.54 preserved · − ₹200 rebate + ₹100 ship = ₹900',
+  },
+  {
+    value: 'exclusive_discount_after_tax',
+    group: 'Post-Tax Discount & Rebates',
+    label:
+      'Exclusive of Tax — Discount After Tax (USA Manufacturer Rebate / 3rd-Party Voucher / India Cashback)',
+    shortLabel: 'Excl. · Discount After Tax',
+    countries: 'USA (manufacturer rebates / 3rd-party coupons), India platform cashback',
+    description:
+      'Tax is added on the full pre-discount product price, then the coupon/rebate is subtracted after tax. Shipping is untaxed.',
+    formulaExample: '₹1,000 + 18% (₹180.00) − ₹200 rebate + ₹100 ship = ₹1,080',
+  },
+  {
+    value: 'inclusive_shipping_discount_after_tax',
+    group: 'Post-Tax Discount & Rebates',
+    label:
+      'Inclusive of Tax & Shipping — Discount After Tax (India Commercial Credit Note / EU Multi-Purpose Voucher)',
+    shortLabel: 'Incl. + Ship · Discount After Tax',
+    countries: 'India (financial/commercial credit note), EU multi-purpose voucher',
+    description:
+      'Tax is extracted from (full product + shipping) before discount; discount is applied after tax so the tax base stays at full value.',
+    formulaExample: '₹1,000 + ₹100 = ₹1,100 incl. 18% → Tax ₹167.80 preserved · − ₹200 = ₹900',
+  },
+  {
+    value: 'exclusive_shipping_discount_after_tax',
+    group: 'Post-Tax Discount & Rebates',
+    label:
+      'Exclusive of Tax & Shipping — Discount After Tax (USA Rebate + Taxable Shipping States / CA B2B)',
+    shortLabel: 'Excl. + Ship · Discount After Tax',
+    countries: 'USA (taxable-shipping states with rebates), Canada B2B vouchers',
+    description:
+      'Tax is calculated on (full product + shipping) before discount, then the rebate/voucher is subtracted afterward.',
+    formulaExample: '₹1,000 + ₹100 = ₹1,100 + 18% (₹198.00) − ₹200 rebate = ₹1,098',
+  },
+  {
+    value: 'zero_rated_export',
+    group: 'Mixed & Export',
+    label:
+      'Zero-Rated / Tax Exempt Export (India GST LUT / EU Cross-Border B2B / US Resale Cert / Duty-Free)',
+    shortLabel: 'Zero-Rated Export (0%)',
+    countries: 'India GST LUT export, EU intra-community B2B, US resale certificate, duty-free',
+    description:
+      'Applies 0% tax to both product and shipping regardless of the assigned tax class rate.',
+    formulaExample: '₹1,000 − ₹200 + ₹100 ship + 0% tax = ₹900 (Tax Exempt)',
+  },
+];
+
+const TAX_MODE_SET = new Set<string>(TAX_MODE_OPTIONS.map((o) => o.value));
+
+export function isValidTaxMode(value: unknown): value is TaxMode {
+  return typeof value === 'string' && TAX_MODE_SET.has(value);
+}
+
+export function getTaxModeMeta(mode?: string): TaxModeOption {
+  return TAX_MODE_OPTIONS.find((o) => o.value === mode) || TAX_MODE_OPTIONS[0];
+}
 
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 
@@ -1837,6 +1995,8 @@ export type CategoryPageMobileFilterLayout =
   | 'horizontal_scroll'
   | 'collapsible_drawer'
   | 'stacked_pills';
+export type CategoryPageMenuOrientation = 'horizontal' | 'vertical';
+export type CategoryPageSidebarSide = 'left' | 'right';
 
 export interface CategoryPageConfig {
   mobileColumns: 1 | 2;
@@ -1850,6 +2010,11 @@ export interface CategoryPageConfig {
   mobileShowRatingAndOrigin: boolean;
   mobileStickySortBar: boolean;
   showDesktopSidebarFilters: boolean;
+  categoryMenuOrientation: CategoryPageMenuOrientation;
+  mobileCategoryMenuOrientation: CategoryPageMenuOrientation;
+  categorySidebarSide: CategoryPageSidebarSide;
+  categoryMenuSwitchDesktop: boolean;
+  categoryMenuSwitchMobile: boolean;
   showCurrencySwitcher: boolean;
   customColorsEnabled: boolean;
   bgColor: string;
@@ -1872,6 +2037,11 @@ export const DEFAULT_CATEGORY_PAGE_CONFIG: CategoryPageConfig = {
   mobileShowRatingAndOrigin: true,
   mobileStickySortBar: false,
   showDesktopSidebarFilters: true,
+  categoryMenuOrientation: 'vertical',
+  mobileCategoryMenuOrientation: 'horizontal',
+  categorySidebarSide: 'left',
+  categoryMenuSwitchDesktop: true,
+  categoryMenuSwitchMobile: true,
   showCurrencySwitcher: true,
   customColorsEnabled: false,
   bgColor: '#FAF7F2',

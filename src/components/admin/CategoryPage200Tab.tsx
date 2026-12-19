@@ -4,6 +4,9 @@ import {
   ChevronRight,
   Monitor,
   Palette,
+  PanelLeft,
+  PanelRight,
+  PanelTop,
   RotateCcw,
   Save,
   Search,
@@ -20,9 +23,11 @@ import {
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   type CategoryPageConfig,
+  type CategoryPageMenuOrientation,
   type CategoryPageMobileCtaLayout,
   type CategoryPageMobileDensity,
   type CategoryPageMobileFilterLayout,
+  type CategoryPageSidebarSide,
   type StoreSettings,
 } from '../../lib/storeTypes.ts';
 import {ensureContrastText} from '../../lib/themeAndBuilder.ts';
@@ -71,6 +76,16 @@ function CategoryMiniPreview({
       };
 
   const isMobile = mode === 'mobile';
+  const desktopVertical =
+    config.categoryMenuOrientation === 'vertical' ||
+    (config.categoryMenuOrientation !== 'horizontal' && Boolean(config.showDesktopSidebarFilters));
+  const mobileVertical = config.mobileCategoryMenuOrientation === 'vertical';
+  const sidebarSide: CategoryPageSidebarSide =
+    config.categorySidebarSide === 'right' ? 'right' : 'left';
+  const showSwitch = isMobile
+    ? Boolean(config.categoryMenuSwitchMobile)
+    : Boolean(config.categoryMenuSwitchDesktop);
+
   const colCount = isMobile
     ? config.mobileColumns
     : config.desktopColumns === 'inherit'
@@ -96,7 +111,7 @@ function CategoryMiniPreview({
         color: pal.text,
       }}
       className={`${
-        isMobile ? 'w-48 mx-auto rounded-2xl border-2' : 'w-full rounded-xl border'
+        isMobile ? 'w-52 mx-auto rounded-2xl border-2' : 'w-full rounded-xl border'
       } p-2.5 space-y-2 select-none transition-all`}
     >
       {/* Header Preview */}
@@ -125,53 +140,125 @@ function CategoryMiniPreview({
         </div>
       )}
 
-      {/* Filter Bar Preview */}
-      <div className="flex items-center gap-1 overflow-hidden text-[7px]">
-        {isMobile && config.mobileFilterLayout === 'collapsible_drawer' ? (
-          <>
+      {/* Filter / Orientation Bar Preview */}
+      <div className="flex items-center justify-between gap-1 overflow-hidden text-[7px]">
+        <div className="flex items-center gap-1 overflow-hidden min-w-0">
+          {isMobile && config.mobileFilterLayout === 'collapsible_drawer' ? (
             <span
               style={{backgroundColor: pal.surface, borderColor: pal.border}}
-              className="px-2 py-0.5 border rounded font-bold"
+              className="px-1.5 py-0.5 border rounded font-bold whitespace-nowrap"
             >
-              Filter Drawer
+              Drawer ({sidebarSide === 'right' ? 'R' : 'L'})
             </span>
-            <span
-              style={{backgroundColor: pal.surface, borderColor: pal.border}}
-              className="px-2 py-0.5 border rounded ml-auto"
-            >
-              Sort ▾
+          ) : (isMobile && !mobileVertical) || (!isMobile && !desktopVertical) ? (
+            ['All', 'Rudraksha', 'Brass'].map((t, i) => (
+              <span
+                key={t}
+                style={
+                  i === 0
+                    ? {backgroundColor: pal.accent, color: pal.accentText}
+                    : {backgroundColor: pal.surface, borderColor: pal.border}
+                }
+                className={`px-1.5 py-0.5 rounded whitespace-nowrap ${i === 0 ? 'font-bold' : 'border'}`}
+              >
+                {t}
+              </span>
+            ))
+          ) : (
+            <span className="opacity-70 font-semibold truncate">
+              {isMobile
+                ? `Vertical Menu`
+                : `${sidebarSide === 'right' ? 'Right' : 'Left'} Sidebar`}
             </span>
-          </>
-        ) : (
-          ['All', 'Rudraksha', 'Brass'].map((t, i) => (
+          )}
+        </div>
+
+        {showSwitch && (
+          <div
+            style={{backgroundColor: pal.surface, borderColor: pal.border}}
+            className="inline-flex items-center gap-0.5 border rounded p-0.5 shrink-0"
+            title="Shopper Menu Style Switch (Visible)"
+          >
             <span
-              key={t}
               style={
-                i === 0
+                (isMobile ? !mobileVertical : !desktopVertical)
                   ? {backgroundColor: pal.accent, color: pal.accentText}
-                  : {backgroundColor: pal.surface, borderColor: pal.border}
+                  : {opacity: 0.65}
               }
-              className={`px-1.5 py-0.5 rounded ${i === 0 ? 'font-bold' : 'border'}`}
+              className="px-1 py-0.2 rounded text-[6px] font-bold"
             >
-              {t}
+              H
             </span>
-          ))
+            <span
+              style={
+                (isMobile ? mobileVertical : desktopVertical)
+                  ? {backgroundColor: pal.accent, color: pal.accentText}
+                  : {opacity: 0.65}
+              }
+              className="px-1 py-0.2 rounded text-[6px] font-bold"
+            >
+              V
+            </span>
+            {!isMobile && desktopVertical && (
+              <span
+                style={{borderColor: pal.border}}
+                className="pl-1 ml-0.5 border-l text-[6px] font-bold uppercase opacity-80"
+              >
+                {sidebarSide === 'right' ? 'R' : 'L'}
+              </span>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Main Content (Optional Sidebar + Product Cards) */}
-      <div className="flex gap-2 items-stretch">
-        {!isMobile && config.showDesktopSidebarFilters && (
+      {/* Mobile Vertical Category Menu Preview */}
+      {isMobile && mobileVertical && config.mobileFilterLayout !== 'collapsible_drawer' && (
+        <div
+          style={{backgroundColor: pal.surface, borderColor: pal.border}}
+          className="border rounded p-1.5 space-y-0.5 text-[7px]"
+        >
+          {['All Categories (5)', 'Rudraksha (2)', 'Brass Idols (1)'].map((label, idx) => (
+            <div
+              key={label}
+              style={
+                idx === 0
+                  ? {backgroundColor: pal.accent, color: pal.accentText}
+                  : undefined
+              }
+              className={`px-1.5 py-0.5 rounded flex items-center justify-between ${
+                idx === 0 ? 'font-bold' : 'opacity-80'
+              }`}
+            >
+              <span className="truncate">{label}</span>
+              {idx === 0 && <span className="text-[5px] uppercase">{sidebarSide}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Main Content (Optional Left or Right Vertical Sidebar + Product Cards) */}
+      <div
+        className={`flex gap-2 items-stretch ${
+          !isMobile && desktopVertical && sidebarSide === 'right' ? 'flex-row-reverse' : 'flex-row'
+        }`}
+      >
+        {!isMobile && desktopVertical && (
           <div
             style={{backgroundColor: pal.surface, borderColor: pal.border}}
             className="w-20 shrink-0 border rounded p-1.5 text-[7px] space-y-1"
           >
-            <p style={{color: pal.accent}} className="font-bold uppercase">
-              Filters
+            <p style={{color: pal.accent}} className="font-bold uppercase truncate">
+              {sidebarSide === 'right' ? 'Menu →' : '← Menu'}
             </p>
-            <div className="opacity-75">• Categories</div>
-            <div className="opacity-75">• Price Range</div>
-            <div className="opacity-75">• In Stock</div>
+            <div
+              style={{backgroundColor: pal.accent, color: pal.accentText}}
+              className="px-1 py-0.5 rounded font-bold truncate"
+            >
+              All
+            </div>
+            <div className="opacity-75 truncate">• Rudraksha</div>
+            <div className="opacity-75 truncate">• Discount %</div>
+            <div className="opacity-75 truncate">• Price</div>
           </div>
         )}
 
@@ -297,6 +384,7 @@ export function CategoryPage200Tab({
         mobileCtaLayout: arch.defaultMobileCtaLayout,
         mobileFilterLayout: arch.defaultMobileFilterLayout,
         showDesktopSidebarFilters: arch.hasDesktopSidebar,
+        categoryMenuOrientation: arch.hasDesktopSidebar ? 'vertical' : 'horizontal',
         desktopColumns: 'inherit',
         ...(resetCustomColors ? {customColorsEnabled: false} : {}),
       },
@@ -306,6 +394,29 @@ export function CategoryPage200Tab({
         ? `Applied ${preset.code} (${preset.name}) and reset custom Category colors. Click "Save Category Page Settings" to publish.`
         : `Applied ${preset.code} (${preset.name}) with ${arch.defaultMobileCols}-col mobile layout & ${arch.defaultMobileFilterLayout.replace(/_/g, ' ')}.`,
     );
+  };
+
+  const switchModeValue: 'both' | 'desktop' | 'mobile' | 'off' =
+    currentCfg.categoryMenuSwitchDesktop && currentCfg.categoryMenuSwitchMobile
+      ? 'both'
+      : currentCfg.categoryMenuSwitchDesktop
+        ? 'desktop'
+        : currentCfg.categoryMenuSwitchMobile
+          ? 'mobile'
+          : 'off';
+
+  const setSwitchMode = (mode: 'both' | 'desktop' | 'mobile' | 'off') => {
+    updateCfg({
+      categoryMenuSwitchDesktop: mode === 'both' || mode === 'desktop',
+      categoryMenuSwitchMobile: mode === 'both' || mode === 'mobile',
+    });
+  };
+
+  const setDesktopMenuOrientation = (orientation: CategoryPageMenuOrientation) => {
+    updateCfg({
+      categoryMenuOrientation: orientation,
+      showDesktopSidebarFilters: orientation === 'vertical',
+    });
   };
 
   const applyOffWhiteEmeraldGoldCategory = () => {
@@ -512,6 +623,205 @@ export function CategoryPage200Tab({
             </div>
           </div>
 
+          {/* Category Style Menu Orientation (Horizontal / Vertical), Sidebar Side (Left / Right) & Switch ON/OFF */}
+          <div className="pt-3 border-t border-[#F3ECE1] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#7A241D]">
+                  Category Style Menu &amp; Sidebar Position
+                </h3>
+                <p className="text-[11px] text-[#6B5E52]">
+                  Choose Horizontal (Top Bar) or Vertical (Sidebar), pick Left or Right side, and
+                  toggle the live menu switch on Desktop, Mobile, Both, or Off.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void onSaveSettings(settings)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-[11px] font-semibold bg-[#7A241D] hover:bg-[#5E1A15] text-white cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Save className="w-3 h-3" />
+                <span>{saving ? 'Saving…' : 'Save Layout'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Desktop Orientation */}
+              <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] space-y-1.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4A3F35]">
+                  <Monitor className="w-3.5 h-3.5 text-[#7A241D]" />
+                  <span>Desktop Category Menu</span>
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setDesktopMenuOrientation('horizontal')}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.categoryMenuOrientation === 'horizontal'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    <PanelTop className="w-3.5 h-3.5" />
+                    <span>Horizontal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDesktopMenuOrientation('vertical')}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.categoryMenuOrientation !== 'horizontal'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    {currentCfg.categorySidebarSide === 'right' ? (
+                      <PanelRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <PanelLeft className="w-3.5 h-3.5" />
+                    )}
+                    <span>Vertical</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mobile Orientation */}
+              <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] space-y-1.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4A3F35]">
+                  <Smartphone className="w-3.5 h-3.5 text-[#7A241D]" />
+                  <span>Mobile Category Menu</span>
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateCfg({mobileCategoryMenuOrientation: 'horizontal'})}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.mobileCategoryMenuOrientation !== 'vertical'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    <PanelTop className="w-3.5 h-3.5" />
+                    <span>Horizontal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateCfg({mobileCategoryMenuOrientation: 'vertical'})}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.mobileCategoryMenuOrientation === 'vertical'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    {currentCfg.categorySidebarSide === 'right' ? (
+                      <PanelRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <PanelLeft className="w-3.5 h-3.5" />
+                    )}
+                    <span>Vertical</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Sidebar / Drawer Side */}
+              <div className="p-2.5 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] space-y-1.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4A3F35]">
+                  <PanelLeft className="w-3.5 h-3.5 text-[#7A241D]" />
+                  <span>Sidebar / Drawer Side</span>
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateCfg({categorySidebarSide: 'left'})}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.categorySidebarSide !== 'right'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    <PanelLeft className="w-3.5 h-3.5" />
+                    <span>Left Side</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateCfg({categorySidebarSide: 'right'})}
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      currentCfg.categorySidebarSide === 'right'
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    <PanelRight className="w-3.5 h-3.5" />
+                    <span>Right Side</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Shopper Style Switch ON/OFF per Mode */}
+            <div className="p-3 rounded-lg border border-[#E4D9C8] bg-[#FAF7F2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold text-[#1F1A16]">
+                  Live Menu Style Switch Button (ON / OFF)
+                </p>
+                <p className="text-[10px] text-[#6B5E52]">
+                  Show the Horizontal / Vertical (&amp; Left / Right) switcher to visitors on Desktop,
+                  Mobile, Both, or hide it completely.
+                </p>
+              </div>
+              <div className="inline-flex flex-wrap items-center gap-1 shrink-0">
+                {(
+                  [
+                    {id: 'both', label: 'Both Modes'},
+                    {id: 'desktop', label: 'Desktop Only'},
+                    {id: 'mobile', label: 'Mobile Only'},
+                    {id: 'off', label: 'Off'},
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSwitchMode(m.id)}
+                    className={`px-2.5 py-1.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                      switchModeValue === m.id
+                        ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                        : 'bg-white text-[#4A3F35] border-[#E4D9C8] hover:border-[#7A241D]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[#E4D9C8] bg-white cursor-pointer font-medium text-[#1F1A16]">
+                <span className="inline-flex items-center gap-2">
+                  <Monitor className="w-3.5 h-3.5 text-[#7A241D]" />
+                  <span>Menu Switch in Desktop Mode</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(currentCfg.categoryMenuSwitchDesktop)}
+                  onChange={(e) => updateCfg({categoryMenuSwitchDesktop: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[#E4D9C8] bg-white cursor-pointer font-medium text-[#1F1A16]">
+                <span className="inline-flex items-center gap-2">
+                  <Smartphone className="w-3.5 h-3.5 text-[#7A241D]" />
+                  <span>Menu Switch in Mobile Mode</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(currentCfg.categoryMenuSwitchMobile)}
+                  onChange={(e) => updateCfg({categoryMenuSwitchMobile: e.target.checked})}
+                  className="accent-[#7A241D]"
+                />
+              </label>
+            </div>
+          </div>
+
           {/* Mobile & Sidebar Behavior Toggles */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-[#F3ECE1]">
             {[
@@ -519,7 +829,7 @@ export function CategoryPage200Tab({
               {key: 'mobileShowBanner', label: 'Show Category Banner on Mobile'},
               {key: 'mobileShowRatingAndOrigin', label: 'Show Rating & Origin on Mobile'},
               {key: 'mobileShowExcerpt', label: 'Show Short Description on Mobile'},
-              {key: 'showDesktopSidebarFilters', label: 'Desktop Left Filter Sidebar'},
+              {key: 'showDesktopSidebarFilters', label: 'Desktop Sidebar Filter Panel'},
               {key: 'showCurrencySwitcher', label: 'Show Currency Switcher'},
             ].map((item) => {
               const k = item.key as keyof CategoryPageConfig;
@@ -531,7 +841,17 @@ export function CategoryPage200Tab({
                   <input
                     type="checkbox"
                     checked={Boolean(currentCfg[k])}
-                    onChange={(e) => updateCfg({[k]: e.target.checked} as Partial<CategoryPageConfig>)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      if (k === 'showDesktopSidebarFilters') {
+                        updateCfg({
+                          showDesktopSidebarFilters: checked,
+                          categoryMenuOrientation: checked ? 'vertical' : 'horizontal',
+                        });
+                      } else {
+                        updateCfg({[k]: checked} as Partial<CategoryPageConfig>);
+                      }
+                    }}
                     className="accent-[#7A241D]"
                   />
                   <span>{item.label}</span>
@@ -632,13 +952,46 @@ export function CategoryPage200Tab({
             </div>
           </div>
 
-          <div className="flex-1 flex items-center justify-center bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl p-4">
+          <div className="flex-1 flex flex-col items-center justify-center bg-[#FAF7F2] border border-[#E4D9C8] rounded-xl p-4 gap-3">
             <CategoryMiniPreview preset={activePreset} config={currentCfg} mode={previewMode} />
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-[#4A3F35]">
+              <span className="px-2 py-0.5 rounded bg-white border border-[#E4D9C8]">
+                {previewMode === 'mobile' ? 'Mobile' : 'Desktop'}:{' '}
+                {(
+                  previewMode === 'mobile'
+                    ? currentCfg.mobileCategoryMenuOrientation === 'vertical'
+                    : currentCfg.categoryMenuOrientation !== 'horizontal'
+                )
+                  ? `Vertical (${currentCfg.categorySidebarSide === 'right' ? 'Right' : 'Left'})`
+                  : 'Horizontal Top Bar'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  (
+                    previewMode === 'mobile'
+                      ? currentCfg.categoryMenuSwitchMobile
+                      : currentCfg.categoryMenuSwitchDesktop
+                  )
+                    ? 'bg-[#E9F5EC] border-[#A7D7B4] text-[#2E6F40]'
+                    : 'bg-white border-[#E4D9C8] text-[#6B5E52]'
+                }`}
+              >
+                Switch:{' '}
+                {(
+                  previewMode === 'mobile'
+                    ? currentCfg.categoryMenuSwitchMobile
+                    : currentCfg.categoryMenuSwitchDesktop
+                )
+                  ? 'ON'
+                  : 'OFF'}
+              </span>
+            </div>
           </div>
 
           <p className="text-[11px] text-[#6B5E52]">
-            Tip: Try switching between <strong>Mobile (1 vs 2 columns)</strong> and{' '}
-            <strong>Slide-Out Filter Drawer</strong> above to verify button clarity on small screens.
+            Preview updates live for <strong>Horizontal / Vertical</strong> menu orientation,{' '}
+            <strong>Left / Right</strong> sidebar side, and <strong>Desktop / Mobile</strong> switch
+            visibility.
           </p>
         </div>
       </div>
@@ -746,7 +1099,18 @@ export function CategoryPage200Tab({
               }`}
             >
               <div className="p-3 bg-[#F3ECE1]/60 border-b border-[#EFE6D8]">
-                <CategoryMiniPreview preset={st} config={DEFAULT_CATEGORY_PAGE_CONFIG} mode="desktop" />
+                <CategoryMiniPreview
+                  preset={st}
+                  config={{
+                    ...DEFAULT_CATEGORY_PAGE_CONFIG,
+                    showDesktopSidebarFilters: st.archetype.hasDesktopSidebar,
+                    categoryMenuOrientation: st.archetype.hasDesktopSidebar ? 'vertical' : 'horizontal',
+                    categorySidebarSide: currentCfg.categorySidebarSide,
+                    categoryMenuSwitchDesktop: currentCfg.categoryMenuSwitchDesktop,
+                    categoryMenuSwitchMobile: currentCfg.categoryMenuSwitchMobile,
+                  }}
+                  mode="desktop"
+                />
               </div>
 
               <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">

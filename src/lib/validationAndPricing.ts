@@ -1,5 +1,6 @@
 import {
   DEFAULT_CURRENCY_CONFIG,
+  getTaxModeMeta,
   resolveProductOfferPriceInr,
   type CartItem,
   type Coupon,
@@ -488,41 +489,92 @@ export function calculateCartTotals(input: PricingCalculationInput): PricingCalc
     }
   }
 
-  // Tax calculation across ALL 6 user-requested product tax modes
+  // Tax calculation across all 12 global & India GST product tax/discount/shipping modes
   let exclusiveTaxAdded = 0;
   let totalTaxRecorded = 0;
   const modesPresent = new Set<string>();
+  const postDiscountSubtotal = Math.max(0, subtotal - couponDiscount);
 
-  for (const entry of resolvedLines) {
+  // First pass: allocate coupon discount across lines so shipping can follow post-discount share
+  const lineAllocations = resolvedLines.map((entry) => {
+    const sharePre = subtotal > 0 ? entry.line.lineTotal / subtotal : 0;
+    const allocatedDiscount = couponDiscount * sharePre;
+    const discountedProduct = Math.max(0, entry.line.lineTotal - allocatedDiscount);
+    return {entry, sharePre, allocatedDiscount, discountedProduct};
+  });
+
+  for (const alloc of lineAllocations) {
+    const {entry, sharePre, allocatedDiscount, discountedProduct} = alloc;
     const {line, taxRate, taxMode} = entry;
+
+    if (taxMode === 'zero_rated_export') {
+      line.taxAmount = 0;
+      modesPresent.add('Zero-Rated Export (0%)');
+      continue;
+    }
+
     if (taxRate <= 0 || subtotal <= 0) {
       line.taxAmount = 0;
       continue;
     }
 
-    const lineShare = line.lineTotal / subtotal;
-    const allocatedDiscount = couponDiscount * lineShare;
-    const allocatedShipping = shippingFee * lineShare;
+    // Allocate shipping proportional to post-discount value (matches India GST / EU / UK mixed carts)
+    const sharePost =
+      postDiscountSubtotal > 0 ? discountedProduct / postDiscountSubtotal : sharePre;
+    const allocatedShipping = shippingFee * sharePost;
+    const modeMeta = getTaxModeMeta(taxMode);
+
+    if (taxMode === 'inclusive_product_excl_shipping') {
+      const prodTax =
+        Math.round((discountedProduct - discountedProduct / (1 + taxRate / 100)) * 100) / 100;
+      const shipTax = Math.round(((allocatedShipping * taxRate) / 100) * 100) / 100;
+      line.taxAmount = Math.round((prodTax + shipTax) * 100) / 100;
+      totalTaxRecorded += line.taxAmount;
+      exclusiveTaxAdded += shipTax;
+      modesPresent.add(`Incl. ${taxRate}% Prod + Excl. ${taxRate}% Ship`);
+      continue;
+    }
 
     let taxableAmount = line.lineTotal;
-    if (taxMode === 'exclusive_after_coupon' || taxMode === 'inclusive_after_coupon') {
-      taxableAmount = Math.max(0, line.lineTotal - allocatedDiscount);
-    } else if (taxMode === 'exclusive_after_shipping' || taxMode === 'inclusive_after_shipping') {
-      taxableAmount = Math.max(0, line.lineTotal - allocatedDiscount + allocatedShipping);
+    switch (taxMode) {
+      case 'inclusive':
+      case 'exclusive':
+      case 'inclusive_discount_after_tax':
+      case 'exclusive_discount_after_tax':
+        taxableAmount = line.lineTotal;
+        break;
+      case 'inclusive_after_coupon':
+      case 'exclusive_after_coupon':
+        taxableAmount = discountedProduct;
+        break;
+      case 'inclusive_after_shipping':
+      case 'exclusive_after_shipping':
+        // India GST Sec 15(3)(a) & 15(2)(c) composite supply: discount before tax, shipping added after discount
+        taxableAmount = Math.max(0, discountedProduct + allocatedShipping);
+        break;
+      case 'inclusive_shipping_discount_after_tax':
+      case 'exclusive_shipping_discount_after_tax':
+        // Full pre-discount product + shipping taxed before post-tax rebate/credit note
+        taxableAmount = Math.max(0, line.lineTotal + shippingFee * sharePre);
+        break;
+      default:
+        taxableAmount = Math.max(0, line.lineTotal - allocatedDiscount * 0);
+        break;
     }
 
     const isInclusive = taxMode.startsWith('inclusive');
     if (isInclusive) {
-      const extracted = Math.round((taxableAmount - taxableAmount / (1 + taxRate / 100)) * 100) / 100;
+      const extracted =
+        Math.round((taxableAmount - taxableAmount / (1 + taxRate / 100)) * 100) / 100;
       line.taxAmount = extracted;
       totalTaxRecorded += extracted;
-      modesPresent.add(`Incl. ${taxRate}% (${taxMode.replace(/_/g, ' ')})`);
+      modesPresent.add(`Incl. ${taxRate}% · ${modeMeta.shortLabel.replace(/^Incl\.(\s*·)?\s*/i, '')}`);
     } else {
       const added = Math.round(((taxableAmount * taxRate) / 100) * 100) / 100;
       line.taxAmount = added;
       totalTaxRecorded += added;
       exclusiveTaxAdded += added;
-      modesPresent.add(`Excl. +${taxRate}% (${taxMode.replace(/_/g, ' ')})`);
+      modesPresent.add(`Excl. +${taxRate}% · ${modeMeta.shortLabel.replace(/^Excl\.(\s*·)?\s*/i, '')}`);
     }
   }
 

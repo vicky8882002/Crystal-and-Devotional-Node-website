@@ -38,7 +38,9 @@ import {
   DEFAULT_SHIPPING_METHODS,
   DEFAULT_STOREFRONT_SHIPPING_DISPLAY,
   ORDER_STATUS_LABELS,
+  TAX_MODE_OPTIONS,
   formatINR,
+  getTaxModeMeta,
   type AdminRole,
   type CartItem,
   type CategoryShippingOverride,
@@ -96,14 +98,6 @@ function statusBadgeClasses(status: OrderStatus): string {
   }
 }
 
-const TAX_MODE_OPTIONS: Array<{value: TaxMode; label: string}> = [
-  {value: 'exclusive', label: 'Exclusive of Tax (Tax added on top of price)'},
-  {value: 'inclusive', label: 'Inclusive of Tax (Tax included inside price)'},
-  {value: 'exclusive_after_coupon', label: 'Exclusive Tax After Coupon Discount'},
-  {value: 'exclusive_after_shipping', label: 'Exclusive Tax Including Shipping Fee'},
-  {value: 'inclusive_after_coupon', label: 'Inclusive Tax Calculated After Coupon'},
-  {value: 'inclusive_after_shipping', label: 'Inclusive Tax Covering Product + Shipping'},
-];
 
 export async function downloadAuthenticatedBlob(
   url: string,
@@ -4552,7 +4546,9 @@ export function ShippingAndTaxTab({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="md:col-span-2">
-            <label className="block font-semibold mb-1">Default Product / Checkout Tax Mode (6 Modes)</label>
+            <label className="block font-semibold mb-1">
+              Default Product / Checkout Tax Mode ({TAX_MODE_OPTIONS.length} Global &amp; India Rules)
+            </label>
             <select
               value={settings.tax.defaultTaxMode}
               onChange={(e) =>
@@ -4563,12 +4559,38 @@ export function ShippingAndTaxTab({
               }
               className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
             >
-              {TAX_MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
+              {(
+                [
+                  'Standard',
+                  'India & Global Discount Before Tax',
+                  'Post-Tax Discount & Rebates',
+                  'Mixed & Export',
+                ] as const
+              ).map((grp) => (
+                <optgroup key={grp} label={grp}>
+                  {TAX_MODE_OPTIONS.filter((o) => o.group === grp).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
+            {(() => {
+              const meta = getTaxModeMeta(settings.tax.defaultTaxMode);
+              return (
+                <div className="mt-1.5 p-2 rounded border border-[#E4D9C8] bg-[#FAF7F2] text-[11px] space-y-0.5 text-[#4A3F35]">
+                  <p className="font-semibold text-[#7A241D]">
+                    {meta.shortLabel} ·{' '}
+                    <span className="font-normal text-[#6B5E52]">{meta.countries}</span>
+                  </p>
+                  <p>{meta.description}</p>
+                  <p className="font-mono-tabular text-[10px] text-[#2E6F40] font-semibold">
+                    Example: {meta.formulaExample}
+                  </p>
+                </div>
+              );
+            })()}
           </div>
           <div>
             <label className="block font-semibold mb-1">Calculate Tax Based On</label>

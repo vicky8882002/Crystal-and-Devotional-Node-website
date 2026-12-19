@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   PanelLeft,
+  PanelRight,
   PanelTop,
   Percent,
   Search,
@@ -121,6 +122,24 @@ export function CategoryPage({
     }
     return 'default';
   });
+  const [sidebarSidePref, setSidebarSidePref] = useState<'default' | 'left' | 'right'>(() => {
+    try {
+      const saved = window.localStorage.getItem('advitya_cat_sidebar_side');
+      if (saved === 'left' || saved === 'right') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'default';
+  });
+  const [mobileMenuPref, setMobileMenuPref] = useState<'default' | 'horizontal' | 'vertical'>(() => {
+    try {
+      const saved = window.localStorage.getItem('advitya_cat_mobile_menu_layout');
+      if (saved === 'horizontal' || saved === 'vertical') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'default';
+  });
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(arch.defaultViewMode);
   const [mobileFilterDrawerOpen, setMobileFilterDrawerOpen] = useState(false);
 
@@ -128,6 +147,24 @@ export function CategoryPage({
     setSidebarPref(mode);
     try {
       window.localStorage.setItem('advitya_cat_nav_layout', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleSidebarSide = (side: 'left' | 'right') => {
+    setSidebarSidePref(side);
+    try {
+      window.localStorage.setItem('advitya_cat_sidebar_side', side);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleMobileMenuLayout = (mode: 'horizontal' | 'vertical') => {
+    setMobileMenuPref(mode);
+    try {
+      window.localStorage.setItem('advitya_cat_mobile_menu_layout', mode);
     } catch {
       // ignore storage errors
     }
@@ -434,12 +471,36 @@ export function CategoryPage({
     />
   ) : null;
 
-  const showSidebar =
-    sidebarPref === 'side'
+  const allowDesktopSwitch = cfg.categoryMenuSwitchDesktop !== false;
+  const allowMobileSwitch = cfg.categoryMenuSwitchMobile !== false;
+
+  const defaultDesktopVertical =
+    cfg.categoryMenuOrientation === 'vertical'
       ? true
-      : sidebarPref === 'top'
+      : cfg.categoryMenuOrientation === 'horizontal'
         ? false
         : Boolean(cfg.showDesktopSidebarFilters);
+
+  const showSidebar =
+    allowDesktopSwitch && sidebarPref === 'side'
+      ? true
+      : allowDesktopSwitch && sidebarPref === 'top'
+        ? false
+        : defaultDesktopVertical;
+
+  const effectiveSidebarSide: 'left' | 'right' =
+    allowDesktopSwitch && (sidebarSidePref === 'left' || sidebarSidePref === 'right')
+      ? sidebarSidePref
+      : cfg.categorySidebarSide === 'right'
+        ? 'right'
+        : 'left';
+
+  const effectiveMobileVertical =
+    allowMobileSwitch && mobileMenuPref === 'vertical'
+      ? true
+      : allowMobileSwitch && mobileMenuPref === 'horizontal'
+        ? false
+        : cfg.mobileCategoryMenuOrientation === 'vertical';
 
   function renderMobileAndDesktopCtas(product: Product) {
     const showAdd =
@@ -705,7 +766,52 @@ export function CategoryPage({
           cfg.mobileStickySortBar ? 'sticky top-0 z-30 pt-2 md:static md:pt-0' : ''
         }`}
       >
-        {/* Mobile Filter Bar: Collapsible Drawer trigger OR Horizontal Scroll / Stacked Pills */}
+        {/* Mobile Horizontal / Vertical Menu Switch (controlled by Admin Mobile ON/OFF) */}
+        {allowMobileSwitch && (
+          <div className="flex lg:hidden items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold opacity-75">Category Menu</span>
+            <div
+              style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+              className="inline-flex items-center border rounded-md p-0.5 shrink-0"
+              title="Switch Mobile Category Menu: Horizontal or Vertical"
+            >
+              <button
+                type="button"
+                onClick={() => toggleMobileMenuLayout('horizontal')}
+                aria-pressed={!effectiveMobileVertical}
+                style={
+                  !effectiveMobileVertical
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+              >
+                <PanelTop className="w-3 h-3" />
+                <span>Horizontal</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleMobileMenuLayout('vertical')}
+                aria-pressed={effectiveMobileVertical}
+                style={
+                  effectiveMobileVertical
+                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                    : {color: catPal.text}
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+              >
+                {effectiveSidebarSide === 'right' ? (
+                  <PanelRight className="w-3 h-3" />
+                ) : (
+                  <PanelLeft className="w-3 h-3" />
+                )}
+                <span>Vertical</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Filter Bar: Collapsible Drawer trigger OR Vertical Menu OR Horizontal Scroll / Stacked Pills */}
         {cfg.mobileFilterLayout === 'collapsible_drawer' ? (
           <div className="flex lg:hidden items-center justify-between gap-2">
             <button
@@ -741,9 +847,55 @@ export function CategoryPage({
                 <option value="newest">Newest First</option>
                 <option value="price_asc">Price: Low → High</option>
                 <option value="price_desc">Price: High → Low</option>
+                <option value="discount_desc">Discount: High → Low (%)</option>
                 <option value="featured">Featured</option>
               </select>
             </div>
+          </div>
+        ) : effectiveMobileVertical ? (
+          <div
+            style={{
+              backgroundColor: catPal.surface,
+              borderColor: catPal.border,
+              ...radiusStyle,
+            }}
+            className="flex lg:hidden flex-col border p-1.5 gap-1"
+          >
+            <button
+              type="button"
+              onClick={() => onSelectCategory('all')}
+              style={
+                isAllCategorySelected
+                  ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                  : {color: catPal.text}
+              }
+              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold rounded cursor-pointer text-left"
+            >
+              <span>All Categories</span>
+              <span className="opacity-80 tabular-nums">{products.length}</span>
+            </button>
+            {categories.map((cat) => {
+              const count = products.filter(
+                (p) => p.category.toLowerCase() === cat.name.toLowerCase(),
+              ).length;
+              const isSelected = activeCategoryObj?.id === cat.id;
+              return (
+                <button
+                  key={`mob-vert-${cat.id}`}
+                  type="button"
+                  onClick={() => onSelectCategory(cat.slug)}
+                  style={
+                    isSelected
+                      ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                      : {color: catPal.text}
+                  }
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded cursor-pointer text-left"
+                >
+                  <span className="truncate">{cat.name}</span>
+                  <span className="opacity-75 tabular-nums shrink-0">{count}</span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div
@@ -762,7 +914,7 @@ export function CategoryPage({
                 type="button"
                 onClick={() => onSelectCategory('all')}
                 style={
-                  !activeCategoryObj
+                  isAllCategorySelected
                     ? {backgroundColor: catPal.accent, color: catPal.accentText, borderColor: catPal.accent}
                     : {backgroundColor: catPal.surface, color: catPal.text, borderColor: catPal.border}
                 }
@@ -950,43 +1102,90 @@ export function CategoryPage({
               </select>
             </div>
 
-            {/* Desktop Side Menu Bar / Top Bar Switch */}
-            <div
-              style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
-              className="hidden lg:inline-flex items-center border rounded-md p-0.5 shrink-0"
-              title="Switch Category Layout: Side Menu Bar or Top Bar"
-            >
-              <button
-                type="button"
-                onClick={() => toggleCategoryLayout('side')}
-                aria-label="Category Side Menu Bar"
-                aria-pressed={showSidebar}
-                style={
-                  showSidebar
-                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
-                    : {color: catPal.text}
-                }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
-              >
-                <PanelLeft className="w-3.5 h-3.5" />
-                <span>Side Menu</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleCategoryLayout('top')}
-                aria-label="Category Top Bar"
-                aria-pressed={!showSidebar}
-                style={
-                  !showSidebar
-                    ? {backgroundColor: catPal.accent, color: catPal.accentText}
-                    : {color: catPal.text}
-                }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
-              >
-                <PanelTop className="w-3.5 h-3.5" />
-                <span>Top Bar</span>
-              </button>
-            </div>
+            {/* Desktop Horizontal / Vertical & Left / Right Switch (controlled by Admin Desktop ON/OFF) */}
+            {allowDesktopSwitch && (
+              <div className="hidden lg:inline-flex items-center gap-1 shrink-0">
+                <div
+                  style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+                  className="inline-flex items-center border rounded-md p-0.5 shrink-0"
+                  title="Switch Category Menu Layout: Horizontal Top Bar or Vertical Sidebar"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleCategoryLayout('top')}
+                    aria-label="Horizontal Top Bar Menu"
+                    aria-pressed={!showSidebar}
+                    style={
+                      !showSidebar
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                        : {color: catPal.text}
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    <PanelTop className="w-3.5 h-3.5" />
+                    <span>Horizontal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleCategoryLayout('side')}
+                    aria-label="Vertical Sidebar Menu"
+                    aria-pressed={showSidebar}
+                    style={
+                      showSidebar
+                        ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                        : {color: catPal.text}
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    {effectiveSidebarSide === 'right' ? (
+                      <PanelRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <PanelLeft className="w-3.5 h-3.5" />
+                    )}
+                    <span>Vertical</span>
+                  </button>
+                </div>
+
+                {showSidebar && (
+                  <div
+                    style={{backgroundColor: catPal.surface, borderColor: catPal.border}}
+                    className="inline-flex items-center border rounded-md p-0.5 shrink-0"
+                    title="Sidebar Side: Left or Right"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleSidebarSide('left')}
+                      aria-label="Place Sidebar on Left"
+                      aria-pressed={effectiveSidebarSide === 'left'}
+                      style={
+                        effectiveSidebarSide === 'left'
+                          ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                          : {color: catPal.text}
+                      }
+                      className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                    >
+                      <PanelLeft className="w-3.5 h-3.5" />
+                      <span>L</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSidebarSide('right')}
+                      aria-label="Place Sidebar on Right"
+                      aria-pressed={effectiveSidebarSide === 'right'}
+                      style={
+                        effectiveSidebarSide === 'right'
+                          ? {backgroundColor: catPal.accent, color: catPal.accentText}
+                          : {color: catPal.text}
+                      }
+                      className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                    >
+                      <PanelRight className="w-3.5 h-3.5" />
+                      <span>R</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Grid / List View Switcher */}
             <div
@@ -1050,7 +1249,7 @@ export function CategoryPage({
         </div>
       </section>
 
-      {/* 3) Main Layout: Optional Desktop Left Filter Sidebar + Catalog Grid/List */}
+      {/* 3) Main Layout: Optional Desktop Left/Right Filter Sidebar + Catalog Grid/List */}
       <div className={showSidebar ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : ''}>
         {showSidebar && (
           <aside
@@ -1060,7 +1259,9 @@ export function CategoryPage({
               color: catPal.text,
               ...radiusStyle,
             }}
-            className="hidden lg:block lg:col-span-3 border p-4 space-y-5 sticky top-4"
+            className={`hidden lg:block lg:col-span-3 border p-4 space-y-5 sticky top-4 ${
+              effectiveSidebarSide === 'right' ? 'lg:order-2' : 'lg:order-1'
+            }`}
           >
             <div>
               <h2
@@ -1300,7 +1501,13 @@ export function CategoryPage({
           </aside>
         )}
 
-        <div className={showSidebar ? 'lg:col-span-9' : ''}>
+        <div
+          className={
+            showSidebar
+              ? `lg:col-span-9 ${effectiveSidebarSide === 'right' ? 'lg:order-1' : 'lg:order-2'}`
+              : ''
+          }
+        >
           {filteredAndSorted.length === 0 ? (
             <div
               style={{
@@ -1732,7 +1939,9 @@ export function CategoryPage({
             onClick={(e) => {
               if (e.target === e.currentTarget) setMobileFilterDrawerOpen(false);
             }}
-            className="storefront-portal fixed inset-0 z-[9990] bg-black/60 backdrop-blur-[2px] flex justify-start"
+            className={`storefront-portal fixed inset-0 z-[9990] bg-black/60 backdrop-blur-[2px] flex ${
+              effectiveSidebarSide === 'right' ? 'justify-end' : 'justify-start'
+            }`}
             role="dialog"
             aria-modal="true"
             aria-label="Category Filters & Options"
@@ -1743,7 +1952,9 @@ export function CategoryPage({
                 color: catPal.text,
                 borderColor: catPal.border,
               }}
-              className="w-80 max-w-[88vw] h-full border-r flex flex-col shadow-2xl overflow-hidden"
+              className={`w-80 max-w-[88vw] h-full ${
+                effectiveSidebarSide === 'right' ? 'border-l' : 'border-r'
+              } flex flex-col shadow-2xl overflow-hidden`}
             >
               <div
                 style={{borderColor: catPal.border}}
@@ -1776,7 +1987,7 @@ export function CategoryPage({
                         setMobileFilterDrawerOpen(false);
                       }}
                       style={
-                        !activeCategoryObj
+                        isAllCategorySelected
                           ? {backgroundColor: catPal.accent, color: catPal.accentText}
                           : {color: catPal.text}
                       }

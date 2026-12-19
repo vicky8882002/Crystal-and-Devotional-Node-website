@@ -120,6 +120,8 @@ import {
   type StoreSettings,
   type StoryBannerItem,
   type SummerBannerSlide,
+  TAX_MODE_OPTIONS,
+  getTaxModeMeta,
   type TaxMode,
   type ThemeTypographyAndColorConfig,
   type UpiDirectConfig,
@@ -4091,7 +4093,7 @@ export function AdminPanel({
                     </div>
                     <div>
                       <label className="block font-semibold text-[#4A3F35] mb-1">
-                        Product Tax Mode (6 Options)
+                        Product Tax Mode ({TAX_MODE_OPTIONS.length} Global &amp; India Rules)
                       </label>
                       <select
                         value={form.taxMode}
@@ -4100,13 +4102,37 @@ export function AdminPanel({
                         }
                         className="w-full px-3 py-2 border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                       >
-                        <option value="exclusive">Exclusive of Tax</option>
-                        <option value="inclusive">Inclusive of Tax</option>
-                        <option value="exclusive_after_coupon">Exclusive After Coupon</option>
-                        <option value="exclusive_after_shipping">Exclusive + Shipping</option>
-                        <option value="inclusive_after_coupon">Inclusive After Coupon</option>
-                        <option value="inclusive_after_shipping">Inclusive + Shipping</option>
+                        {(
+                          [
+                            'Standard',
+                            'India & Global Discount Before Tax',
+                            'Post-Tax Discount & Rebates',
+                            'Mixed & Export',
+                          ] as const
+                        ).map((grp) => (
+                          <optgroup key={grp} label={grp}>
+                            {TAX_MODE_OPTIONS.filter((o) => o.group === grp).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
                       </select>
+                      {(() => {
+                        const meta = getTaxModeMeta(form.taxMode);
+                        return (
+                          <div className="mt-1.5 p-2 rounded border border-[#E4D9C8] bg-[#FAF7F2] text-[11px] space-y-0.5 text-[#4A3F35]">
+                            <p className="font-semibold text-[#7A241D]">
+                              {meta.shortLabel} · <span className="font-normal text-[#6B5E52]">{meta.countries}</span>
+                            </p>
+                            <p>{meta.description}</p>
+                            <p className="font-mono-tabular text-[10px] text-[#2E6F40] font-semibold">
+                              Example: {meta.formulaExample}
+                            </p>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
