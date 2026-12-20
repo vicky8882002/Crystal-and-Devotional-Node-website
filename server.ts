@@ -61,6 +61,7 @@ import {
   type IndianGatewayId,
   type LogoCustomColorsConfig,
   type MediaAssetItem,
+  type MediaTrashItem,
   type MenuIconKey,
   type MenuItemConfig,
   type MenuItemKind,
@@ -245,6 +246,7 @@ const UPLOADS_DIR = UPLOADS_RESOLUTION.uploadsDir;
 const MEDIA_VAULT_DIR = UPLOADS_RESOLUTION.mediaVaultDir;
 const LEGACY_UPLOADS_DIR = UPLOADS_RESOLUTION.legacyUploadsDir;
 const ASSETS_IMAGES_DIR = path.resolve(ROOT_DIR, 'src/assets/images');
+const TRASH_DIR = path.resolve(DATA_DIR, 'trash');
 const PHP_EXPORT_DIR = path.resolve(ROOT_DIR, 'php-website');
 const STORE_FILE = path.resolve(DATA_DIR, 'store.json');
 
@@ -830,6 +832,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   typographySizes: DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   upiDirectConfig: DEFAULT_UPI_DIRECT_CONFIG,
   mediaLibrary: [],
+  mediaTrash: [],
   savedSizeCharts: [],
   savedProductSpecTemplates: [],
   customShortcodes: [],
@@ -1277,6 +1280,7 @@ function ensureDirs(): void {
   fs.mkdirSync(DATA_DIR, {recursive: true});
   fs.mkdirSync(UPLOADS_DIR, {recursive: true});
   fs.mkdirSync(MEDIA_VAULT_DIR, {recursive: true});
+  fs.mkdirSync(TRASH_DIR, {recursive: true});
   if (LEGACY_UPLOADS_DIR !== UPLOADS_DIR) {
     fs.mkdirSync(LEGACY_UPLOADS_DIR, {recursive: true});
   }
@@ -1597,6 +1601,45 @@ function sanitizeMediaLibrary(raw: unknown): MediaAssetItem[] {
       folder: String(m.folder || 'uploads').trim().slice(0, 60),
       sizeBytes: typeof m.sizeBytes === 'number' && Number.isFinite(m.sizeBytes) ? Math.max(0, m.sizeBytes) : undefined,
       createdAt: typeof m.createdAt === 'string' && m.createdAt ? m.createdAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function sanitizeMediaTrash(raw: unknown): MediaTrashItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MediaTrashItem[] = [];
+  for (let i = 0; i < raw.length && out.length < 1000; i++) {
+    const t = raw[i] as Partial<MediaTrashItem>;
+    if (!t || typeof t !== 'object') continue;
+    const trashFilename = path.basename(String(t.trashFilename || '').trim());
+    const originalFilename = path.basename(String(t.originalFilename || '').trim());
+    const originalUrl = String(t.originalUrl || '').trim();
+    if (!trashFilename || !originalFilename || !originalUrl || !isSafeStoredFilename(trashFilename)) continue;
+    const mediaType: MediaTrashItem['mediaType'] =
+      t.mediaType === 'video' ? 'video' : t.mediaType === 'document' ? 'document' : 'image';
+    out.push({
+      id:
+        typeof t.id === 'string' && t.id.trim()
+          ? t.id.trim().slice(0, 80)
+          : `trash-${crypto.randomUUID().slice(0, 8)}`,
+      originalId: typeof t.originalId === 'string' && t.originalId.trim() ? t.originalId.trim().slice(0, 80) : undefined,
+      originalFilename: originalFilename.slice(0, 160),
+      originalUrl: originalUrl.slice(0, 400),
+      originalFolder: String(t.originalFolder || 'uploads').trim().slice(0, 60),
+      trashFilename: trashFilename.slice(0, 180),
+      title: String(t.title || originalFilename).trim().slice(0, 140),
+      altText: typeof t.altText === 'string' ? t.altText.trim().slice(0, 220) : undefined,
+      mediaType,
+      mimeType: typeof t.mimeType === 'string' && t.mimeType.trim() ? t.mimeType.trim().slice(0, 120) : undefined,
+      fileExt: typeof t.fileExt === 'string' && t.fileExt.trim() ? t.fileExt.trim().slice(0, 16) : undefined,
+      sizeBytes: typeof t.sizeBytes === 'number' && Number.isFinite(t.sizeBytes) ? Math.max(0, t.sizeBytes) : undefined,
+      sha256: typeof t.sha256 === 'string' && t.sha256.trim() ? t.sha256.trim().slice(0, 64) : undefined,
+      deletedAt: typeof t.deletedAt === 'string' && t.deletedAt ? t.deletedAt : new Date().toISOString(),
+      stillReferencedCount:
+        typeof t.stillReferencedCount === 'number' && Number.isFinite(t.stillReferencedCount)
+          ? Math.max(0, t.stillReferencedCount)
+          : 0,
     });
   }
   return out;
@@ -2215,6 +2258,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     typographySizes: sanitizeTypographySizesConfig(saved?.typographySizes),
     upiDirectConfig: sanitizeUpiDirectConfig(saved?.upiDirectConfig),
     mediaLibrary: sanitizeMediaLibrary(saved?.mediaLibrary),
+    mediaTrash: sanitizeMediaTrash(saved?.mediaTrash),
     savedSizeCharts: sanitizeSavedSizeCharts(saved?.savedSizeCharts),
     savedProductSpecTemplates: sanitizeSavedProductSpecTemplates(saved?.savedProductSpecTemplates),
     customShortcodes: sanitizeCustomShortcodes(saved?.customShortcodes),
@@ -3037,6 +3081,11 @@ function syncStoreAssetsToMediaLibrary(
 
   const list = [...(db.settings.mediaLibrary || [])];
   const existingUrls = new Set(list.map((m) => m.url));
+  const trashedUrls = new Set(
+    (db.settings.mediaTrash || [])
+      .map((t) => normalizeStoredUploadPath(t.originalUrl))
+      .filter(Boolean),
+  );
 
   // Enrich existing entries with accurate sha256, fileExt, sizeBytes, and mimeType
   for (const item of list) {
@@ -3067,6 +3116,14 @@ function syncStoreAssetsToMediaLibrary(
     const cleanUrl = (url || '').trim();
     if (!cleanUrl || existingUrls.has(cleanUrl)) return;
     if (!isSafeImageUrl(cleanUrl) && !isSafeExternalUrl(cleanUrl)) return;
+    const normalizedClean = normalizeStoredUploadPath(cleanUrl);
+    if (
+      trashedUrls.has(normalizedClean) &&
+      !vaultByUrl.has(normalizedClean) &&
+      !assetMetaByUrl.has(normalizedClean)
+    ) {
+      return;
+    }
     const fname = path.basename(cleanUrl.split('?')[0]) || 'media';
     const cls = classifyUrlMediaType(fname);
     list.push({
@@ -3418,6 +3475,333 @@ async function purgeMediaFileFromServer(
     result.cacheFilesDeleted > 0 ||
     result.externalDbDeleted > 0;
   return result;
+}
+
+function resolveUniqueTrashFilename(db: StoreDatabase, originalFilename: string): string {
+  ensureDirs();
+  const baseName = path.basename(String(originalFilename || 'file').trim());
+  const dotIdx = baseName.lastIndexOf('.');
+  const rawStem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
+  const rawExt = dotIdx > 0 ? baseName.slice(dotIdx + 1).toLowerCase() : '';
+  const safeStem =
+    rawStem
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^[-._]+|[-._]+$/g, '')
+      .slice(0, 120) || 'file';
+  const safeExt = rawExt.replace(/[^a-z0-9]/g, '').slice(0, 12);
+  const extSuffix = safeExt ? `.${safeExt}` : '';
+
+  const takenNames = new Set<string>(
+    (db.settings.mediaTrash || []).map((t) => String(t.trashFilename || '').toLowerCase()),
+  );
+  if (fs.existsSync(TRASH_DIR)) {
+    try {
+      for (const f of fs.readdirSync(TRASH_DIR)) {
+        takenNames.add(f.toLowerCase());
+      }
+    } catch {
+      // ignore read errors
+    }
+  }
+
+  let candidate = `${safeStem}-trash${extSuffix}`;
+  let idx = 1;
+  while (takenNames.has(candidate.toLowerCase()) || fs.existsSync(path.resolve(TRASH_DIR, candidate))) {
+    candidate = `${safeStem}-trash-${idx}${extSuffix}`;
+    idx += 1;
+  }
+  return candidate;
+}
+
+function readActiveMediaBinary(normalizedUrl: string): {buffer: Buffer; fname: string; source: 'upload' | 'asset'} | null {
+  const isUpload = normalizedUrl.startsWith('/uploads/');
+  const isBundledAsset = normalizedUrl.startsWith('/src/assets/images/');
+  if (!isUpload && !isBundledAsset) return null;
+  const fname = path.basename(normalizedUrl);
+  if (!fname || fname === '.' || fname === '..' || fname.includes('/') || fname.includes('\\')) return null;
+
+  if (isUpload) {
+    const dirs = Array.from(new Set([UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]));
+    for (const dir of dirs) {
+      const resolved = path.resolve(dir, fname);
+      if (!resolved.startsWith(dir + path.sep)) continue;
+      if (fs.existsSync(resolved)) {
+        try {
+          if (fs.statSync(resolved).isFile()) {
+            return {buffer: fs.readFileSync(resolved), fname, source: 'upload'};
+          }
+        } catch {
+          // continue checking other dirs / SQLite
+        }
+      }
+    }
+    if (isSafeStoredFilename(fname)) {
+      const rec = getUploadedFileFromSqlite(DATA_DIR, fname);
+      if (rec && rec.buffer && rec.buffer.length > 0) {
+        return {buffer: rec.buffer, fname, source: 'upload'};
+      }
+    }
+    return null;
+  }
+
+  const resolvedAsset = path.resolve(ASSETS_IMAGES_DIR, fname);
+  if (resolvedAsset.startsWith(ASSETS_IMAGES_DIR + path.sep) && fs.existsSync(resolvedAsset)) {
+    try {
+      if (fs.statSync(resolvedAsset).isFile()) {
+        return {buffer: fs.readFileSync(resolvedAsset), fname, source: 'asset'};
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function activeMediaExists(normalizedUrl: string): boolean {
+  return readActiveMediaBinary(normalizedUrl) !== null;
+}
+
+async function moveMediaFileToTrash(
+  db: StoreDatabase,
+  item: MediaAssetItem,
+): Promise<{
+  trashItem: MediaTrashItem | null;
+  purgeResult: MediaPurgeResult;
+  isExternalUrl: boolean;
+  missingBinary: boolean;
+}> {
+  ensureDirs();
+  const normalizedUrl = normalizeStoredUploadPath(item.url);
+  const isUpload = normalizedUrl.startsWith('/uploads/');
+  const isBundledAsset = normalizedUrl.startsWith('/src/assets/images/');
+  const isExternalUrl = !isUpload && !isBundledAsset;
+
+  if (isExternalUrl) {
+    return {
+      trashItem: null,
+      purgeResult: {
+        purged: false,
+        diskFilesDeleted: 0,
+        sqliteDeleted: false,
+        cacheFilesDeleted: 0,
+        externalDbDeleted: 0,
+        stillReferenced: false,
+        errors: [],
+      },
+      isExternalUrl: true,
+      missingBinary: false,
+    };
+  }
+
+  const originalFilename = path.basename(normalizedUrl);
+  const found = readActiveMediaBinary(normalizedUrl);
+  const stillReferencedCount = countStoreReferencesForUrl(db, normalizedUrl);
+
+  if (!found) {
+    // Still purge any lingering cache/DB rows so there is no trace left
+    const purgeResult = await purgeMediaFileFromServer(db, item.url, true);
+    return {
+      trashItem: null,
+      purgeResult,
+      isExternalUrl: false,
+      missingBinary: true,
+    };
+  }
+
+  const trashFilename = resolveUniqueTrashFilename(db, originalFilename);
+  const trashDest = path.resolve(TRASH_DIR, trashFilename);
+  if (!trashDest.startsWith(TRASH_DIR + path.sep)) {
+    throw new Error('Invalid trash destination path.');
+  }
+
+  fs.writeFileSync(trashDest, found.buffer);
+  const sha256 = crypto.createHash('sha256').update(found.buffer).digest('hex');
+
+  // Remove ALL active copies (uploads, media-vault, legacy uploads, src/assets/images, img-cache, SQLite, external DBs)
+  const purgeResult = await purgeMediaFileFromServer(db, item.url, true);
+  if (purgeResult.errors.length > 0 && activeMediaExists(normalizedUrl)) {
+    // Do not claim file is safely trashed if active delete failed — keep trash copy only when purged
+    try {
+      if (fs.existsSync(trashDest)) fs.unlinkSync(trashDest);
+    } catch {
+      // ignore cleanup error
+    }
+    return {
+      trashItem: null,
+      purgeResult,
+      isExternalUrl: false,
+      missingBinary: false,
+    };
+  }
+
+  const cls = classifyUrlMediaType(originalFilename);
+  const trashItem: MediaTrashItem = {
+    id: `trash-${crypto.randomUUID().slice(0, 8)}`,
+    originalId: item.id,
+    originalFilename,
+    originalUrl: normalizedUrl,
+    originalFolder: item.folder || (isBundledAsset ? 'store-assets' : 'uploads'),
+    trashFilename,
+    title: item.title || originalFilename,
+    altText: item.altText || '',
+    mediaType: item.mediaType || cls.mediaType,
+    mimeType: item.mimeType || cls.mimeType,
+    fileExt: item.fileExt || cls.fileExt,
+    sizeBytes: found.buffer.length,
+    sha256,
+    deletedAt: new Date().toISOString(),
+    stillReferencedCount,
+  };
+
+  db.settings.mediaTrash = [trashItem, ...(db.settings.mediaTrash || [])].slice(0, 1000);
+  return {
+    trashItem,
+    purgeResult,
+    isExternalUrl: false,
+    missingBinary: false,
+  };
+}
+
+async function permanentlyDeleteTrashItem(
+  db: StoreDatabase,
+  trashItem: MediaTrashItem,
+): Promise<{
+  trashFileDeleted: boolean;
+  residualResult: MediaPurgeResult;
+  errors: string[];
+}> {
+  ensureDirs();
+  const errors: string[] = [];
+  let trashFileDeleted = false;
+  const safeTrashName = path.basename(trashItem.trashFilename);
+  if (safeTrashName && isSafeStoredFilename(safeTrashName)) {
+    const resolvedTrash = path.resolve(TRASH_DIR, safeTrashName);
+    if (resolvedTrash.startsWith(TRASH_DIR + path.sep) && fs.existsSync(resolvedTrash)) {
+      try {
+        fs.unlinkSync(resolvedTrash);
+        trashFileDeleted = !fs.existsSync(resolvedTrash);
+      } catch (err) {
+        errors.push(
+          `Could not delete ${safeTrashName} from trash: ${
+            err instanceof Error ? err.message : 'permission denied'
+          }`,
+        );
+      }
+    }
+  }
+
+  // Zero-trace sweep across all active storage dirs, img-cache, SQLite vault & external DBs
+  const residualResult = await purgeMediaFileFromServer(db, trashItem.originalUrl, true);
+  errors.push(...residualResult.errors);
+  return {trashFileDeleted, residualResult, errors};
+}
+
+function restoreTrashItemToActiveStorage(
+  db: StoreDatabase,
+  trashItem: MediaTrashItem,
+  overwrite = false,
+):
+  | {ok: true; restoredItem: MediaAssetItem; message: string}
+  | {ok: false; status: number; conflict?: boolean; existingUrl?: string; error: string} {
+  ensureDirs();
+  const safeTrashName = path.basename(trashItem.trashFilename);
+  if (!safeTrashName || !isSafeStoredFilename(safeTrashName)) {
+    return {ok: false, status: 400, error: 'Invalid trash filename.'};
+  }
+  const trashPath = path.resolve(TRASH_DIR, safeTrashName);
+  if (!trashPath.startsWith(TRASH_DIR + path.sep) || !fs.existsSync(trashPath)) {
+    return {ok: false, status: 404, error: `Trashed file "${safeTrashName}" is missing from trash folder.`};
+  }
+
+  const normalizedOriginalUrl = normalizeStoredUploadPath(trashItem.originalUrl);
+  const isUpload = normalizedOriginalUrl.startsWith('/uploads/');
+  const isBundledAsset = normalizedOriginalUrl.startsWith('/src/assets/images/');
+  const originalFilename = path.basename(trashItem.originalFilename || normalizedOriginalUrl);
+
+  if (!originalFilename || originalFilename === '.' || originalFilename === '..' || originalFilename.includes('/') || originalFilename.includes('\\')) {
+    return {ok: false, status: 400, error: 'Invalid original filename.'};
+  }
+
+  const targetUrl = isBundledAsset
+    ? `/src/assets/images/${originalFilename}`
+    : `/uploads/${originalFilename}`;
+
+  if (!overwrite && activeMediaExists(targetUrl)) {
+    return {
+      ok: false,
+      status: 409,
+      conflict: true,
+      existingUrl: targetUrl,
+      error: `A file named "${originalFilename}" already exists in active storage. Confirm overwrite to replace it.`,
+    };
+  }
+
+  const buffer = fs.readFileSync(trashPath);
+  const nowIso = new Date().toISOString();
+  const cls = classifyUrlMediaType(originalFilename);
+  const mimeType = trashItem.mimeType || cls.mimeType;
+  let sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+
+  if (isBundledAsset) {
+    const dest = path.resolve(ASSETS_IMAGES_DIR, originalFilename);
+    if (!dest.startsWith(ASSETS_IMAGES_DIR + path.sep)) {
+      return {ok: false, status: 400, error: 'Invalid restore destination path.'};
+    }
+    fs.mkdirSync(ASSETS_IMAGES_DIR, {recursive: true});
+    fs.writeFileSync(dest, buffer);
+  } else {
+    if (!isSafeStoredFilename(originalFilename)) {
+      return {ok: false, status: 400, error: 'Original filename contains unsafe characters.'};
+    }
+    writeBufferToAllUploadDirs(originalFilename, buffer);
+    const savedMeta = saveUploadedFileToSqlite(DATA_DIR, {
+      filename: originalFilename,
+      mimeType,
+      buffer,
+      createdAt: nowIso,
+    });
+    if (savedMeta?.sha256) sha256 = savedMeta.sha256;
+  }
+
+  purgeCachedVariantsForSource(DATA_DIR, targetUrl);
+
+  // Remove trashed copy after active restore succeeds
+  try {
+    fs.unlinkSync(trashPath);
+  } catch {
+    // ignore if already gone
+  }
+
+  const restoredItem: MediaAssetItem = {
+    id: trashItem.originalId || `media-${crypto.randomUUID().slice(0, 8)}`,
+    title: trashItem.title || originalFilename.replace(/\.[^.]+$/, ''),
+    filename: originalFilename,
+    url: targetUrl,
+    mediaType: trashItem.mediaType || cls.mediaType,
+    mimeType,
+    fileExt: trashItem.fileExt || cls.fileExt,
+    sha256,
+    altText: trashItem.altText || '',
+    folder: trashItem.originalFolder || (isBundledAsset ? 'store-assets' : 'uploads'),
+    sizeBytes: buffer.length,
+    createdAt: nowIso,
+  };
+
+  // Deduplicate any existing entry with the exact same URL or ID
+  db.settings.mediaLibrary = [
+    restoredItem,
+    ...(db.settings.mediaLibrary || []).filter(
+      (m) => m.id !== restoredItem.id && normalizeStoredUploadPath(m.url) !== targetUrl,
+    ),
+  ].slice(0, 1000);
+  db.settings.mediaTrash = (db.settings.mediaTrash || []).filter((t) => t.id !== trashItem.id);
+
+  return {
+    ok: true,
+    restoredItem,
+    message: `Restored "${originalFilename}" back to ${isBundledAsset ? 'store assets' : 'uploads'} with its original name.`,
+  };
 }
 
 function computeMediaDuplicateGroups(db: StoreDatabase) {
@@ -8242,8 +8626,11 @@ async function startServer() {
       saveDatabase(db);
     }
     const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    const trash = db.settings.mediaTrash || [];
     res.json({
       media: db.settings.mediaLibrary || [],
+      trash,
+      trashCount: trash.length,
       vaultCount: vaultFiles.length,
       uploadsDir: UPLOADS_DIR,
       uploadsIsInsideRepo: UPLOADS_RESOLUTION.isInsideRepo,
@@ -8271,6 +8658,7 @@ async function startServer() {
     const body = req.body as {
       ids?: unknown;
       purgeFiles?: unknown;
+      permanent?: unknown;
       remapToUrlById?: Record<string, string>;
     };
     const ids = Array.isArray(body.ids)
@@ -8298,38 +8686,76 @@ async function startServer() {
       }
     }
 
+    const permanent = body.permanent === true;
     const purgedPaths = new Set(
       deletedItems.map((item) => normalizeStoredUploadPath(item.url)).filter(Boolean),
     );
-    db.settings.mediaLibrary = list.filter(
-      (m) => !idSet.has(m.id) && (body.purgeFiles === false || !purgedPaths.has(normalizeStoredUploadPath(m.url))),
-    );
+    const remainingIdsToDrop = new Set<string>(ids);
+    let movedToTrashCount = 0;
     let purgedFilesCount = 0;
     let totalDiskDeleted = 0;
     let totalCacheDeleted = 0;
     const errors: string[] = [];
+    const trashedItems: MediaTrashItem[] = [];
+
     if (body.purgeFiles !== false) {
       const seenPaths = new Set<string>();
       for (const item of deletedItems) {
         const norm = normalizeStoredUploadPath(item.url);
         if (!norm || seenPaths.has(norm)) continue;
         seenPaths.add(norm);
-        const purgeRes = await purgeMediaFileFromServer(db, item.url, true);
-        if (purgeRes.purged) purgedFilesCount += 1;
-        totalDiskDeleted += purgeRes.diskFilesDeleted;
-        totalCacheDeleted += purgeRes.cacheFilesDeleted;
-        errors.push(...purgeRes.errors);
+        if (permanent) {
+          const purgeRes = await purgeMediaFileFromServer(db, item.url, true);
+          if (purgeRes.purged) purgedFilesCount += 1;
+          totalDiskDeleted += purgeRes.diskFilesDeleted;
+          totalCacheDeleted += purgeRes.cacheFilesDeleted;
+          errors.push(...purgeRes.errors);
+        } else {
+          try {
+            const moveRes = await moveMediaFileToTrash(db, item);
+            if (moveRes.trashItem) {
+              movedToTrashCount += 1;
+              trashedItems.push(moveRes.trashItem);
+            } else if (moveRes.purgeResult.errors.length > 0) {
+              purgedPaths.delete(norm);
+              remainingIdsToDrop.delete(item.id);
+            }
+            if (moveRes.purgeResult.purged) purgedFilesCount += 1;
+            totalDiskDeleted += moveRes.purgeResult.diskFilesDeleted;
+            totalCacheDeleted += moveRes.purgeResult.cacheFilesDeleted;
+            errors.push(...moveRes.purgeResult.errors);
+          } catch (err) {
+            purgedPaths.delete(norm);
+            remainingIdsToDrop.delete(item.id);
+            errors.push(
+              `Could not move ${item.filename || item.title} to trash: ${
+                err instanceof Error ? err.message : 'unknown error'
+              }`,
+            );
+          }
+        }
       }
     }
+
+    db.settings.mediaLibrary = list.filter(
+      (m) =>
+        !remainingIdsToDrop.has(m.id) &&
+        (body.purgeFiles === false || !purgedPaths.has(normalizeStoredUploadPath(m.url))),
+    );
     saveDatabase(db);
     const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    const trash = db.settings.mediaTrash || [];
     res.json({
       ok: true,
       deletedCount: deletedItems.length,
+      movedToTrashCount,
+      trashedItems,
       purgedFilesCount,
       diskFilesDeleted: totalDiskDeleted,
       cacheFilesDeleted: totalCacheDeleted,
       vaultCount: vaultFiles.length,
+      trash,
+      trashCount: trash.length,
       errors,
       media: db.settings.mediaLibrary,
     });
@@ -8700,15 +9126,15 @@ async function startServer() {
       return;
     }
     const keepFile = String(req.query.keepFile || '').toLowerCase() === 'true';
+    const permanent = String(req.query.permanent || '').toLowerCase() === 'true';
     const normalizedTargetUrl = normalizeStoredUploadPath(target.url);
-    // Remove target and any duplicate entries pointing to the exact same underlying file path
-    db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter(
-      (m) =>
-        m.id !== req.params.id &&
-        (keepFile || !normalizedTargetUrl || normalizeStoredUploadPath(m.url) !== normalizedTargetUrl),
-    );
-
     const stillReferencedCount = countStoreReferencesForUrl(db, target.url);
+    const isExternalUrl =
+      !normalizedTargetUrl.startsWith('/uploads/') &&
+      !normalizedTargetUrl.startsWith('/src/assets/images/');
+
+    let trashItem: MediaTrashItem | null = null;
+    let movedToTrash = false;
     let purgeResult: MediaPurgeResult = {
       purged: false,
       diskFilesDeleted: 0,
@@ -8718,34 +9144,63 @@ async function startServer() {
       stillReferenced: stillReferencedCount > 0,
       errors: [],
     };
-    if (!keepFile) {
-      purgeResult = await purgeMediaFileFromServer(db, target.url, true);
+
+    if (!keepFile && !isExternalUrl) {
+      if (permanent) {
+        purgeResult = await purgeMediaFileFromServer(db, target.url, true);
+      } else {
+        try {
+          const moveRes = await moveMediaFileToTrash(db, target);
+          trashItem = moveRes.trashItem;
+          movedToTrash = Boolean(trashItem);
+          purgeResult = moveRes.purgeResult;
+        } catch (err) {
+          res.status(500).json({
+            error: `Could not move file to trash: ${
+              err instanceof Error ? err.message : 'unknown error'
+            }`,
+          });
+          return;
+        }
+      }
     }
+
+    // Only drop library record if we didn't fail to purge an active copy while moving to trash
+    if (keepFile || permanent || isExternalUrl || movedToTrash || purgeResult.errors.length === 0) {
+      db.settings.mediaLibrary = (db.settings.mediaLibrary || []).filter(
+        (m) =>
+          m.id !== req.params.id &&
+          (keepFile || !normalizedTargetUrl || normalizeStoredUploadPath(m.url) !== normalizedTargetUrl),
+      );
+    }
+
     saveDatabase(db);
     const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    const trash = db.settings.mediaTrash || [];
 
-    const isExternalUrl =
-      !normalizedTargetUrl.startsWith('/uploads/') &&
-      !normalizedTargetUrl.startsWith('/src/assets/images/');
     let message = '';
     if (keepFile) {
       message = `Removed "${target.title || target.filename}" from Media Library list (server file kept).`;
     } else if (isExternalUrl) {
       message = `Removed external URL "${target.title || target.filename}" from Media Library.`;
-    } else if (purgeResult.errors.length > 0) {
-      message = `Removed "${target.title || target.filename}", with warning: ${purgeResult.errors.join('; ')}`;
-    } else if (purgeResult.purged) {
+    } else if (purgeResult.errors.length > 0 && !movedToTrash) {
+      message = `Could not fully remove "${target.title || target.filename}": ${purgeResult.errors.join('; ')}`;
+    } else if (movedToTrash && trashItem) {
       const refNote =
         stillReferencedCount > 0
-          ? ` Note: ${stillReferencedCount} product/banner slot(s) still point to this URL — update those items.`
+          ? ` Note: ${stillReferencedCount} product/banner slot(s) still point to this URL.`
           : '';
-      message = `Permanently deleted "${target.title || target.filename}" from server (${purgeResult.diskFilesDeleted} disk file(s), ${purgeResult.cacheFilesDeleted} cached variant(s)${purgeResult.sqliteDeleted ? ', SQLite vault' : ''}${purgeResult.externalDbDeleted > 0 ? ', external DB' : ''}).${refNote}`;
+      message = `Moved "${target.filename || target.title}" to Trash as "${trashItem.trashFilename}". Active server copy removed (${purgeResult.diskFilesDeleted} disk copy, ${purgeResult.cacheFilesDeleted} cached variant(s)).${refNote}`;
+    } else if (permanent && purgeResult.purged) {
+      message = `Permanently deleted "${target.title || target.filename}" with zero trace (${purgeResult.diskFilesDeleted} disk file(s), ${purgeResult.cacheFilesDeleted} cached variant(s)).`;
     } else {
-      message = `Removed "${target.title || target.filename}" from Media Library (no file copy remained on server).`;
+      message = `Removed "${target.title || target.filename}" from Media Library (no active file copy remained on server).`;
     }
 
     res.json({
       deleted: true,
+      movedToTrash,
+      trashItem,
       purgedFile: purgeResult.purged,
       diskFilesDeleted: purgeResult.diskFilesDeleted,
       sqliteDeleted: purgeResult.sqliteDeleted,
@@ -8754,8 +9209,165 @@ async function startServer() {
       stillReferencedCount,
       errors: purgeResult.errors,
       vaultCount: vaultFiles.length,
+      trash,
+      trashCount: trash.length,
       message,
       media: db.settings.mediaLibrary,
+    });
+  });
+
+  // Media Trash Folder Management (Non-public data/trash/ — admin auth required)
+  app.get('/api/admin/media/trash', requireAdmin, (_req, res) => {
+    ensureDirs();
+    const db = loadDatabase();
+    const trash = db.settings.mediaTrash || [];
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    res.json({
+      trash,
+      trashCount: trash.length,
+      trashDir: TRASH_DIR,
+      vaultCount: vaultFiles.length,
+    });
+  });
+
+  app.get('/api/admin/media/trash/:id/preview', requireAdmin, (req, res) => {
+    ensureDirs();
+    const db = loadDatabase();
+    const trashItem = (db.settings.mediaTrash || []).find((t) => t.id === req.params.id);
+    if (!trashItem) {
+      res.status(404).json({error: 'Trashed item not found.'});
+      return;
+    }
+    const safeTrashName = path.basename(trashItem.trashFilename);
+    if (!safeTrashName || !isSafeStoredFilename(safeTrashName)) {
+      res.status(400).json({error: 'Invalid trash filename.'});
+      return;
+    }
+    const resolved = path.resolve(TRASH_DIR, safeTrashName);
+    if (!resolved.startsWith(TRASH_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({error: 'Trashed file is missing from server.'});
+      return;
+    }
+    const cls = classifyUrlMediaType(trashItem.originalFilename || safeTrashName);
+    res.setHeader('Content-Type', trashItem.mimeType || cls.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  });
+
+  app.post('/api/admin/media/trash/:id/restore', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    const trashItem = (db.settings.mediaTrash || []).find((t) => t.id === req.params.id);
+    if (!trashItem) {
+      res.status(404).json({error: 'Trashed item not found.'});
+      return;
+    }
+    const body = (req.body || {}) as {overwrite?: unknown};
+    const overwrite = body.overwrite === true || String(req.query.overwrite || '').toLowerCase() === 'true';
+    const restoreRes = restoreTrashItemToActiveStorage(db, trashItem, overwrite);
+    if (!restoreRes.ok) {
+      res.status(restoreRes.status).json({
+        error: restoreRes.error,
+        conflict: Boolean(restoreRes.conflict),
+        existingUrl: restoreRes.existingUrl,
+      });
+      return;
+    }
+    saveDatabase(db);
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    const trash = db.settings.mediaTrash || [];
+    res.json({
+      ok: true,
+      restoredItem: restoreRes.restoredItem,
+      media: db.settings.mediaLibrary || [],
+      trash,
+      trashCount: trash.length,
+      vaultCount: vaultFiles.length,
+      message: restoreRes.message,
+    });
+  });
+
+  app.delete('/api/admin/media/trash/:id', requireAdmin, async (req, res) => {
+    const db = loadDatabase();
+    const trashItem = (db.settings.mediaTrash || []).find((t) => t.id === req.params.id);
+    if (!trashItem) {
+      res.status(404).json({error: 'Trashed item not found.'});
+      return;
+    }
+    const delRes = await permanentlyDeleteTrashItem(db, trashItem);
+    db.settings.mediaTrash = (db.settings.mediaTrash || []).filter((t) => t.id !== trashItem.id);
+    saveDatabase(db);
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    const trash = db.settings.mediaTrash || [];
+    res.json({
+      ok: true,
+      permanentlyDeleted: true,
+      trashFileDeleted: delRes.trashFileDeleted,
+      diskFilesDeleted: delRes.residualResult.diskFilesDeleted,
+      cacheFilesDeleted: delRes.residualResult.cacheFilesDeleted,
+      sqliteDeleted: delRes.residualResult.sqliteDeleted,
+      externalDbDeleted: delRes.residualResult.externalDbDeleted,
+      errors: delRes.errors,
+      trash,
+      trashCount: trash.length,
+      vaultCount: vaultFiles.length,
+      message:
+        delRes.errors.length > 0
+          ? `Deleted "${trashItem.trashFilename}" with warnings: ${delRes.errors.join('; ')}`
+          : `Permanently deleted "${trashItem.trashFilename}" — zero trace left on server or database.`,
+    });
+  });
+
+  app.post('/api/admin/media/trash/empty', requireAdmin, async (_req, res) => {
+    ensureDirs();
+    const db = loadDatabase();
+    const items = [...(db.settings.mediaTrash || [])];
+    let deletedCount = 0;
+    const errors: string[] = [];
+
+    for (const item of items) {
+      const delRes = await permanentlyDeleteTrashItem(db, item);
+      if (delRes.trashFileDeleted || delRes.residualResult.purged || delRes.errors.length === 0) {
+        deletedCount += 1;
+      }
+      errors.push(...delRes.errors);
+    }
+
+    // Also sweep any orphaned leftover files sitting directly inside data/trash/
+    if (fs.existsSync(TRASH_DIR)) {
+      try {
+        for (const entry of fs.readdirSync(TRASH_DIR)) {
+          const full = path.resolve(TRASH_DIR, entry);
+          if (!full.startsWith(TRASH_DIR + path.sep)) continue;
+          try {
+            if (fs.statSync(full).isFile()) {
+              fs.unlinkSync(full);
+            }
+          } catch (err) {
+            errors.push(
+              `Could not remove orphan ${entry}: ${err instanceof Error ? err.message : 'permission denied'}`,
+            );
+          }
+        }
+      } catch (err) {
+        errors.push(`Could not scan trash folder: ${err instanceof Error ? err.message : 'error'}`);
+      }
+    }
+
+    db.settings.mediaTrash = [];
+    saveDatabase(db);
+    const vaultFiles = listUploadedFilesMetaFromSqlite(DATA_DIR);
+    res.json({
+      ok: true,
+      deletedCount,
+      errors,
+      trash: [],
+      trashCount: 0,
+      vaultCount: vaultFiles.length,
+      message:
+        errors.length > 0
+          ? `Emptied Trash (${deletedCount} item(s)) with warnings: ${errors.join('; ')}`
+          : `Trash emptied — permanently deleted ${deletedCount} file(s) with zero trace remaining.`,
     });
   });
 
@@ -10374,6 +10986,7 @@ async function startServer() {
       mediaLibrary: Array.isArray(body.mediaLibrary)
         ? sanitizeMediaLibrary(body.mediaLibrary)
         : db.settings.mediaLibrary || [],
+      mediaTrash: db.settings.mediaTrash || [],
       savedSizeCharts: Array.isArray(body.savedSizeCharts)
         ? sanitizeSavedSizeCharts(body.savedSizeCharts)
         : db.settings.savedSizeCharts || [],
@@ -11110,6 +11723,28 @@ async function startServer() {
     isSafeImageUrl,
     sanitizeSlug,
     resolveUniqueProductSlug,
+  });
+
+  // Never expose private server data/trash/database directories via Vite dev server or static handlers
+  app.use((req, res, next) => {
+    let decodedPath = req.path || '';
+    try {
+      decodedPath = decodeURIComponent(decodedPath);
+    } catch {
+      // keep raw path
+    }
+    const lower = decodedPath.toLowerCase();
+    if (
+      lower === '/data' ||
+      lower.startsWith('/data/') ||
+      lower.includes('/data/trash/') ||
+      lower.startsWith('/trash/') ||
+      lower === '/trash'
+    ) {
+      res.status(404).end();
+      return;
+    }
+    next();
   });
 
   if (process.env.NODE_ENV !== 'production') {

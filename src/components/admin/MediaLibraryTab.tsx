@@ -14,6 +14,7 @@ import {
   List as ListIcon,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -22,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import {type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState} from 'react';
-import type {MediaAssetItem} from '../../lib/storeTypes';
+import type {MediaAssetItem, MediaTrashItem} from '../../lib/storeTypes';
 import {readFileAsDataUrlSafe} from '../../lib/safeFileRead';
 import {ResilientImage} from '../ResilientImage';
 import {PortalModal} from '../PortalModal';
@@ -154,6 +155,105 @@ function MediaThumbnail({
   );
 }
 
+function formatDeletedDate(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function TrashThumbnail({item, token}: {item: MediaTrashItem; token: string}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    if (item.mediaType === 'document') return;
+
+    fetch(`/api/admin/media/trash/${encodeURIComponent(item.id)}/preview`, {
+      headers: {Authorization: `Bearer ${token}`},
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('preview failed'))))
+      .then((blob) => {
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setBlobUrl(createdUrl);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [item.id, item.mediaType, token]);
+
+  const ext = (item.fileExt || item.originalFilename.split('.').pop() || '').toUpperCase();
+
+  if (item.mediaType === 'document') {
+    const isSpreadsheet = ext === 'XLS' || ext === 'XLSX' || ext === 'CSV';
+    return (
+      <div
+        className={`w-full h-full flex flex-col items-center justify-center gap-1 ${
+          isSpreadsheet ? 'bg-[#EDF7F0] text-[#2E6F40]' : 'bg-[#F5EFE6] text-[#7A241D]'
+        } px-2 text-center`}
+      >
+        {isSpreadsheet ? <FileSpreadsheet className="w-8 h-8" /> : <FileText className="w-8 h-8" />}
+        <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/80 border border-black/10">
+          {ext || 'DOC'}
+        </span>
+      </div>
+    );
+  }
+
+  if (item.mediaType === 'video') {
+    if (!blobUrl || failed) {
+      return (
+        <div className="w-full h-full flex flex-col items-center justify-center bg-[#1F1A16] text-white/80 gap-1">
+          <Film className="w-7 h-7" />
+          <span className="text-[10px] font-bold uppercase">{ext || 'VID'}</span>
+        </div>
+      );
+    }
+    return (
+      <video
+        src={blobUrl}
+        muted
+        playsInline
+        preload="metadata"
+        className="w-full h-full object-contain bg-[#1F1A16]"
+      />
+    );
+  }
+
+  if (failed || !blobUrl) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#FAF7F2] text-[#8C7E70] gap-1">
+        <ImageIcon className="w-7 h-7" />
+        <span className="text-[10px] font-semibold uppercase">{failed ? 'No preview' : 'Loading...'}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={blobUrl}
+      alt={item.originalFilename}
+      className="max-w-full max-h-full object-contain"
+    />
+  );
+}
+
 interface MediaLibraryTabProps {
   token: string;
   initialItems?: MediaAssetItem[];
@@ -235,6 +335,15 @@ export function MediaLibraryTab({
   const [exportingZip, setExportingZip] = useState(false);
   const [importingZip, setImportingZip] = useState(false);
 
+  const [activeSection, setActiveSection] = useState<'library' | 'trash'>('library');
+  const [trashItems, setTrashItems] = useState<MediaTrashItem[]>([]);
+  const [trashLoading, setTrashLoading] = useState(false);
+  const [trashBusyId, setTrashBusyId] = useState('');
+  const [trashConflictId, setTrashConflictId] = useState('');
+  const [confirmDeleteTrashId, setConfirmDeleteTrashId] = useState('');
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const [emptyingTrash, setEmptyingTrash] = useState(false);
+
   // Refs keep callbacks stable so loadMedia never causes an infinite reload loop
   const onMediaUpdatedRef = useRef(onMediaUpdated);
   onMediaUpdatedRef.current = onMediaUpdated;
@@ -268,12 +377,16 @@ export function MediaLibraryTab({
       if (res.ok) {
         const data = (await res.json()) as {
           media?: MediaAssetItem[];
+          trash?: MediaTrashItem[];
           vaultCount?: number;
           uploadsDir?: string;
           uploadsIsInsideRepo?: boolean;
         };
         const list = Array.isArray(data.media) ? data.media : [];
         setItems(list);
+        if (Array.isArray(data.trash)) {
+          setTrashItems(data.trash);
+        }
         if (typeof data.vaultCount === 'number' || data.uploadsDir) {
           setVaultInfo({
             vaultCount: Number(data.vaultCount || 0),
@@ -289,6 +402,31 @@ export function MediaLibraryTab({
       onErrorRef.current('Could not load Media Library from server.');
     } finally {
       setLoading(false);
+    }
+  }, [token]);
+
+  const loadTrash = useCallback(async () => {
+    setTrashLoading(true);
+    try {
+      const res = await fetch('/api/admin/media/trash', {
+        headers: {Authorization: `Bearer ${token}`},
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {trash?: MediaTrashItem[]; vaultCount?: number};
+        setTrashItems(Array.isArray(data.trash) ? data.trash : []);
+        if (typeof data.vaultCount === 'number') {
+          setVaultInfo((prev) =>
+            prev
+              ? {...prev, vaultCount: data.vaultCount!}
+              : {vaultCount: data.vaultCount!, uploadsDir: './uploads', uploadsIsInsideRepo: true},
+          );
+        }
+      }
+    } catch {
+      // keep existing trash state
+    } finally {
+      setTrashLoading(false);
     }
   }, [token]);
 
@@ -466,6 +604,9 @@ export function MediaLibraryTab({
       });
       const data = (await res.json()) as {
         media?: MediaAssetItem[];
+        trash?: MediaTrashItem[];
+        movedToTrash?: boolean;
+        trashItem?: MediaTrashItem | null;
         vaultCount?: number;
         message?: string;
         errors?: string[];
@@ -478,6 +619,9 @@ export function MediaLibraryTab({
       const list = Array.isArray(data.media) ? data.media : items.filter((m) => m.id !== item.id);
       setItems(list);
       onMediaUpdatedRef.current?.(list);
+      if (Array.isArray(data.trash)) {
+        setTrashItems(data.trash);
+      }
       if (typeof data.vaultCount === 'number') {
         setVaultInfo((prev) =>
           prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
@@ -490,12 +634,155 @@ export function MediaLibraryTab({
       }
       onFeedbackRef.current(
         data.message ||
-          `Permanently deleted "${item.title || item.filename}" from Media Library & server storage.`,
+          (data.trashItem
+            ? `Moved "${item.filename}" to Trash as "${data.trashItem.trashFilename}".`
+            : `Removed "${item.title || item.filename}" from Media Library.`),
       );
     } catch {
       onErrorRef.current('Could not remove media asset.');
     } finally {
       setDeletingId('');
+    }
+  }
+
+  async function handleRestoreTrash(item: MediaTrashItem, overwrite = false) {
+    if (trashBusyId) return;
+    setTrashBusyId(item.id);
+    onErrorRef.current('');
+    try {
+      const res = await fetch(`/api/admin/media/trash/${encodeURIComponent(item.id)}/restore`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        credentials: 'include',
+        body: JSON.stringify({overwrite}),
+      });
+      const data = (await res.json()) as {
+        media?: MediaAssetItem[];
+        trash?: MediaTrashItem[];
+        conflict?: boolean;
+        vaultCount?: number;
+        message?: string;
+        error?: string;
+      };
+      if (res.status === 409 && data.conflict) {
+        setTrashConflictId(item.id);
+        onErrorRef.current(
+          data.error ||
+            `A file named "${item.originalFilename}" already exists. Click "Replace Existing" to overwrite it.`,
+        );
+        return;
+      }
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Could not restore file from Trash.');
+        return;
+      }
+      setTrashConflictId('');
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdatedRef.current?.(data.media);
+      }
+      if (Array.isArray(data.trash)) setTrashItems(data.trash);
+      if (typeof data.vaultCount === 'number') {
+        setVaultInfo((prev) =>
+          prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
+        );
+      }
+      onFeedbackRef.current(
+        data.message || `Restored "${item.originalFilename}" with its original filename.`,
+      );
+    } catch {
+      onErrorRef.current('Network error while restoring file from Trash.');
+    } finally {
+      setTrashBusyId('');
+    }
+  }
+
+  async function handleDeleteTrashForever(item: MediaTrashItem) {
+    if (trashBusyId) return;
+    setTrashBusyId(item.id);
+    onErrorRef.current('');
+    try {
+      const res = await fetch(`/api/admin/media/trash/${encodeURIComponent(item.id)}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${token}`},
+        credentials: 'include',
+      });
+      const data = (await res.json()) as {
+        trash?: MediaTrashItem[];
+        vaultCount?: number;
+        errors?: string[];
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Could not permanently delete trashed file.');
+        return;
+      }
+      setConfirmDeleteTrashId('');
+      setTrashConflictId((prev) => (prev === item.id ? '' : prev));
+      if (Array.isArray(data.trash)) setTrashItems(data.trash);
+      if (typeof data.vaultCount === 'number') {
+        setVaultInfo((prev) =>
+          prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
+        );
+      }
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        onErrorRef.current(data.errors.join(' | '));
+      }
+      onFeedbackRef.current(
+        data.message || `Permanently deleted "${item.trashFilename}" with zero trace.`,
+      );
+    } catch {
+      onErrorRef.current('Network error while permanently deleting file.');
+    } finally {
+      setTrashBusyId('');
+    }
+  }
+
+  async function handleEmptyTrash() {
+    if (emptyingTrash) return;
+    setEmptyingTrash(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch('/api/admin/media/trash/empty', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+        credentials: 'include',
+      });
+      const data = (await res.json()) as {
+        trash?: MediaTrashItem[];
+        deletedCount?: number;
+        vaultCount?: number;
+        errors?: string[];
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        onErrorRef.current(data.error || 'Could not empty Trash.');
+        return;
+      }
+      setConfirmEmptyTrash(false);
+      setConfirmDeleteTrashId('');
+      setTrashConflictId('');
+      setTrashItems(Array.isArray(data.trash) ? data.trash : []);
+      if (typeof data.vaultCount === 'number') {
+        setVaultInfo((prev) =>
+          prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
+        );
+      }
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        onErrorRef.current(data.errors.join(' | '));
+      }
+      onFeedbackRef.current(
+        data.message || 'Trash emptied — all deleted files purged with zero trace.',
+      );
+    } catch {
+      onErrorRef.current('Network error while emptying Trash.');
+    } finally {
+      setEmptyingTrash(false);
     }
   }
 
@@ -572,10 +859,12 @@ export function MediaLibraryTab({
       });
       const data = (await res.json()) as {
         deletedCount?: number;
+        movedToTrashCount?: number;
         purgedFilesCount?: number;
         diskFilesDeleted?: number;
         cacheFilesDeleted?: number;
         vaultCount?: number;
+        trash?: MediaTrashItem[];
         errors?: string[];
         media?: MediaAssetItem[];
         error?: string;
@@ -589,6 +878,9 @@ export function MediaLibraryTab({
         : items.filter((m) => !selectedIds.includes(m.id));
       setItems(list);
       onMediaUpdatedRef.current?.(list);
+      if (Array.isArray(data.trash)) {
+        setTrashItems(data.trash);
+      }
       if (typeof data.vaultCount === 'number') {
         setVaultInfo((prev) =>
           prev ? {...prev, vaultCount: data.vaultCount!} : {vaultCount: data.vaultCount!, uploadsDir: '', uploadsIsInsideRepo: true},
@@ -600,7 +892,7 @@ export function MediaLibraryTab({
         onErrorRef.current(data.errors.join(' | '));
       }
       onFeedbackRef.current(
-        `Bulk deleted ${data.deletedCount || 0} item(s) — purged ${data.purgedFilesCount || 0} file(s) (${data.diskFilesDeleted || 0} disk copy, ${data.cacheFilesDeleted || 0} cached variant(s)).`,
+        `Moved ${data.movedToTrashCount || data.deletedCount || 0} item(s) to Trash and removed active server copies (${data.diskFilesDeleted || 0} disk copy, ${data.cacheFilesDeleted || 0} cached variant(s)).`,
       );
       if (dupPanelOpen) {
         void loadDuplicates();
@@ -673,7 +965,9 @@ export function MediaLibraryTab({
       });
       const data = (await res.json()) as {
         deletedCount?: number;
+        movedToTrashCount?: number;
         purgedFilesCount?: number;
+        trash?: MediaTrashItem[];
         media?: MediaAssetItem[];
         error?: string;
       };
@@ -685,10 +979,11 @@ export function MediaLibraryTab({
         setItems(data.media);
         onMediaUpdatedRef.current?.(data.media);
       }
+      if (Array.isArray(data.trash)) setTrashItems(data.trash);
       if (selected && dupSelectedIds.includes(selected.id)) setSelected(null);
       setSelectedIds((prev) => prev.filter((id) => !dupSelectedIds.includes(id)));
       onFeedbackRef.current(
-        `Cleaned ${data.deletedCount || 0} duplicate media entry(ies), purged ${data.purgedFilesCount || 0} duplicate upload file(s), and preserved all store links.`,
+        `Cleaned ${data.deletedCount || 0} duplicate media entry(ies), moved ${data.movedToTrashCount || data.purgedFilesCount || 0} duplicate file(s) to Trash, and preserved all store links.`,
       );
       await loadDuplicates();
     } catch {
@@ -897,6 +1192,238 @@ export function MediaLibraryTab({
           </label>
         </div>
       </div>
+
+      {/* Active Library vs Trash Folder Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4D9C8] pb-3">
+        <div className="inline-flex rounded-lg border border-[#CDBEAA] bg-white overflow-hidden text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveSection('library')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 cursor-pointer ${
+              activeSection === 'library'
+                ? 'bg-[#1F1A16] text-white'
+                : 'text-[#4A3F35] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>Active Library ({items.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('trash');
+              setSelected(null);
+              void loadTrash();
+            }}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 border-l border-[#CDBEAA] cursor-pointer ${
+              activeSection === 'trash'
+                ? 'bg-[#7A241D] text-white'
+                : 'text-[#4A3F35] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Trash ({trashItems.length})</span>
+          </button>
+        </div>
+        {activeSection === 'trash' && trashItems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {confirmEmptyTrash ? (
+              <>
+                <span className="text-[#7A241D] font-semibold">
+                  Permanently delete all {trashItems.length} file(s)? No trace will remain.
+                </span>
+                <button
+                  type="button"
+                  disabled={emptyingTrash}
+                  onClick={() => void handleEmptyTrash()}
+                  className="px-3 py-1.5 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer disabled:opacity-60"
+                >
+                  {emptyingTrash ? 'Deleting All...' : 'Yes, Delete All Forever'}
+                </button>
+                <button
+                  type="button"
+                  disabled={emptyingTrash}
+                  onClick={() => setConfirmEmptyTrash(false)}
+                  className="px-3 py-1.5 font-semibold text-[#4A3F35] border border-[#CDBEAA] bg-white rounded cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmEmptyTrash(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Empty Trash ({trashItems.length})</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {activeSection === 'trash' ? (
+        <div className="space-y-4">
+          <div className="bg-[#FFF8F6] border border-[#F5B7B1] rounded-xl p-4 text-xs text-[#4A3F35] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="font-semibold text-[#7A241D]">
+                Private Trash Folder (Non-Public)
+              </p>
+              <p className="mt-0.5 text-[11px]">
+                Deleted files are removed completely from active uploads, media vault, cache, and database, then moved here with{' '}
+                <code className="font-mono-tabular bg-white px-1 rounded border border-[#E4D9C8]">-trash</code>{' '}
+                (or <code className="font-mono-tabular bg-white px-1 rounded border border-[#E4D9C8]">-trash-1</code> for duplicates). Restoring puts the file back with its original filename. Deleting from Trash removes every copy with zero trace.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadTrash()}
+              disabled={trashLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold bg-white border border-[#CDBEAA] rounded hover:border-[#7A241D] shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${trashLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh Trash</span>
+            </button>
+          </div>
+
+          {trashLoading ? (
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-10 text-center text-sm text-[#6B5E52]">
+              Loading Trash...
+            </div>
+          ) : trashItems.length === 0 ? (
+            <div className="bg-white border border-[#E4D9C8] rounded-xl p-10 text-center text-sm text-[#6B5E52] space-y-2">
+              <Trash2 className="w-8 h-8 mx-auto text-[#CDBEAA]" />
+              <p className="font-semibold text-[#1F1A16]">Trash is empty</p>
+              <p className="text-xs">
+                When you delete an image, video, or document from the Active Library, it moves here as{' '}
+                <code className="font-mono-tabular bg-[#FAF7F2] px-1 rounded">name-trash.ext</code> before permanent deletion.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {trashItems.map((item) => {
+                const isBusy = trashBusyId === item.id;
+                const isConfirmingDel = confirmDeleteTrashId === item.id;
+                const hasConflict = trashConflictId === item.id;
+                const ext = (item.fileExt || item.originalFilename.split('.').pop() || item.mediaType).toUpperCase();
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white border border-[#E4D9C8] rounded-xl overflow-hidden flex flex-col text-xs"
+                  >
+                    <div className="w-full aspect-square bg-[#FAF7F2] border-b border-[#F3ECE1] flex items-center justify-center p-2 overflow-hidden relative">
+                      <TrashThumbnail item={item} token={token} />
+                      <span className="absolute top-2 right-2 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#7A241D] text-white">
+                        {ext}
+                      </span>
+                    </div>
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                      <div className="space-y-1 min-w-0">
+                        <p
+                          className="font-semibold text-[#7A241D] font-mono-tabular truncate"
+                          title={item.trashFilename}
+                        >
+                          {item.trashFilename}
+                        </p>
+                        <p className="text-[11px] text-[#1F1A16] truncate" title={item.originalFilename}>
+                          Original: <span className="font-medium font-mono-tabular">{item.originalFilename}</span>
+                        </p>
+                        <p className="text-[10px] text-[#6B5E52]">
+                          {formatBytesCompact(item.sizeBytes)} · {item.originalFolder || 'uploads'}
+                        </p>
+                        <p className="text-[10px] text-[#8C7E70]">
+                          Deleted {formatDeletedDate(item.deletedAt)}
+                        </p>
+                        {item.stillReferencedCount ? (
+                          <p className="text-[10px] font-semibold text-[#8A5A00]">
+                            Referenced by {item.stillReferencedCount} store slot(s)
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {hasConflict ? (
+                        <div className="space-y-1.5 pt-2 border-t border-[#F3ECE1]">
+                          <p className="text-[10px] text-[#7A241D] font-semibold">
+                            "{item.originalFilename}" already exists in active storage.
+                          </p>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleRestoreTrash(item, true)}
+                              className="flex-1 py-1.5 px-2 font-semibold text-white bg-[#2E6F40] hover:bg-[#245932] rounded cursor-pointer disabled:opacity-60"
+                            >
+                              {isBusy ? 'Replacing...' : 'Replace Existing'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setTrashConflictId('')}
+                              className="py-1.5 px-2 font-semibold border border-[#CDBEAA] rounded text-[#4A3F35] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : isConfirmingDel ? (
+                        <div className="space-y-1.5 pt-2 border-t border-[#F3ECE1]">
+                          <p className="text-[10px] text-[#7A241D] font-semibold">
+                            Delete permanently? Zero trace will remain.
+                          </p>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteTrashForever(item)}
+                              className="flex-1 py-1.5 px-2 font-semibold text-white bg-[#7A241D] hover:bg-[#621B15] rounded cursor-pointer disabled:opacity-60"
+                            >
+                              {isBusy ? 'Deleting...' : 'Confirm Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteTrashId('')}
+                              className="py-1.5 px-2 font-semibold border border-[#CDBEAA] rounded text-[#4A3F35] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-[#F3ECE1]">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRestoreTrash(item, false)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 font-semibold text-[#2E6F40] bg-[#EDF7F0] border border-[#B7DFC3] hover:bg-[#DFF1E5] rounded cursor-pointer disabled:opacity-60"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{isBusy ? 'Working...' : 'Restore'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setTrashConflictId('');
+                              setConfirmDeleteTrashId(item.id);
+                            }}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 font-semibold text-[#7A241D] bg-white border border-[#F5B7B1] hover:bg-[#FDECEC] rounded cursor-pointer disabled:opacity-60"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete Forever</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* GitHub-Safe Binary Media Vault & Portable Backup (.zip) */}
       <div className="bg-[#FAF7F2] border border-[#DFD1B8] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
@@ -1608,6 +2135,8 @@ export function MediaLibraryTab({
           </form>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1870,6 +1870,24 @@ export interface MediaAssetItem {
   createdAt: string;
 }
 
+export interface MediaTrashItem {
+  id: string;
+  originalId?: string;
+  originalFilename: string;
+  originalUrl: string;
+  originalFolder: string;
+  trashFilename: string;
+  title: string;
+  altText?: string;
+  mediaType: 'image' | 'video' | 'document';
+  mimeType?: string;
+  fileExt?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  deletedAt: string;
+  stillReferencedCount?: number;
+}
+
 export interface SavedSizeChartEntry {
   id: string;
   name: string;
@@ -2154,6 +2172,7 @@ export interface StoreSettings {
   typographySizes?: TypographySizesConfig;
   upiDirectConfig?: UpiDirectConfig;
   mediaLibrary?: MediaAssetItem[];
+  mediaTrash?: MediaTrashItem[];
   savedSizeCharts?: SavedSizeChartEntry[];
   savedProductSpecTemplates?: SavedProductSpecTemplate[];
   customShortcodes?: CustomShortcodeItem[];
