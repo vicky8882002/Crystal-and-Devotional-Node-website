@@ -23,10 +23,13 @@ import {
   X,
 } from 'lucide-react';
 import {type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState} from 'react';
+import type {ImageMotionConfig, Media360Mode} from '../../lib/imageMotion';
 import type {MediaAssetItem, MediaTrashItem} from '../../lib/storeTypes';
 import {readFileAsDataUrlSafe} from '../../lib/safeFileRead';
 import {ResilientImage} from '../ResilientImage';
+import {SmartMotionMedia} from '../SmartMotionMedia';
 import {PortalModal} from '../PortalModal';
+import {ImageMotionControl} from './ImageMotionControl';
 
 type MediaFilterType = 'all' | 'image' | 'gif' | 'video' | 'document';
 type MediaViewMode = 'grid' | 'list';
@@ -308,6 +311,7 @@ export function MediaLibraryTab({
   const [editFolder, setEditFolder] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [converting360, setConverting360] = useState(false);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -590,6 +594,97 @@ export function MediaLibraryTab({
       onFeedbackRef.current('Media title & alt text updated.');
     } finally {
       setSavingMeta(false);
+    }
+  }
+
+  async function handleConvert360(mode: Media360Mode) {
+    if (!selected || converting360) return;
+    setConverting360(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch(`/api/admin/media/${encodeURIComponent(selected.id)}/convert-360`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          mode,
+          autoRotateDirection: selected.imageMotion?.autoRotateDirection || 'left-to-right',
+        }),
+      });
+      const data = (await res.json()) as {
+        mediaItem?: MediaAssetItem;
+        media?: MediaAssetItem[];
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.mediaItem) {
+        onErrorRef.current(data.error || 'Could not convert image to 360°.');
+        return;
+      }
+      const list = Array.isArray(data.media) ? data.media : items;
+      setItems(list);
+      onMediaUpdatedRef.current?.(list);
+      setSelected(data.mediaItem);
+      onFeedbackRef.current(data.message || 'Image converted to seamless 360° panorama.');
+    } finally {
+      setConverting360(false);
+    }
+  }
+
+  async function handleRestoreNormal() {
+    if (!selected || converting360) return;
+    setConverting360(true);
+    onErrorRef.current('');
+    try {
+      const res = await fetch(`/api/admin/media/${encodeURIComponent(selected.id)}/restore-normal`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      const data = (await res.json()) as {
+        mediaItem?: MediaAssetItem;
+        media?: MediaAssetItem[];
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.mediaItem) {
+        onErrorRef.current(data.error || 'Could not restore original image.');
+        return;
+      }
+      const list = Array.isArray(data.media) ? data.media : items;
+      setItems(list);
+      onMediaUpdatedRef.current?.(list);
+      setSelected(data.mediaItem);
+      onFeedbackRef.current(data.message || 'Restored to original standard image.');
+    } finally {
+      setConverting360(false);
+    }
+  }
+
+  async function handleUpdateMediaMotion(nextMotion: ImageMotionConfig) {
+    if (!selected) return;
+    const optimistic: MediaAssetItem = {
+      ...selected,
+      is360: Boolean(nextMotion.is360),
+      imageMotion: nextMotion,
+    };
+    setSelected(optimistic);
+    const res = await fetch(`/api/admin/media/${encodeURIComponent(selected.id)}/motion`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(nextMotion),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {mediaItem?: MediaAssetItem; media?: MediaAssetItem[]};
+      if (Array.isArray(data.media)) {
+        setItems(data.media);
+        onMediaUpdatedRef.current?.(data.media);
+      }
+      if (data.mediaItem) setSelected(data.mediaItem);
     }
   }
 
@@ -2033,6 +2128,15 @@ export function MediaLibraryTab({
                     <span>Open / Download Document</span>
                   </a>
                 </div>
+              ) : selected.is360 || selected.imageMotion?.is360 || (selected.imageMotion?.motionEffect && selected.imageMotion.motionEffect !== 'none') ? (
+                <SmartMotionMedia
+                  src={selected.url}
+                  alt={selected.altText || selected.title}
+                  motion={{...selected.imageMotion, is360: Boolean(selected.is360 || selected.imageMotion?.is360)}}
+                  className="w-full h-full rounded"
+                  imgClassName="object-contain"
+                  compactControls
+                />
               ) : (
                 <ResilientImage
                   src={selected.url}
@@ -2099,6 +2203,24 @@ export function MediaLibraryTab({
                 </button>
               </div>
             </div>
+            {selected.mediaType === 'image' && (
+              <ImageMotionControl
+                imageUrl={selected.originalImageUrl || selected.url}
+                value={{
+                  ...(selected.imageMotion || {}),
+                  is360: Boolean(selected.is360 || selected.imageMotion?.is360),
+                  originalImageUrl: selected.originalImageUrl,
+                  converted360Url: selected.is360 ? selected.url : selected.imageMotion?.converted360Url,
+                }}
+                onChange={(next) => void handleUpdateMediaMotion(next)}
+                onConvert360Server={handleConvert360}
+                onRestoreNormalServer={handleRestoreNormal}
+                converting={converting360}
+                label={selected.is360 ? '360° Active — Restore or Edit Motion' : 'Convert to 360° / Motion Effects'}
+                compact
+                defaultOpen={Boolean(selected.is360)}
+              />
+            )}
             <div className="space-y-2 pt-1">
               <label
                 className={`w-full py-2 px-3 flex items-center justify-center gap-2 font-semibold border border-[#B58938] bg-[#FAF7F2] hover:bg-[#F3ECE1] text-[#7A241D] rounded cursor-pointer ${

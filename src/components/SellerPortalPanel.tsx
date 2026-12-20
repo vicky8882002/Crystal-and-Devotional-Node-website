@@ -44,12 +44,19 @@ import {OAUTH_PROVIDER_META} from '../lib/oauthMeta.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 import {PortalModal} from './PortalModal.tsx';
 import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
+import {LoginPanelThemedShell} from './LoginPanelThemedShell.tsx';
+import {
+  DEFAULT_LOGIN_PANELS_CONFIG,
+  type LoginPanelPortalConfig,
+} from '../lib/loginPanelDesigns.ts';
 
 interface SellerPortalPanelProps {
   currency: CurrencyCode;
   rates: Record<CurrencyCode, number>;
   categories: string[];
   onVisitStorefront?: (slug: string) => void;
+  vendorLoginTheme?: LoginPanelPortalConfig;
+  websiteName?: string;
 }
 
 interface VendorOrderSplitRow extends OrderVendorSplit {
@@ -94,6 +101,8 @@ export function SellerPortalPanel({
   rates,
   categories,
   onVisitStorefront,
+  vendorLoginTheme,
+  websiteName,
 }: SellerPortalPanelProps) {
   const [vendorToken, setVendorToken] = useState('');
   const [vendor, setVendor] = useState<VendorProfile | null>(null);
@@ -760,12 +769,17 @@ export function SellerPortalPanel({
     }
   }
 
-  // LOGGED-OUT VIEW: "Become a Seller" Showcase + Login / KYC Registration
+  // LOGGED-OUT VIEW: Custom Login Panel Theme + Login / KYC Registration
   if (!vendor) {
+    const activeVendorTheme = vendorLoginTheme || DEFAULT_LOGIN_PANELS_CONFIG.vendor;
     return (
-      <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Become a Seller Value Proposition Column */}
-        <section className="lg:col-span-5 bg-[#1F1A16] text-[#FAF7F2] rounded-2xl p-7 space-y-5 border border-[#B58938]/40">
+      <LoginPanelThemedShell
+        config={activeVendorTheme}
+        websiteName={websiteName || 'Petals Crystal Store'}
+      >
+        <div className="w-full space-y-5">
+        {/* Become a Seller Value Proposition Column (compact summary) */}
+        <section className="hidden">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#E8C67A]">
             Become a Marketplace Seller
           </p>
@@ -1038,7 +1052,8 @@ export function SellerPortalPanel({
             </button>
           </form>
         </div>
-      </div>
+        </div>
+      </LoginPanelThemedShell>
     );
   }
 

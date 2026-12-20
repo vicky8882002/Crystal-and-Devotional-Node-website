@@ -178,6 +178,16 @@ import {
   submitUrlsToSearchEngines,
   writeSeoStaticFiles,
 } from './server/seoAndLinkManager.ts';
+import {generateSeamless360ImageBuffer} from './server/media360.ts';
+import {
+  sanitizeImageMotion,
+  type ImageMotionConfig,
+  type Media360Mode,
+} from './src/lib/imageMotion.ts';
+import {
+  sanitizeLoginPanelsConfig,
+  type LoginPanelsConfig,
+} from './src/lib/loginPanelDesigns.ts';
 import {
   deleteUploadedFileFromSqlite,
   getSqliteMeta,
@@ -2215,6 +2225,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
         ...(defCat?.fullBanner || fallbackBanners.fullBanner),
         ...(cat.fullBanner || {}),
       },
+      imageMotion: cat.imageMotion ? sanitizeImageMotion(cat.imageMotion) : undefined,
       bannerRows: Array.isArray(cat.bannerRows)
         ? parseCategoryBannerRows(cat.bannerRows, cat)
         : undefined,
@@ -2224,6 +2235,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
   return {
     siteUrl: typeof saved?.siteUrl === 'string' ? saved.siteUrl.trim().slice(0, 200) : DEFAULT_SETTINGS.siteUrl,
     seo: sanitizeSeoSuiteConfig(saved?.seo),
+    loginPanels: sanitizeLoginPanelsConfig(saved?.loginPanels),
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
     headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
@@ -6014,6 +6026,7 @@ async function startServer() {
     res.json({
       siteUrl: db.settings.siteUrl || '',
       seo: sanitizeSeoSuiteConfig(db.settings.seo),
+      loginPanels: sanitizeLoginPanelsConfig(db.settings.loginPanels),
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
       headerPreset: db.settings.headerPreset || 'sanctum_classic',
@@ -9258,6 +9271,166 @@ async function startServer() {
     });
   });
 
+  // Convert standard uploaded image into a real seamless 360-degree wrapped panoramic WebP (keeping original untouched for restore)
+  app.post('/api/admin/media/:id/convert-360', requireAdmin, async (req, res) => {
+    const db = loadDatabase();
+    const list = db.settings.mediaLibrary || [];
+    const target = list.find((m) => m.id === req.params.id);
+    if (!target) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    if (target.mediaType !== 'image') {
+      res.status(400).json({error: 'Only standard images can be converted to 360° panoramas.'});
+      return;
+    }
+    const body = (req.body || {}) as {mode?: Media360Mode; autoRotateDirection?: string};
+    const mode: Media360Mode =
+      body.mode === 'equirectangular' || body.mode === 'turntable' ? body.mode : 'cylindrical';
+
+    const sourceUrl = target.originalImageUrl || target.url;
+    const cleanRel = normalizeStoredUploadPath(sourceUrl);
+    if (!cleanRel) {
+      res.status(400).json({error: 'Cannot convert external URL — please upload the image to Media Library first.'});
+      return;
+    }
+    const filenameOnly = path.basename(cleanRel);
+    let sourceBuf: Buffer | null = null;
+    for (const dir of [UPLOADS_DIR, MEDIA_VAULT_DIR, LEGACY_UPLOADS_DIR]) {
+      const candidate = path.resolve(dir, filenameOnly);
+      if (candidate.startsWith(dir + path.sep) && fs.existsSync(candidate)) {
+        sourceBuf = fs.readFileSync(candidate);
+        break;
+      }
+    }
+    if (!sourceBuf) {
+      const rec = getUploadedFileFromSqlite(DATA_DIR, filenameOnly);
+      if (rec?.buffer) sourceBuf = rec.buffer;
+    }
+    if (!sourceBuf || sourceBuf.length === 0) {
+      res.status(404).json({error: 'Original image file not found on server or SQLite vault.'});
+      return;
+    }
+
+    try {
+      const converted = await generateSeamless360ImageBuffer(sourceBuf, mode);
+      const baseName = path.parse(target.originalFilename || target.filename).name;
+      const newFilename = resolveUniqueUploadFilename(`${baseName}-360${converted.ext}`, converted.ext);
+      writeBufferToAllUploadDirs(newFilename, converted.buffer);
+      const nowIso = new Date().toISOString();
+      const savedMeta = saveUploadedFileToSqlite(DATA_DIR, {
+        filename: newFilename,
+        mimeType: converted.mimeType,
+        buffer: converted.buffer,
+        createdAt: nowIso,
+      });
+      const prevUrl = target.url;
+      if (!target.originalImageUrl) {
+        target.originalImageUrl = prevUrl;
+        target.originalFilename = target.filename;
+      }
+      const newUrl = `/uploads/${newFilename}?v=${Date.now().toString(36)}`;
+      // Remap references cleanly so existing product/banner slots receive the new 360 asset
+      if (prevUrl && prevUrl !== newUrl) {
+        remapUrlAcrossStore(db, prevUrl, newUrl);
+      }
+      target.url = newUrl;
+      target.filename = newFilename;
+      target.mimeType = converted.mimeType;
+      target.fileExt = converted.ext;
+      target.sha256 = savedMeta?.sha256;
+      target.sizeBytes = converted.buffer.length;
+      target.is360 = true;
+      target.imageMotion = sanitizeImageMotion({
+        ...(target.imageMotion || {}),
+        is360: true,
+        media360Mode: mode,
+        originalImageUrl: target.originalImageUrl,
+        converted360Url: newUrl,
+        autoRotateDirection:
+          body.autoRotateDirection === 'right-to-left'
+            ? 'right-to-left'
+            : body.autoRotateDirection === 'none'
+              ? 'none'
+              : 'left-to-right',
+      });
+      saveDatabase(db);
+      res.json({
+        ok: true,
+        mediaItem: target,
+        media: db.settings.mediaLibrary,
+        message: `Converted "${target.title}" into a seamless 360° panoramic image (${converted.width}×${converted.height}).`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to convert image to 360°.',
+      });
+    }
+  });
+
+  // Restore a 360-converted media item back to its untouched original standard image
+  app.post('/api/admin/media/:id/restore-normal', requireAdmin, async (req, res) => {
+    const db = loadDatabase();
+    const list = db.settings.mediaLibrary || [];
+    const target = list.find((m) => m.id === req.params.id);
+    if (!target) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    if (!target.originalImageUrl) {
+      target.is360 = false;
+      target.imageMotion = sanitizeImageMotion({
+        ...(target.imageMotion || {}),
+        is360: false,
+        converted360Url: undefined,
+        autoRotateDirection: 'none',
+      });
+      saveDatabase(db);
+      res.json({ok: true, mediaItem: target, media: db.settings.mediaLibrary, message: 'Restored to standard display mode.'});
+      return;
+    }
+
+    const generated360Url = target.url;
+    const restoredUrl = target.originalImageUrl;
+    const restoredFilename = target.originalFilename || path.basename(restoredUrl.split('?')[0]);
+
+    if (generated360Url !== restoredUrl) {
+      remapUrlAcrossStore(db, generated360Url, restoredUrl);
+      await purgeMediaFileFromServer(db, generated360Url, true).catch(() => {});
+    }
+    target.url = restoredUrl;
+    target.filename = restoredFilename;
+    target.is360 = false;
+    target.imageMotion = sanitizeImageMotion({
+      ...(target.imageMotion || {}),
+      is360: false,
+      converted360Url: undefined,
+      autoRotateDirection: 'none',
+    });
+    saveDatabase(db);
+    res.json({
+      ok: true,
+      mediaItem: target,
+      media: db.settings.mediaLibrary,
+      message: `Restored "${target.title}" to its original standard image.`,
+    });
+  });
+
+  // Update motion/rotation/hover settings on a media library item
+  app.put('/api/admin/media/:id/motion', requireAdmin, (req, res) => {
+    const db = loadDatabase();
+    const target = (db.settings.mediaLibrary || []).find((m) => m.id === req.params.id);
+    if (!target) {
+      res.status(404).json({error: 'Media item not found.'});
+      return;
+    }
+    const nextMotion = sanitizeImageMotion((req.body || {}) as Partial<ImageMotionConfig>);
+    target.imageMotion = nextMotion;
+    target.is360 = Boolean(nextMotion.is360);
+    saveDatabase(db);
+    res.json({ok: true, mediaItem: target, media: db.settings.mediaLibrary});
+  });
+
   app.delete('/api/admin/media/:id', requireAdmin, async (req, res) => {
     const db = loadDatabase();
     const target = (db.settings.mediaLibrary || []).find((m) => m.id === req.params.id);
@@ -9594,6 +9767,7 @@ async function startServer() {
         String(body.ritualNote || '').trim() ||
         'Cleanse gently with pure water before keeping on your altar.',
       imageUrl,
+      imageMotion: body.imageMotion ? sanitizeImageMotion(body.imageMotion as Partial<ImageMotionConfig>) : undefined,
       galleryUrls,
       floatingIcons: parseFloatingIcons(body.floatingIcons),
       variants: parseVariants(body.variants),
@@ -9839,6 +10013,10 @@ async function startServer() {
         body.floatingIcons !== undefined
           ? parseFloatingIcons(body.floatingIcons)
           : existing.floatingIcons,
+      imageMotion:
+        body.imageMotion !== undefined
+          ? sanitizeImageMotion(body.imageMotion as Partial<ImageMotionConfig>)
+          : existing.imageMotion,
       showAddToCartOverride:
         body.showAddToCartOverride === 'inherit' ||
         body.showAddToCartOverride === 'show' ||
@@ -11040,6 +11218,10 @@ async function startServer() {
         body.seo !== undefined
           ? sanitizeSeoSuiteConfig(body.seo as Partial<SeoSuiteConfig>, db.settings.seo)
           : db.settings.seo,
+      loginPanels:
+        body.loginPanels !== undefined
+          ? sanitizeLoginPanelsConfig(body.loginPanels as Partial<LoginPanelsConfig>, db.settings.loginPanels)
+          : db.settings.loginPanels,
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
       headerPreset: body.headerPreset ?? db.settings.headerPreset,

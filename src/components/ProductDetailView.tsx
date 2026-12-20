@@ -1092,6 +1092,7 @@ export function ProductDetailView({
                 src={selectedImage}
                 alt={product.name}
                 floatingIcons={product.floatingIcons}
+                imageMotion={product.imageMotion}
                 seed={product.id}
                 aspectClass="aspect-[1200/896]"
                 targetWidth={1200}
@@ -1205,6 +1206,7 @@ export function ProductDetailView({
                 src={selectedImage}
                 alt={product.name}
                 floatingIcons={product.floatingIcons}
+                imageMotion={product.imageMotion}
                 seed={product.id}
                 aspectClass="aspect-[1200/896]"
                 targetWidth={1200}

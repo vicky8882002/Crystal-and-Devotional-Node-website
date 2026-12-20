@@ -5,7 +5,10 @@ import {
   type MarginFillMode,
   type ProductFloatingIconsConfig,
 } from '../lib/floatingIcons.ts';
+import type {ImageMotionConfig} from '../lib/imageMotion.ts';
+import {hasActiveMotion} from '../lib/imageMotion.ts';
 import {ResilientImage} from './ResilientImage.tsx';
+import {SmartMotionMedia} from './SmartMotionMedia.tsx';
 
 export const PRODUCT_FRAME_WIDTH = 1200;
 export const PRODUCT_FRAME_HEIGHT = 896;
@@ -15,6 +18,7 @@ interface ProductImageFrameProps {
   src: string;
   alt: string;
   floatingIcons?: ProductFloatingIconsConfig;
+  imageMotion?: ImageMotionConfig;
   seed?: string;
   /** Target pixel width hint (defaults to 1200 for full 1200x896 PDP frames). */
   targetWidth?: number;
@@ -54,6 +58,7 @@ export function ProductImageFrame({
   src,
   alt,
   floatingIcons,
+  imageMotion,
   seed = '',
   targetWidth = PRODUCT_FRAME_WIDTH,
   targetHeight = PRODUCT_FRAME_HEIGHT,
@@ -203,19 +208,37 @@ export function ProductImageFrame({
         </div>
       )}
 
-      {/* Auto-sized, never-cropped, auto-upscaled & sharpened product image */}
-      <ResilientImage
-        src={src}
-        alt={alt}
-        priority={priority}
-        targetWidth={targetWidth}
-        targetHeight={targetHeight}
-        autoUpscale
-        autoEnhance
-        quality={quality}
-        onLoad={handleImgLoad}
-        className={`relative z-10 w-full h-full object-contain ${imgClassName}`}
-      />
+      {/* Auto-sized, never-cropped, auto-upscaled & sharpened product image (with optional 360° / motion effects) */}
+      {hasActiveMotion(imageMotion) ? (
+        <SmartMotionMedia
+          src={src}
+          alt={alt}
+          motion={imageMotion}
+          priority={priority}
+          targetWidth={targetWidth}
+          targetHeight={targetHeight}
+          autoUpscale
+          autoEnhance
+          quality={quality}
+          onLoad={handleImgLoad}
+          className="relative z-10 w-full h-full"
+          imgClassName={`w-full h-full object-contain ${imgClassName}`}
+          compactControls={targetWidth < 600}
+        />
+      ) : (
+        <ResilientImage
+          src={src}
+          alt={alt}
+          priority={priority}
+          targetWidth={targetWidth}
+          targetHeight={targetHeight}
+          autoUpscale
+          autoEnhance
+          quality={quality}
+          onLoad={handleImgLoad}
+          className={`relative z-10 w-full h-full object-contain ${imgClassName}`}
+        />
+      )}
 
       {children}
     </div>

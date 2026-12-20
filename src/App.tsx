@@ -10,6 +10,10 @@ import {SideMenuPanel} from './components/SideMenuPanel.tsx';
 import {StorefrontFooter} from './components/StorefrontFooter.tsx';
 import {StorefrontHome} from './components/StorefrontHome.tsx';
 import {ensureGoogleTranslateMounted} from './components/GoogleTranslateControl.tsx';
+import {
+  DEFAULT_LOGIN_PANELS_CONFIG,
+  type LoginPanelsConfig,
+} from './lib/loginPanelDesigns.ts';
 
 const AboutUsPage = lazy(() =>
   import('./components/AboutUsPage.tsx').then((m) => ({default: m.AboutUsPage})),
@@ -447,6 +451,7 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
   const [seoConfig, setSeoConfig] = useState<SeoSuiteConfig>({});
+  const [loginPanels, setLoginPanels] = useState<LoginPanelsConfig>(DEFAULT_LOGIN_PANELS_CONFIG);
   const [siteUrl, setSiteUrl] = useState<string>('');
   const [menuItems, setMenuItems] = useState<MenuItemConfig[]>(FALLBACK_MENU_ITEMS);
   const [supportEmail, setSupportEmail] = useState<string>('orders@advityasanatani.in');
@@ -635,12 +640,16 @@ export default function App() {
           supportEmail?: string;
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
+          loginPanels?: LoginPanelsConfig;
         };
         if (typeof cfg.siteUrl === 'string') {
           setSiteUrl(cfg.siteUrl);
         }
         if (cfg.seo && typeof cfg.seo === 'object') {
           setSeoConfig(cfg.seo);
+        }
+        if (cfg.loginPanels && typeof cfg.loginPanels === 'object') {
+          setLoginPanels(cfg.loginPanels);
         }
         if (typeof cfg.websiteName === 'string' && cfg.websiteName.trim()) {
           setWebsiteName(cfg.websiteName);
@@ -2039,6 +2048,8 @@ export default function App() {
               setCustomerToken('');
               setCustomerUser(null);
             }}
+            loginPanels={loginPanels}
+            websiteName={websiteName}
           />
         )}
 
@@ -2048,6 +2059,8 @@ export default function App() {
             onChangeLanguage={setLanguage}
             onCatalogUpdated={() => void loadStoreData()}
             onViewProduct={handleSelectProduct}
+            loginPanels={loginPanels}
+            websiteName={websiteName}
           />
         )}
         </Suspense>

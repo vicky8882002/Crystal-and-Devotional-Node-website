@@ -1642,6 +1642,7 @@ export function CategoryPage({
                         src={product.imageUrl}
                         alt={product.name}
                         floatingIcons={product.floatingIcons}
+                        imageMotion={product.imageMotion}
                         seed={product.id}
                         aspectClass="aspect-[1200/896]"
                         targetWidth={640}

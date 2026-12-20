@@ -1,5 +1,7 @@
 import type {SmsConfig} from './smsProviders.ts';
 import type {ProductFloatingIconsConfig} from './floatingIcons.ts';
+import type {ImageMotionConfig} from './imageMotion.ts';
+import type {LoginPanelsConfig} from './loginPanelDesigns.ts';
 
 export type ProductStatus = 'published' | 'draft';
 export type ProductType = 'simple' | 'grouped' | 'variable' | 'external' | 'virtual' | 'downloadable';
@@ -626,6 +628,7 @@ export interface BannerBlock {
   mediaType?: BannerMediaType;
   imageUrl: string;
   videoUrl?: string;
+  imageMotion?: ImageMotionConfig;
   widthMode?: BannerWidthMode;
   sidePaddingPx?: number;
 }
@@ -640,6 +643,7 @@ export interface SummerBannerSlide {
   mediaType?: BannerMediaType;
   imageUrl: string;
   videoUrl?: string;
+  imageMotion?: ImageMotionConfig;
 }
 
 export interface SummerBannerConfig {
@@ -652,6 +656,7 @@ export interface SummerBannerConfig {
   mediaType?: BannerMediaType;
   imageUrl: string;
   videoUrl?: string;
+  imageMotion?: ImageMotionConfig;
   sliderEnabled?: boolean;
   sliderAutoplaySeconds?: number;
   slides?: SummerBannerSlide[];
@@ -676,6 +681,7 @@ export interface CategoryHighlight {
   customPermalink?: string;
   subtitle: string;
   imageUrl: string;
+  imageMotion?: ImageMotionConfig;
   showOnHome: boolean;
   showSideIcons?: boolean;
   leftIconKey?: MenuIconKey;
@@ -1873,6 +1879,10 @@ export interface MediaAssetItem {
   altText?: string;
   folder?: string;
   sizeBytes?: number;
+  is360?: boolean;
+  originalImageUrl?: string;
+  originalFilename?: string;
+  imageMotion?: ImageMotionConfig;
   createdAt: string;
 }
 
@@ -2152,6 +2162,7 @@ export interface StoreSettings {
   websiteTagline: string;
   siteUrl?: string;
   seo?: SeoSuiteConfig;
+  loginPanels?: LoginPanelsConfig;
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number; // 1..100
   sideMenuStyleId?: number; // 1..100
@@ -2293,6 +2304,7 @@ export interface Product {
   description: string;
   ritualNote: string;
   imageUrl: string;
+  imageMotion?: ImageMotionConfig;
   galleryUrls: string[];
   floatingIcons?: ProductFloatingIconsConfig;
   variants: ProductVariant[];

@@ -30,6 +30,11 @@ import {OAUTH_PROVIDER_META, formatAuthProviderLabel} from '../lib/oauthMeta.ts'
 import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
 import {SellerPortalPanel} from './SellerPortalPanel.tsx';
 import {SsoButtonsGrid} from './SsoButtonsGrid.tsx';
+import {LoginPanelThemedShell} from './LoginPanelThemedShell.tsx';
+import {
+  DEFAULT_LOGIN_PANELS_CONFIG,
+  type LoginPanelsConfig,
+} from '../lib/loginPanelDesigns.ts';
 
 interface CustomerAccountPageProps {
   token: string;
@@ -45,6 +50,8 @@ interface CustomerAccountPageProps {
   categories?: string[];
   onAuthSuccess: (token: string, user: CustomerProfile) => void;
   onLogout: () => void;
+  loginPanels?: LoginPanelsConfig;
+  websiteName?: string;
 }
 
 type AuthView =
@@ -87,6 +94,8 @@ export function CustomerAccountPage({
   categories = [],
   onAuthSuccess,
   onLogout,
+  loginPanels,
+  websiteName,
 }: CustomerAccountPageProps) {
   const [portalMode, setPortalMode] = useState<'customer' | 'seller'>(initialPortalMode);
   const [accountTab, setAccountTab] = useState<'overview' | 'reviews'>(
@@ -844,7 +853,13 @@ export function CustomerAccountPage({
     return (
       <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-10">
         {portalSwitcher}
-        <SellerPortalPanel currency={currency} rates={rates} categories={categories} />
+        <SellerPortalPanel
+          currency={currency}
+          rates={rates}
+          categories={categories}
+          vendorLoginTheme={loginPanels?.vendor || DEFAULT_LOGIN_PANELS_CONFIG.vendor}
+          websiteName={websiteName}
+        />
       </main>
     );
   }
@@ -1514,10 +1529,16 @@ export function CustomerAccountPage({
     providers &&
     OAUTH_PROVIDER_META.some((p) => customerEnabledSsoMap[p.id] === true);
 
+  const activeCustomerLoginTheme =
+    loginPanels?.customer || DEFAULT_LOGIN_PANELS_CONFIG.customer;
+
   return (
-    <main className="w-full px-2 sm:px-2.5 md:px-[var(--store-page-px,15px)] min-[1501px]:max-w-[1920px] min-[1501px]:mx-auto py-12">
-      {portalSwitcher}
-      <div className="max-w-md mx-auto bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
+    <LoginPanelThemedShell
+      config={activeCustomerLoginTheme}
+      websiteName={websiteName || 'Petals Crystal Store'}
+      topBar={portalSwitcher}
+    >
+      <div className="w-full">
         <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D] mb-4">
           {view === 'totp_challenge' ? (
             <ShieldCheck className="w-5 h-5" />
@@ -1873,6 +1894,6 @@ export function CustomerAccountPage({
           )}
         </div>
       </div>
-    </main>
+    </LoginPanelThemedShell>
   );
 }

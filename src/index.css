@@ -461,6 +461,133 @@
   animation: productIconFloat var(--fi-dur, 6s) ease-in-out var(--fi-delay, 0s) infinite;
 }
 
+/* Image & Banner Motion Effects (GPU compositor-only) */
+@keyframes mediaRotateCircleLtr {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes mediaRotateCircleRtl {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+@keyframes mediaRotate360Ltr {
+  from { transform: perspective(900px) rotateY(0deg); }
+  to { transform: perspective(900px) rotateY(360deg); }
+}
+@keyframes mediaRotate360Rtl {
+  from { transform: perspective(900px) rotateY(0deg); }
+  to { transform: perspective(900px) rotateY(-360deg); }
+}
+@keyframes mediaJump {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  30% { transform: translate3d(0, -14px, 0); }
+  50% { transform: translate3d(0, 0, 0); }
+  70% { transform: translate3d(0, -6px, 0); }
+}
+@keyframes mediaBounceSoft {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, -8px, 0) scale(1.015); }
+}
+@keyframes mediaFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -10px, 0); }
+}
+@keyframes mediaSwing {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes mediaPulseGentle {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
+}
+@keyframes mediaShimmerSweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+.motion-fx-rotate-circle-ltr {
+  animation: mediaRotateCircleLtr var(--motion-dur, 10s) linear infinite;
+}
+.motion-fx-rotate-circle-rtl {
+  animation: mediaRotateCircleRtl var(--motion-dur, 10s) linear infinite;
+}
+.motion-fx-rotate-360-ltr {
+  animation: mediaRotate360Ltr var(--motion-dur, 10s) linear infinite;
+  transform-style: preserve-3d;
+}
+.motion-fx-rotate-360-rtl {
+  animation: mediaRotate360Rtl var(--motion-dur, 10s) linear infinite;
+  transform-style: preserve-3d;
+}
+.motion-fx-jump {
+  animation: mediaJump var(--motion-dur, 2.2s) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.motion-fx-bounce-soft {
+  animation: mediaBounceSoft var(--motion-dur, 2.8s) ease-in-out infinite;
+}
+.motion-fx-float {
+  animation: mediaFloat var(--motion-dur, 4.5s) ease-in-out infinite;
+}
+.motion-fx-swing {
+  animation: mediaSwing var(--motion-dur, 3.6s) ease-in-out infinite;
+  transform-origin: top center;
+}
+.motion-fx-pulse-gentle {
+  animation: mediaPulseGentle var(--motion-dur, 3.2s) ease-in-out infinite;
+}
+.motion-fx-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.motion-fx-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: mediaShimmerSweep var(--motion-dur, 3.2s) ease-in-out infinite;
+}
+
+.motion-fx-hover-zoom {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.motion-fx-hover-zoom:hover {
+  transform: scale(1.08);
+}
+.motion-fx-hover-lift {
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.motion-fx-hover-lift:hover {
+  transform: translate3d(0, -8px, 0);
+}
+.motion-fx-hover-rotate {
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.motion-fx-hover-rotate:hover {
+  transform: rotate(12deg) scale(1.04);
+}
+.motion-fx-hover-flip {
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-style: preserve-3d;
+}
+.motion-fx-hover-flip:hover {
+  transform: perspective(900px) rotateY(180deg);
+}
+
+.motion-hover-only {
+  animation-play-state: paused;
+}
+.motion-hover-only:hover {
+  animation-play-state: running;
+}
+.motion-pause-hover:hover {
+  animation-play-state: paused;
+}
+.motion-hover-only.motion-pause-hover:hover {
+  animation-play-state: running;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-snow-fall,
   .animate-petal-drift,
@@ -468,7 +595,17 @@
   .animate-ember-rise,
   .animate-drawer-left,
   .animate-drawer-right,
-  .animate-floating-bg-icon {
+  .animate-floating-bg-icon,
+  .motion-fx-rotate-circle-ltr,
+  .motion-fx-rotate-circle-rtl,
+  .motion-fx-rotate-360-ltr,
+  .motion-fx-rotate-360-rtl,
+  .motion-fx-jump,
+  .motion-fx-bounce-soft,
+  .motion-fx-float,
+  .motion-fx-swing,
+  .motion-fx-pulse-gentle,
+  .motion-fx-shimmer::after {
     animation: none !important;
   }
 }
@@ -486,4 +623,34 @@ body {
 .goog-te-gadget span {
   display: none !important;
 }
+
+/* Custom Login Panel Studio theme overrides */
+.login-themed-form-slot h1,
+.login-themed-form-slot h2 {
+  color: var(--login-heading) !important;
+}
+.login-themed-form-slot p,
+.login-themed-form-slot label {
+  color: var(--login-text);
+}
+.login-themed-form-slot input[type='text'],
+.login-themed-form-slot input[type='email'],
+.login-themed-form-slot input[type='password'],
+.login-themed-form-slot input[type='tel'],
+.login-themed-form-slot input[type='url'],
+.login-themed-form-slot textarea,
+.login-themed-form-slot select {
+  background-color: var(--login-input-bg) !important;
+  border-color: var(--login-input-border) !important;
+  color: var(--login-input-text) !important;
+}
+.login-themed-form-slot button[type='submit'] {
+  background-color: var(--login-accent) !important;
+  color: var(--login-accent-fg) !important;
+  border-color: transparent !important;
+}
+.login-themed-form-slot button[type='submit']:hover:not(:disabled) {
+  background-color: var(--login-btn-hover) !important;
+}
+
 

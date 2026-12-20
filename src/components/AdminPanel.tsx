@@ -203,6 +203,14 @@ import {ResilientImage} from './ResilientImage.tsx';
 import {FloatingIconsPicker} from './admin/FloatingIconsPicker.tsx';
 import {AdminQuickSearch, type AdminSearchEntry} from './admin/AdminQuickSearch.tsx';
 import {SeoSearchConsoleTab} from './admin/SeoSearchConsoleTab.tsx';
+import {LoginPanelStudioTab} from './admin/LoginPanelStudioTab.tsx';
+import {ImageMotionControl} from './admin/ImageMotionControl.tsx';
+import {LoginPanelThemedShell} from './LoginPanelThemedShell.tsx';
+import {DEFAULT_IMAGE_MOTION, type ImageMotionConfig} from '../lib/imageMotion.ts';
+import {
+  DEFAULT_LOGIN_PANELS_CONFIG,
+  type LoginPanelsConfig,
+} from '../lib/loginPanelDesigns.ts';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {ThemeColorsAdminEditor} from './ThemeColorsAdminEditor.tsx';
 import {
@@ -253,6 +261,8 @@ interface AdminPanelProps {
   onChangeLanguage?: (lang: string) => void;
   onCatalogUpdated: () => void;
   onViewProduct: (slug: string) => void;
+  loginPanels?: LoginPanelsConfig;
+  websiteName?: string;
 }
 
 type AdminTab =
@@ -278,6 +288,7 @@ type AdminTab =
   | 'invoice'
   | 'cms'
   | 'seo'
+  | 'login_studio'
   | 'analytics'
   | 'multi_seller'
   | 'notifications'
@@ -311,6 +322,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'invoice',
     'cms',
     'seo',
+    'login_studio',
     'analytics',
     'multi_seller',
     'notifications',
@@ -340,6 +352,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'promo_campaigns',
     'cms',
     'seo',
+    'login_studio',
   ],
   order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'sms', 'analytics'],
   support: ['overview', 'orders', 'reviews', 'notifications', 'sms', 'promo_campaigns', 'cms', 'shortcodes'],
@@ -491,6 +504,7 @@ const EMPTY_FORM = {
   description: '',
   ritualNote: '',
   imageUrl: '/src/assets/images/product_nirakar_rudraksha_1796471959626.jpg',
+  imageMotion: {...DEFAULT_IMAGE_MOTION} as ImageMotionConfig,
   galleryUrls: [] as string[],
   floatingIcons: {...DEFAULT_FLOATING_ICONS_CONFIG} as ProductFloatingIconsConfig,
   prepaidBonusEligible: false,
@@ -531,6 +545,8 @@ export function AdminPanel({
   onChangeLanguage,
   onCatalogUpdated,
   onViewProduct,
+  loginPanels,
+  websiteName,
 }: AdminPanelProps) {
   const [token, setToken] = useState<string>('');
   const [adminRole, setAdminRole] = useState<AdminRole>('super_admin');
@@ -1551,6 +1567,9 @@ export function AdminPanel({
       description: product.description,
       ritualNote: product.ritualNote,
       imageUrl: product.imageUrl,
+      imageMotion: product.imageMotion
+        ? {...DEFAULT_IMAGE_MOTION, ...product.imageMotion}
+        : {...DEFAULT_IMAGE_MOTION},
       galleryUrls: product.galleryUrls || [],
       floatingIcons: product.floatingIcons
         ? {
@@ -1687,6 +1706,7 @@ export function AdminPanel({
         description: form.description,
         ritualNote: form.ritualNote,
         imageUrl: form.imageUrl,
+        imageMotion: form.imageMotion,
         galleryUrls: form.galleryUrls,
         floatingIcons: form.floatingIcons,
         prepaidBonusEligible: false,
@@ -2541,9 +2561,15 @@ export function AdminPanel({
       Boolean(authStatus?.allowAdminSso) &&
       anyAdminSsoEnabled;
 
+    const activeAdminLoginTheme =
+      loginPanels?.admin || settings?.loginPanels?.admin || DEFAULT_LOGIN_PANELS_CONFIG.admin;
+
     return (
-      <main className="w-full max-w-lg mx-auto px-4 py-14">
-        <div className="bg-white border border-[#E4D9C8] rounded-xl p-8 shadow-sm">
+      <LoginPanelThemedShell
+        config={activeAdminLoginTheme}
+        websiteName={websiteName || settings?.websiteName || 'Petals Crystal Store'}
+      >
+        <div className="w-full">
           <div className="flex items-center justify-between gap-2 mb-5">
             <div className="w-11 h-11 rounded-lg bg-[#F3ECE1] border border-[#E4D9C8] flex items-center justify-center text-[#7A241D]">
               {authView === 'totp_challenge' ? (
@@ -3093,7 +3119,7 @@ export function AdminPanel({
             </form>
           )}
         </div>
-      </main>
+      </LoginPanelThemedShell>
     );
   }
 
@@ -3134,6 +3160,7 @@ export function AdminPanel({
       {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
       {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
       {id: 'seo', label: 'SEO & Search Engines', icon: Globe},
+      {id: 'login_studio', label: 'Login Panel Studio (100)', icon: Lock},
       {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
       {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
       {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
@@ -5924,6 +5951,16 @@ export function AdminPanel({
                       className="w-full px-3 py-1.5 text-xs font-mono-tabular border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                     />
                   </div>
+
+                  <ImageMotionControl
+                    imageUrl={form.imageUrl}
+                    value={form.imageMotion}
+                    onChange={(nextMotion) =>
+                      setForm((prev) => ({...prev, imageMotion: nextMotion}))
+                    }
+                    label="360° View & Image Motion (Rotate / Jump / Hover)"
+                    compact
+                  />
 
                   <div className="pt-2 border-t border-[#F3ECE1] space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -10770,6 +10807,14 @@ export function AdminPanel({
                       </div>
                     </div>
 
+                    <ImageMotionControl
+                      imageUrl={cat.imageUrl}
+                      value={cat.imageMotion}
+                      onChange={(nextMotion) => updateCatField({imageMotion: nextMotion})}
+                      label={`${cat.name} Image — 360° & Motion (Rotate / Jump / Hover)`}
+                      compact
+                    />
+
                     {/* Category Countdown Timer Controls */}
                     <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                       <label className="md:col-span-3 inline-flex items-center gap-2 text-xs font-semibold text-[#7A241D] cursor-pointer">
@@ -15213,6 +15258,19 @@ export function AdminPanel({
         {activeTab === 'seo' && (
           <SeoSearchConsoleTab
             token={token}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {activeTab === 'login_studio' && settings && (
+          <LoginPanelStudioTab
+            token={token}
+            settings={settings}
+            mediaItems={settings.mediaLibrary || []}
+            onMediaUpdated={handleMediaLibraryUpdated}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
             onFeedback={setFeedbackMsg}
             onError={setErrorMsg}
           />
