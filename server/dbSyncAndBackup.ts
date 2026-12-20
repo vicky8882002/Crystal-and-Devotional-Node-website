@@ -7,6 +7,7 @@ import {
   getUploadedFileFromSqlite,
   initSqliteDatabase,
   listUploadedFilesMetaFromSqlite,
+  recoverCoreStateFromSqlite,
   restoreAllUploadedFilesToDisk,
   saveUploadedFileToSqlite,
   setSqliteMeta,
@@ -3028,6 +3029,78 @@ export async function syncBetweenEngines(params: {
   };
 }
 
+const SEED_PRODUCT_IDS = new Set([
+  'prod-nirakar-zero-mukhi',
+  'prod-five-mukhi-rudraksha',
+  'prod-chola-brass-ganesha',
+  'prod-karungali-malai',
+  'prod-sphatik-shivling',
+]);
+
+const SEED_PRODUCT_SLUGS = new Set([
+  'nirakar-zero-mukhi-rudraksha',
+  'five-mukhi-nepali-rudraksha',
+  'chola-heritage-brass-ganesha',
+  'authentic-karungali-malai-108',
+  'pure-crystal-sphatik-shivling',
+]);
+
+const SEED_CUTOFF_MS = Date.parse('2026-11-20T00:00:00.000Z');
+
+function getLatestRecordTimestampMs(
+  snapshot: Partial<ExtendedStoreDatabase> | null | undefined,
+): number {
+  if (!snapshot) return 0;
+  let latest = 0;
+  const consider = (raw: unknown) => {
+    if (typeof raw !== 'string' || !raw) return;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > latest) latest = ms;
+  };
+  for (const p of snapshot.products || []) {
+    consider(p.updatedAt);
+    consider(p.createdAt);
+  }
+  for (const o of snapshot.orders || []) {
+    consider(o.updatedAt);
+    consider(o.createdAt);
+  }
+  for (const r of snapshot.reviews || []) {
+    consider(r.createdAt);
+  }
+  for (const c of snapshot.coupons || []) {
+    consider(c.createdAt);
+  }
+  return latest;
+}
+
+function hasUserCustomizedStoreData(
+  data: Partial<ExtendedStoreDatabase> | null | undefined,
+  localUpgradeAt: string | null,
+  localSavedAt: string | null,
+): boolean {
+  if (!data) return false;
+  if (localUpgradeAt || localSavedAt) return true;
+  if ((data.orders?.length || 0) > 0) return true;
+  if ((data.reviews?.length || 0) > 0) return true;
+  if ((data.inquiries?.length || 0) > 0) return true;
+  if ((data.subscribers?.length || 0) > 0) return true;
+  if ((data.settings?.theme?.overriddenFields?.length || 0) > 0) return true;
+  const websiteName = String(data.settings?.websiteName || '').trim();
+  if (websiteName && websiteName.toLowerCase() !== 'advitya') return true;
+  if (Array.isArray(data.products) && data.products.length > 0) {
+    if (data.products.length !== SEED_PRODUCT_IDS.size) return true;
+    for (const p of data.products) {
+      if (!SEED_PRODUCT_IDS.has(p.id)) return true;
+      if (p.customPermalink) return true;
+      if (p.slug && !SEED_PRODUCT_SLUGS.has(p.slug)) return true;
+      const updatedMs = Date.parse(p.updatedAt || '');
+      if (Number.isFinite(updatedMs) && updatedMs > SEED_CUTOFF_MS) return true;
+    }
+  }
+  return false;
+}
+
 export async function bootstrapLocalFromExternalDbIfMissing(
   storeFile: string,
 ): Promise<boolean> {
@@ -3041,26 +3114,49 @@ export async function bootstrapLocalFromExternalDbIfMissing(
     if (ext && ext.settings) {
       const hasLocalFile = fs.existsSync(storeFile);
       const localUpgradeAt = getSqliteMeta(dataDir, 'last_upgrade_at');
-      let localHasCustomData = false;
+      const localSavedAt = getSqliteMeta(dataDir, 'last_saved_at');
+      const extLatestMs = getLatestRecordTimestampMs(ext);
+
+      let parsedLocal: Partial<ExtendedStoreDatabase> | null = null;
       if (hasLocalFile) {
         try {
-          const parsedLocal = JSON.parse(fs.readFileSync(storeFile, 'utf8')) as Partial<ExtendedStoreDatabase>;
-          localHasCustomData = Boolean(
-            localUpgradeAt ||
-              (parsedLocal.orders && parsedLocal.orders.length > 0) ||
-              (parsedLocal.settings?.theme?.overriddenFields?.length || 0) > 0,
-          );
+          parsedLocal = JSON.parse(fs.readFileSync(storeFile, 'utf8')) as Partial<ExtendedStoreDatabase>;
         } catch {
-          localHasCustomData = false;
+          parsedLocal = null;
+        }
+      } else {
+        // When store.json is missing after a GitHub pull, check if local SQLite already has newer edited data
+        const recovered = recoverCoreStateFromSqlite(dataDir);
+        if (recovered && recovered.settings) {
+          parsedLocal = recovered as Partial<ExtendedStoreDatabase>;
         }
       }
 
-      // If local store.json is missing OR repo was freshly pulled/recreated without SQLite metadata
-      // while MySQL/PostgreSQL already holds persisted store settings/colors/orders, hydrate from external DB!
-      if (!hasLocalFile || (!localHasCustomData && Boolean(ext.settings))) {
+      const localHasCustomData = hasUserCustomizedStoreData(
+        parsedLocal,
+        localUpgradeAt,
+        localSavedAt,
+      );
+      const localLatestMs = Math.max(
+        getLatestRecordTimestampMs(parsedLocal),
+        localSavedAt ? Date.parse(localSavedAt) || 0 : 0,
+      );
+
+      // Hydrate from external DB ONLY when:
+      // 1) Neither local store.json nor SQLite recovery exists, OR
+      // 2) Local store has no user customizations AND external DB is strictly newer or populated, OR
+      // 3) Local store.json is missing AND external DB is newer than SQLite recovery
+      const shouldHydrateFromExternal =
+        !parsedLocal ||
+        (!hasLocalFile && extLatestMs > localLatestMs) ||
+        (!localHasCustomData && extLatestMs >= localLatestMs);
+
+      if (shouldHydrateFromExternal) {
         fs.mkdirSync(dataDir, {recursive: true});
         writeFileAtomic(storeFile, JSON.stringify(ext, null, 2));
-        console.log(`Restored persisted store state from ${env.client} (preserving custom colors & data).`);
+        console.log(
+          `Restored persisted store state from ${env.client} (preserving custom products, slugs, colors & data).`,
+        );
         return true;
       }
       if (rep.autoSyncMainToSqlite) {

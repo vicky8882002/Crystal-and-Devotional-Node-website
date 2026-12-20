@@ -34,6 +34,7 @@ import {
   Plus,
   QrCode,
   Receipt,
+  RefreshCw,
   Ruler,
   Search,
   Send,
@@ -686,6 +687,7 @@ export function AdminPanel({
   const [savingProduct, setSavingProduct] = useState(false);
   const [syncingShiprocketProd, setSyncingShiprocketProd] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [savingCategory, setSavingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatSlug, setNewCatSlug] = useState('');
@@ -2045,6 +2047,49 @@ export function AdminPanel({
     }
   }
 
+  async function handleClearCache() {
+    setClearingCache(true);
+    setErrorMsg('');
+    setFeedbackMsg('');
+    try {
+      const res = await fetch('/api/admin/clear-cache', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        clearedImageFiles?: number;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setErrorMsg(data.error || 'Failed to clear website cache.');
+        return;
+      }
+      if (typeof window !== 'undefined' && 'caches' in window && window.caches) {
+        try {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map((k) => window.caches.delete(k)));
+        } catch {
+          // ignore browser Cache Storage errors
+        }
+      }
+      await fetchAdminData(token);
+      onCatalogUpdated();
+      setFeedbackMsg(
+        data.message ||
+          'Cache cleared. Storefront will now show the latest saved changes.',
+      );
+    } catch {
+      setErrorMsg('Network error while clearing cache.');
+    } finally {
+      setClearingCache(false);
+    }
+  }
+
   async function handleCreateCategory(e: FormEvent) {
     e.preventDefault();
     if (!newCatName.trim()) return;
@@ -3323,6 +3368,16 @@ export function AdminPanel({
             <span className="hidden md:inline-block text-[11px] font-semibold text-[#6B5E52] px-2.5 py-1 rounded-md bg-white border border-[#E4D9C8]">
               {activeNavItem?.label || 'Overview'}
             </span>
+            <button
+              type="button"
+              disabled={clearingCache}
+              onClick={() => void handleClearCache()}
+              title="Clear server image cache, bump storefront cache version, and refresh live data"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-[#F5EFE6] text-[#5B4031] border border-[#D9CBB6] text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${clearingCache ? 'animate-spin' : ''}`} />
+              <span>{clearingCache ? 'Clearing…' : 'Clear Cache'}</span>
+            </button>
             {settings &&
               activeTab !== 'overview' &&
               activeTab !== 'products' &&

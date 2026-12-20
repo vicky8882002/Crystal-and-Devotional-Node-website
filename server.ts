@@ -8,7 +8,11 @@ import JSZip from 'jszip';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {createServer as createViteServer} from 'vite';
-import {createImageOptimizerHandler, purgeCachedVariantsForSource} from './server/imageOptimizer.ts';
+import {
+  createImageOptimizerHandler,
+  purgeAllImageCache,
+  purgeCachedVariantsForSource,
+} from './server/imageOptimizer.ts';
 import {
   DEFAULT_CATEGORY_PAGE_CONFIG,
   DEFAULT_COURIER_PARTNERS,
@@ -167,6 +171,7 @@ import {
   recoverCoreStateFromSqlite,
   restoreAllUploadedFilesToDisk,
   saveUploadedFileToSqlite,
+  setSqliteMeta,
   syncDatabaseToSqlite,
 } from './server/sqliteStore.ts';
 import {
@@ -2527,7 +2532,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
 function hydrateProducts(savedProducts?: Product[]): Product[] {
   if (!Array.isArray(savedProducts)) return DEFAULT_PRODUCTS;
   return savedProducts.map((p) => {
-    const def = DEFAULT_PRODUCTS.find((d) => d.id === p.id || d.slug === p.slug);
+    const def = DEFAULT_PRODUCTS.find((d) => d.id === p.id);
     return {
       ...p,
       productType: p.productType || 'simple',
@@ -2543,13 +2548,27 @@ function hydrateProducts(savedProducts?: Product[]): Product[] {
       prepaidBonusEligible: false,
       productOffers: Array.isArray(p.productOffers)
         ? p.productOffers
-        : def?.productOffers
+        : p.productOffers === undefined && def?.productOffers
           ? def.productOffers
           : [],
       countdownEnabled:
-        typeof p.countdownEnabled === 'boolean' ? p.countdownEnabled : Boolean(def?.countdownEnabled),
-      countdownLabel: p.countdownLabel || def?.countdownLabel,
-      countdownEndsAt: p.countdownEndsAt || def?.countdownEndsAt,
+        typeof p.countdownEnabled === 'boolean'
+          ? p.countdownEnabled
+          : p.countdownEnabled === undefined
+            ? Boolean(def?.countdownEnabled)
+            : false,
+      countdownLabel:
+        typeof p.countdownLabel === 'string'
+          ? p.countdownLabel
+          : p.countdownLabel === undefined
+            ? def?.countdownLabel
+            : '',
+      countdownEndsAt:
+        typeof p.countdownEndsAt === 'string'
+          ? p.countdownEndsAt
+          : p.countdownEndsAt === undefined
+            ? def?.countdownEndsAt
+            : '',
     };
   });
 }
@@ -2724,6 +2743,27 @@ function loadDatabase(): StoreDatabase {
   };
 }
 
+let memoryCacheVersion = String(Date.now());
+
+function getStoreCacheVersion(): string {
+  try {
+    return getSqliteMeta(DATA_DIR, 'cache_version') || memoryCacheVersion;
+  } catch {
+    return memoryCacheVersion;
+  }
+}
+
+function bumpStoreCacheVersion(): string {
+  const next = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  memoryCacheVersion = next;
+  try {
+    setSqliteMeta(DATA_DIR, 'cache_version', next);
+  } catch {
+    // ignore if sqlite temporarily unavailable
+  }
+  return next;
+}
+
 function saveDatabase(db: StoreDatabase): void {
   ensureDirs();
   const tmpFile = `${STORE_FILE}.tmp`;
@@ -2741,6 +2781,12 @@ function saveDatabase(db: StoreDatabase): void {
     shippingZones: db.settings.shippingZones,
     settings: db.settings,
   });
+  try {
+    setSqliteMeta(DATA_DIR, 'last_saved_at', new Date().toISOString());
+  } catch {
+    // ignore meta write error
+  }
+  bumpStoreCacheVersion();
   writeLatestReadableBackups(DATA_DIR, db);
   scheduleExternalDbSync(db);
 }
@@ -5682,6 +5728,18 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(compression({threshold: 1024}));
   app.use(express.json({limit: '30mb'}));
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/img' || req.path.startsWith('/img/')) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+    res.setHeader('X-Store-Cache-Version', getStoreCacheVersion());
+    next();
+  });
 
   ensureDirs();
   await bootstrapLocalFromExternalDbIfMissing(STORE_FILE);
@@ -5972,6 +6030,7 @@ async function startServer() {
       supportEmail: db.settings.invoice.supportEmail || db.settings.email.fromEmail,
       supportPhone: db.settings.invoice.supportPhone || '',
       festival,
+      cacheVersion: getStoreCacheVersion(),
     });
   });
 
@@ -9735,6 +9794,14 @@ async function startServer() {
       updatedAt: new Date().toISOString(),
     };
 
+    const prevUrls = new Set<string>([existing.imageUrl, ...(existing.galleryUrls || [])].filter(Boolean));
+    const nextUrls = new Set<string>([updated.imageUrl, ...(updated.galleryUrls || [])].filter(Boolean));
+    for (const oldUrl of prevUrls) {
+      if (!nextUrls.has(oldUrl)) {
+        purgeCachedVariantsForSource(DATA_DIR, oldUrl);
+      }
+    }
+
     db.products[index] = updated;
     saveDatabase(db);
     void triggerWebhooks(db, 'product.updated', updated);
@@ -11420,6 +11487,27 @@ async function startServer() {
     });
     const status = getDbStatusSummary(DATA_DIR, UPLOADS_DIR, ROOT_DIR, db);
     res.json({...result, status});
+  });
+
+  app.post('/api/admin/clear-cache', requireAdmin, (_req, res) => {
+    try {
+      const clearedImageFiles = purgeAllImageCache(DATA_DIR);
+      const db = loadDatabase();
+      saveDatabase(db);
+      const cacheVersion = getStoreCacheVersion();
+      res.setHeader('X-Store-Cache-Version', cacheVersion);
+      res.json({
+        ok: true,
+        clearedImageFiles,
+        cacheVersion,
+        clearedAt: new Date().toISOString(),
+        message: `Cache cleared (${clearedImageFiles} cached image variant${clearedImageFiles === 1 ? '' : 's'} removed). Storefront will now show the latest saved changes.`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Could not clear cache.',
+      });
+    }
   });
 
   app.get('/api/admin/backup/download', requireAdmin, (req, res) => {

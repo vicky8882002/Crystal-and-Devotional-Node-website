@@ -638,7 +638,9 @@ export function ProductDetailView({
   // Load Product Q&A, Sold By Seller Info, Shared Catalog Offers, and Seller Reviews
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/products/${encodeURIComponent(product.id)}`)
+    fetch(`/api/products/${encodeURIComponent(product.id)}?_cb=${Date.now()}`, {
+      cache: 'no-store',
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then(
         (

@@ -545,9 +545,10 @@ export default function App() {
 
   const loadStoreData = useCallback(async () => {
     try {
+      const cb = Date.now();
       const [prodRes, cfgRes] = await Promise.all([
-        fetch('/api/products'),
-        fetch('/api/storefront/config'),
+        fetch(`/api/products?_cb=${cb}`, {cache: 'no-store'}),
+        fetch(`/api/storefront/config?_cb=${cb}`, {cache: 'no-store'}),
       ]);
       if (prodRes.ok) {
         const data = (await prodRes.json()) as {products: Product[]};

@@ -228,6 +228,30 @@ export function purgeCachedVariantsForSource(dataDir: string, urlOrFilename: str
   return removed;
 }
 
+export function purgeAllImageCache(dataDir: string): number {
+  const cacheDir = getImageCacheDir(dataDir);
+  if (!fs.existsSync(cacheDir)) return 0;
+  let removed = 0;
+  try {
+    for (const file of fs.readdirSync(cacheDir)) {
+      const full = path.resolve(cacheDir, file);
+      if (!full.startsWith(cacheDir + path.sep)) continue;
+      try {
+        const stat = fs.lstatSync(full);
+        if (stat.isFile() || stat.isSymbolicLink()) {
+          fs.unlinkSync(full);
+          removed += 1;
+        }
+      } catch {
+        // ignore locked/already-deleted cache file
+      }
+    }
+  } catch {
+    // ignore cache dir read errors
+  }
+  return removed;
+}
+
 export function createImageOptimizerHandler(dirs: ImageOptimizerDirs) {
   const cacheDir = getImageCacheDir(dirs.dataDir);
   try {
