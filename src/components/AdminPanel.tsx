@@ -3383,9 +3383,20 @@ export function AdminPanel({
               <RefreshCw className={`w-3.5 h-3.5 ${clearingCache ? 'animate-spin' : ''}`} />
               <span>{clearingCache ? 'Clearing…' : 'Clear Cache'}</span>
             </button>
+            {activeTab === 'editor' && (
+              <button
+                type="submit"
+                form="admin-product-editor-form"
+                disabled={savingProduct}
+                className="px-4 py-1.5 rounded-lg bg-[#7A241D] hover:bg-[#5E1A15] text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {savingProduct ? 'Saving…' : 'Update Product'}
+              </button>
+            )}
             {settings &&
               activeTab !== 'overview' &&
               activeTab !== 'products' &&
+              activeTab !== 'editor' &&
               activeTab !== 'orders' &&
               activeTab !== 'reviews' &&
               activeTab !== 'coupons' &&
@@ -3899,7 +3910,7 @@ export function AdminPanel({
 
         {/* TAB 3: Add / Edit Product Metaboxes */}
         {activeTab === 'editor' && (
-          <form onSubmit={handleSaveProduct} className="space-y-6">
+          <form id="admin-product-editor-form" onSubmit={handleSaveProduct} className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-3xl font-semibold text-[#1F1A16]">
@@ -3916,13 +3927,6 @@ export function AdminPanel({
                   className="px-4 py-2 text-xs font-semibold text-[#4A3F35] border border-[#CDBEAA] hover:border-[#7A241D] rounded-md cursor-pointer"
                 >
                   ← All Products
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProduct}
-                  className="px-5 py-2.5 text-xs font-semibold text-[#FAF7F2] bg-[#7A241D] hover:bg-[#621B15] rounded-md cursor-pointer"
-                >
-                  {savingProduct ? 'Saving...' : form.id ? 'Update Product' : 'Publish Product'}
                 </button>
               </div>
             </div>
