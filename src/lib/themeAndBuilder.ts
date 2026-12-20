@@ -442,37 +442,805 @@ export const THEME_COLOR_OVERRIDE_KEYS: ThemeStringField[] = [
   'inputTextColor',
 ];
 
+export type FontCategory = 'devanagari' | 'serif' | 'sans' | 'display' | 'handwriting' | 'mono';
+
 export interface FontOption {
   name: string;
   stack: string;
-  category: 'serif' | 'sans' | 'mono';
+  category: FontCategory;
+  scripts: Array<'latin' | 'devanagari'>;
+  googleFamily: string;
+  hasItalic?: boolean;
+  label?: string;
 }
 
+const SANS_DEV_FALLBACK = "'Noto Sans Devanagari', system-ui, sans-serif";
+const SERIF_DEV_FALLBACK = "'Noto Serif Devanagari', Georgia, serif";
+
 export const THEME_FONT_OPTIONS: FontOption[] = [
-  {name: 'Cormorant Garamond', stack: "'Cormorant Garamond', Georgia, serif", category: 'serif'},
-  {name: 'Playfair Display', stack: "'Playfair Display', Georgia, serif", category: 'serif'},
-  {name: 'Cinzel', stack: "'Cinzel', Georgia, serif", category: 'serif'},
-  {name: 'Fraunces', stack: "'Fraunces', Georgia, serif", category: 'serif'},
-  {name: 'Bodoni Moda', stack: "'Bodoni Moda', Georgia, serif", category: 'serif'},
-  {name: 'Lora', stack: "'Lora', Georgia, serif", category: 'serif'},
-  {name: 'Source Serif 4', stack: "'Source Serif 4', Georgia, serif", category: 'serif'},
-  {name: 'Plus Jakarta Sans', stack: "'Plus Jakarta Sans', system-ui, sans-serif", category: 'sans'},
-  {name: 'DM Sans', stack: "'DM Sans', system-ui, sans-serif", category: 'sans'},
-  {name: 'Manrope', stack: "'Manrope', system-ui, sans-serif", category: 'sans'},
-  {name: 'Outfit', stack: "'Outfit', system-ui, sans-serif", category: 'sans'},
-  {name: 'Inter', stack: "'Inter', system-ui, sans-serif", category: 'sans'},
-  {name: 'Oswald', stack: "'Oswald', system-ui, sans-serif", category: 'sans'},
-  {name: 'Barlow Condensed', stack: "'Barlow Condensed', system-ui, sans-serif", category: 'sans'},
-  {name: 'Space Grotesk', stack: "'Space Grotesk', system-ui, sans-serif", category: 'sans'},
-  {name: 'Archivo', stack: "'Archivo', system-ui, sans-serif", category: 'sans'},
-  {name: 'IBM Plex Sans', stack: "'IBM Plex Sans', system-ui, sans-serif", category: 'sans'},
-  {name: 'JetBrains Mono', stack: "'JetBrains Mono', monospace", category: 'mono'},
-  {name: 'Roboto Mono', stack: "'Roboto Mono', monospace", category: 'mono'},
+  // === Famous Devanagari (Hindi / Sanskrit / Marathi + Latin) ===
+  {
+    name: 'Noto Sans Devanagari',
+    stack: `'Noto Sans Devanagari', system-ui, sans-serif`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Noto+Sans+Devanagari:wght@400;500;600;700',
+    label: 'Clean UI (Hindi/Marathi/Sanskrit)',
+  },
+  {
+    name: 'Noto Serif Devanagari',
+    stack: `'Noto Serif Devanagari', Georgia, serif`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Noto+Serif+Devanagari:wght@400;500;600;700',
+    label: 'Classic Serif (Sacred/Editorial)',
+  },
+  {
+    name: 'Poppins',
+    stack: `'Poppins', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Poppins:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+    label: 'Most Popular Geometric Sans',
+  },
+  {
+    name: 'Hind',
+    stack: `'Hind', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Hind:wght@400;500;600;700',
+    label: 'UI & Storefront Classic',
+  },
+  {
+    name: 'Mukta',
+    stack: `'Mukta', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Mukta:wght@400;500;600;700',
+    label: 'Readable Modern Body',
+  },
+  {
+    name: 'Tiro Devanagari Hindi',
+    stack: `'Tiro Devanagari Hindi', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Tiro+Devanagari+Hindi:ital@0;1',
+    hasItalic: true,
+    label: 'Calligraphic Hindi Serif',
+  },
+  {
+    name: 'Tiro Devanagari Sanskrit',
+    stack: `'Tiro Devanagari Sanskrit', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Tiro+Devanagari+Sanskrit:ital@0;1',
+    hasItalic: true,
+    label: 'Authentic Sanskrit Scripture',
+  },
+  {
+    name: 'Tiro Devanagari Marathi',
+    stack: `'Tiro Devanagari Marathi', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Tiro+Devanagari+Marathi:ital@0;1',
+    hasItalic: true,
+    label: 'Traditional Marathi Serif',
+  },
+  {
+    name: 'Teko',
+    stack: `'Teko', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Teko:wght@400;500;600;700',
+    label: 'Bold Condensed Headline',
+  },
+  {
+    name: 'Khand',
+    stack: `'Khand', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Khand:wght@400;500;600;700',
+    label: 'Sharp Poster Display',
+  },
+  {
+    name: 'Rajdhani',
+    stack: `'Rajdhani', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Rajdhani:wght@400;500;600;700',
+    label: 'Modern Square Tech Sans',
+  },
+  {
+    name: 'Anek Devanagari',
+    stack: `'Anek Devanagari', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Anek+Devanagari:wght@400;500;600;700',
+    label: 'Contemporary Variable Sans',
+  },
+  {
+    name: 'Rozha One',
+    stack: `'Rozha One', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Rozha+One',
+    label: 'High-Contrast Royal Display',
+  },
+  {
+    name: 'Yatra One',
+    stack: `'Yatra One', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Yatra+One',
+    label: 'Heritage Sign-Painter Brush',
+  },
+  {
+    name: 'Gotu',
+    stack: `'Gotu', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Gotu',
+    label: 'Graceful Spiritual Display',
+  },
+  {
+    name: 'Kalam',
+    stack: `'Kalam', cursive, ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Kalam:wght@400;700',
+    label: 'Handwritten Marker Style',
+  },
+  {
+    name: 'Amita',
+    stack: `'Amita', cursive, ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Amita:wght@400;700',
+    label: 'Decorative Calligraphy',
+  },
+  {
+    name: 'Eczar',
+    stack: `'Eczar', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Eczar:wght@400;500;600;700',
+    label: 'Expressive Editorial Serif',
+  },
+  {
+    name: 'Martel',
+    stack: `'Martel', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Martel:wght@400;600;700',
+    label: 'Classic Book Serif',
+  },
+  {
+    name: 'Martel Sans',
+    stack: `'Martel Sans', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Martel+Sans:wght@400;600;700',
+    label: 'Crisp Humanist Sans',
+  },
+  {
+    name: 'Karma',
+    stack: `'Karma', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Karma:wght@400;500;600;700',
+    label: 'Warm Reading Serif',
+  },
+  {
+    name: 'Laila',
+    stack: `'Laila', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Laila:wght@400;500;600;700',
+    label: 'Friendly Rounded Devanagari',
+  },
+  {
+    name: 'Yantramanav',
+    stack: `'Yantramanav', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Yantramanav:wght@400;500;700',
+    label: 'Clean Neo-Grotesque',
+  },
+  {
+    name: 'Vesper Libre',
+    stack: `'Vesper Libre', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Vesper+Libre:wght@400;500;700',
+    label: 'Refined Print Serif',
+  },
+  {
+    name: 'Modak',
+    stack: `'Modak', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Modak',
+    label: 'Heavy Festive Display',
+  },
+  {
+    name: 'Bakbak One',
+    stack: `'Bakbak One', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Bakbak+One',
+    label: 'Bold Impact Display',
+  },
+  {
+    name: 'Kurale',
+    stack: `'Kurale', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Kurale',
+    label: 'Stylized Traditional Serif',
+  },
+  {
+    name: 'Sahitya',
+    stack: `'Sahitya', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Sahitya:wght@400;700',
+    label: 'Literary Hindi Serif',
+  },
+  {
+    name: 'Halant',
+    stack: `'Halant', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Halant:wght@400;500;600;700',
+    label: 'Clean Publishing Serif',
+  },
+  {
+    name: 'Sumana',
+    stack: `'Sumana', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Sumana:wght@400;700',
+    label: 'Balanced Text Serif',
+  },
+  {
+    name: 'Sura',
+    stack: `'Sura', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Sura:wght@400;700',
+    label: 'Elegant Classic Serif',
+  },
+  {
+    name: 'Sarala',
+    stack: `'Sarala', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Sarala:wght@400;700',
+    label: 'Simple Clear Sans',
+  },
+  {
+    name: 'Cambay',
+    stack: `'Cambay', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Cambay:ital,wght@0,400;0,700;1,400;1,700',
+    hasItalic: true,
+    label: 'Geometric Sans (Italic Ready)',
+  },
+  {
+    name: 'Arya',
+    stack: `'Arya', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Arya:wght@400;700',
+    label: 'Everyday Readable Sans',
+  },
+  {
+    name: 'Palanquin',
+    stack: `'Palanquin', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Palanquin:wght@400;500;600;700',
+    label: 'Modern Light UI Sans',
+  },
+  {
+    name: 'Palanquin Dark',
+    stack: `'Palanquin Dark', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Palanquin+Dark:wght@400;500;600;700',
+    label: 'Strong Display Sans',
+  },
+  {
+    name: 'Pragati Narrow',
+    stack: `'Pragati Narrow', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Pragati+Narrow:wght@400;700',
+    label: 'Tall Condensed Sans',
+  },
+  {
+    name: 'Glegoo',
+    stack: `'Glegoo', ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Glegoo:wght@400;700',
+    label: 'Slab Serif Classic',
+  },
+  {
+    name: 'Sarpanch',
+    stack: `'Sarpanch', ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Sarpanch:wght@400;500;600;700',
+    label: 'Bold Angular Display',
+  },
+  {
+    name: 'Tillana',
+    stack: `'Tillana', cursive, ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Tillana:wght@400;500;600;700',
+    label: 'Lively Brush Script',
+  },
+  {
+    name: 'Ranga',
+    stack: `'Ranga', cursive, ${SANS_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Ranga:wght@400;700',
+    label: 'Playful Display Script',
+  },
+  {
+    name: 'Shrikhand',
+    stack: `'Shrikhand', cursive, ${SERIF_DEV_FALLBACK}`,
+    category: 'devanagari',
+    scripts: ['devanagari', 'latin'],
+    googleFamily: 'Shrikhand',
+    hasItalic: true,
+    label: 'Vintage Bold Italic Display',
+  },
+
+  // === Famous Serif & Heritage Fonts ===
+  {
+    name: 'Cormorant Garamond',
+    stack: "'Cormorant Garamond', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Playfair Display',
+    stack: "'Playfair Display', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Cinzel',
+    stack: "'Cinzel', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Cinzel:wght@400;500;600;700',
+  },
+  {
+    name: 'Fraunces',
+    stack: "'Fraunces', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Bodoni Moda',
+    stack: "'Bodoni Moda', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,600;0,6..96,700;1,6..96,400;1,6..96,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Lora',
+    stack: "'Lora', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Lora:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Source Serif 4',
+    stack: "'Source Serif 4', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Merriweather',
+    stack: "'Merriweather', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Merriweather:ital,wght@0,400;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'EB Garamond',
+    stack: "'EB Garamond', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Libre Baskerville',
+    stack: "'Libre Baskerville', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'Libre+Baskerville:ital,wght@0,400;0,700;1,400',
+    hasItalic: true,
+  },
+  {
+    name: 'PT Serif',
+    stack: "'PT Serif', Georgia, serif",
+    category: 'serif',
+    scripts: ['latin'],
+    googleFamily: 'PT+Serif:ital,wght@0,400;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+
+  // === Famous Sans-Serif Modern Fonts ===
+  {
+    name: 'Plus Jakarta Sans',
+    stack: "'Plus Jakarta Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Inter',
+    stack: "'Inter', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Roboto',
+    stack: "'Roboto', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Roboto:ital,wght@0,400;0,500;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Open Sans',
+    stack: "'Open Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Open+Sans:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Lato',
+    stack: "'Lato', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Lato:ital,wght@0,400;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Montserrat',
+    stack: "'Montserrat', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Raleway',
+    stack: "'Raleway', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Raleway:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Nunito',
+    stack: "'Nunito', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Nunito:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'DM Sans',
+    stack: "'DM Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'DM+Sans:ital,wght@0,400;0,500;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Manrope',
+    stack: "'Manrope', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Manrope:wght@400;500;600;700',
+  },
+  {
+    name: 'Outfit',
+    stack: "'Outfit', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Outfit:wght@400;500;600;700',
+  },
+  {
+    name: 'Work Sans',
+    stack: "'Work Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Work+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Urbanist',
+    stack: "'Urbanist', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Urbanist:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Sora',
+    stack: "'Sora', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Sora:wght@400;500;600;700',
+  },
+  {
+    name: 'Rubik',
+    stack: "'Rubik', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Rubik:ital,wght@0,400;0,500;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Mulish',
+    stack: "'Mulish', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Mulish:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Kanit',
+    stack: "'Kanit', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Kanit:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Quicksand',
+    stack: "'Quicksand', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Quicksand:wght@400;500;600;700',
+  },
+  {
+    name: 'Josefin Sans',
+    stack: "'Josefin Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Josefin+Sans:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Space Grotesk',
+    stack: "'Space Grotesk', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Space+Grotesk:wght@400;500;600;700',
+  },
+  {
+    name: 'Archivo',
+    stack: "'Archivo', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'IBM Plex Sans',
+    stack: "'IBM Plex Sans', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Oswald',
+    stack: "'Oswald', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Oswald:wght@400;500;600;700',
+  },
+  {
+    name: 'Barlow Condensed',
+    stack: "'Barlow Condensed', system-ui, sans-serif",
+    category: 'sans',
+    scripts: ['latin'],
+    googleFamily: 'Barlow+Condensed:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+
+  // === Famous Display & Decorative Fonts ===
+  {
+    name: 'Bebas Neue',
+    stack: "'Bebas Neue', system-ui, sans-serif",
+    category: 'display',
+    scripts: ['latin'],
+    googleFamily: 'Bebas+Neue',
+  },
+  {
+    name: 'Abril Fatface',
+    stack: "'Abril Fatface', Georgia, serif",
+    category: 'display',
+    scripts: ['latin'],
+    googleFamily: 'Abril+Fatface',
+  },
+  {
+    name: 'Syne',
+    stack: "'Syne', system-ui, sans-serif",
+    category: 'display',
+    scripts: ['latin'],
+    googleFamily: 'Syne:wght@400;500;600;700',
+  },
+  {
+    name: 'Bricolage Grotesque',
+    stack: "'Bricolage Grotesque', system-ui, sans-serif",
+    category: 'display',
+    scripts: ['latin'],
+    googleFamily: 'Bricolage+Grotesque:wght@400;500;600;700',
+  },
+
+  // === Famous Handwriting & Signature Script Fonts ===
+  {
+    name: 'Pacifico',
+    stack: "'Pacifico', cursive",
+    category: 'handwriting',
+    scripts: ['latin'],
+    googleFamily: 'Pacifico',
+  },
+  {
+    name: 'Dancing Script',
+    stack: "'Dancing Script', cursive",
+    category: 'handwriting',
+    scripts: ['latin'],
+    googleFamily: 'Dancing+Script:wght@400;600;700',
+  },
+  {
+    name: 'Great Vibes',
+    stack: "'Great Vibes', cursive",
+    category: 'handwriting',
+    scripts: ['latin'],
+    googleFamily: 'Great+Vibes',
+  },
+  {
+    name: 'Satisfy',
+    stack: "'Satisfy', cursive",
+    category: 'handwriting',
+    scripts: ['latin'],
+    googleFamily: 'Satisfy',
+  },
+
+  // === Famous Monospace & Code Fonts ===
+  {
+    name: 'JetBrains Mono',
+    stack: "'JetBrains Mono', monospace",
+    category: 'mono',
+    scripts: ['latin'],
+    googleFamily: 'JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Roboto Mono',
+    stack: "'Roboto Mono', monospace",
+    category: 'mono',
+    scripts: ['latin'],
+    googleFamily: 'Roboto+Mono:ital,wght@0,400;0,500;0,700;1,400;1,700',
+    hasItalic: true,
+  },
+  {
+    name: 'Fira Code',
+    stack: "'Fira Code', monospace",
+    category: 'mono',
+    scripts: ['latin'],
+    googleFamily: 'Fira+Code:wght@400;500;600;700',
+  },
+  {
+    name: 'Source Code Pro',
+    stack: "'Source Code Pro', monospace",
+    category: 'mono',
+    scripts: ['latin'],
+    googleFamily: 'Source+Code+Pro:ital,wght@0,400;0,600;0,700;1,400;1,700',
+    hasItalic: true,
+  },
 ];
 
+export const FONT_CATEGORY_LABELS: Record<FontCategory, string> = {
+  devanagari: 'Devanagari & Hindi (देवनागरी)',
+  serif: 'Serif & Heritage',
+  sans: 'Sans-Serif Modern',
+  display: 'Display & Decorative',
+  handwriting: 'Handwriting & Script',
+  mono: 'Monospace & Code',
+};
+
+export function findFontOption(fontName?: string): FontOption | undefined {
+  if (!fontName) return undefined;
+  const target = fontName.trim().toLowerCase();
+  return THEME_FONT_OPTIONS.find((f) => f.name.toLowerCase() === target);
+}
+
 export function resolveFontStack(fontName?: string, fallback = "'Plus Jakarta Sans', sans-serif"): string {
-  const found = THEME_FONT_OPTIONS.find((f) => f.name.toLowerCase() === (fontName || '').toLowerCase());
+  const found = findFontOption(fontName);
   return found ? found.stack : fallback;
+}
+
+const loadedGoogleFontKeys = new Set<string>();
+
+export function ensureGoogleFontLoaded(fontName?: string): void {
+  if (typeof document === 'undefined' || !fontName) return;
+  const opt = findFontOption(fontName);
+  if (!opt) return;
+  const key = opt.googleFamily;
+  if (loadedGoogleFontKeys.has(key)) return;
+  const existing = document.querySelector(`link[data-google-font="${key}"]`);
+  if (existing) {
+    loadedGoogleFontKeys.add(key);
+    return;
+  }
+  loadedGoogleFontKeys.add(key);
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?family=${key}&display=swap`;
+  link.setAttribute('data-google-font', key);
+  document.head.appendChild(link);
+}
+
+export function ensureGoogleFontsLoaded(fontNames: Array<string | undefined>): void {
+  if (typeof document === 'undefined') return;
+  const familiesToLoad: string[] = [];
+  for (const name of fontNames) {
+    if (!name) continue;
+    const opt = findFontOption(name);
+    if (!opt) continue;
+    const key = opt.googleFamily;
+    if (loadedGoogleFontKeys.has(key)) continue;
+    if (document.querySelector(`link[data-google-font="${key}"]`)) {
+      loadedGoogleFontKeys.add(key);
+      continue;
+    }
+    loadedGoogleFontKeys.add(key);
+    familiesToLoad.push(key);
+  }
+  if (familiesToLoad.length === 0) return;
+  // Load in clean batches so URLs stay short and reliable
+  const chunkSize = 8;
+  for (let i = 0; i < familiesToLoad.length; i += chunkSize) {
+    const chunk = familiesToLoad.slice(i, i + chunkSize);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?${chunk.map((f) => `family=${f}`).join('&')}&display=swap`;
+    link.setAttribute('data-google-font', chunk.join('|'));
+    document.head.appendChild(link);
+  }
 }
 
 export interface EcommerceMenuPresetSpec {

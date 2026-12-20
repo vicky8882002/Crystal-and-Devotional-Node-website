@@ -30,17 +30,23 @@
 #storefront-shell {
   font-family: var(--theme-body-font, var(--font-sans));
   font-size: var(--theme-body-size, 15px);
+  font-weight: var(--theme-body-weight, inherit);
+  font-style: var(--theme-body-style, inherit);
   color: var(--theme-body-color, #1F1A16);
   background-color: var(--theme-page-bg, #FAF7F2);
 }
 
 #storefront-shell h1 {
   font-family: var(--theme-h1-font, var(--font-display));
+  font-weight: var(--theme-h1-weight, inherit);
+  font-style: var(--theme-h1-style, inherit);
   color: var(--theme-h1-color, #1F1A16);
 }
 
 #storefront-shell h2 {
   font-family: var(--theme-h2-font, var(--font-display));
+  font-weight: var(--theme-h2-weight, inherit);
+  font-style: var(--theme-h2-style, inherit);
   color: var(--theme-h2-color, #1F1A16);
 }
 

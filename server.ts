@@ -94,6 +94,7 @@ import {
   type SavedProductSpecTemplate,
   type SavedSizeChartEntry,
   type SellerReview,
+  type SeoSuiteConfig,
   type SizeChartPresetKey,
   type ShippingMethodOption,
   type StoreSettings,
@@ -160,6 +161,23 @@ import {
   generateConfigurationGuideHtml,
   generateConfigurationManualPdfBuffer,
 } from './server/configGuide.ts';
+import {
+  buildSeoAuditReport,
+  collectSitemapEntries,
+  formatSeoReportCsv,
+  formatSeoReportHtml,
+  generateIndexNowKey,
+  generateRobotsTxt,
+  generateSitemapXml,
+  readBrokenLinksState,
+  readSeoSubmissionLogs,
+  removeBrokenLinks,
+  repairBrokenLinks,
+  sanitizeSeoSuiteConfig,
+  scanBrokenLinks,
+  submitUrlsToSearchEngines,
+  writeSeoStaticFiles,
+} from './server/seoAndLinkManager.ts';
 import {
   deleteUploadedFileFromSqlite,
   getSqliteMeta,
@@ -1338,6 +1356,12 @@ function sanitizeThemeConfig(raw?: Partial<ThemeTypographyAndColorConfig>): Them
     if (typeof raw.bodySizePx === 'number' && Number.isFinite(raw.bodySizePx)) {
       merged.bodySizePx = Math.max(11, Math.min(28, Math.round(raw.bodySizePx)));
     }
+    if (typeof raw.h1Bold === 'boolean') merged.h1Bold = raw.h1Bold;
+    if (typeof raw.h1Italic === 'boolean') merged.h1Italic = raw.h1Italic;
+    if (typeof raw.h2Bold === 'boolean') merged.h2Bold = raw.h2Bold;
+    if (typeof raw.h2Italic === 'boolean') merged.h2Italic = raw.h2Italic;
+    if (typeof raw.bodyBold === 'boolean') merged.bodyBold = raw.bodyBold;
+    if (typeof raw.bodyItalic === 'boolean') merged.bodyItalic = raw.bodyItalic;
     merged.overrideAllColors = Boolean(raw.overrideAllColors);
     merged.lockOverridesOnThemeShift =
       typeof raw.lockOverridesOnThemeShift === 'boolean' ? raw.lockOverridesOnThemeShift : true;
@@ -2199,6 +2223,7 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
 
   return {
     siteUrl: typeof saved?.siteUrl === 'string' ? saved.siteUrl.trim().slice(0, 200) : DEFAULT_SETTINGS.siteUrl,
+    seo: sanitizeSeoSuiteConfig(saved?.seo),
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
     headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
@@ -5807,6 +5832,60 @@ async function startServer() {
     }
   }, 60 * 60 * 1000);
   reviewInviteTimer.unref?.();
+
+  // Ensure a stable persisted IndexNow key and generate fresh SEO sitemap.xml & robots.txt on startup
+  try {
+    const existingSeoKey = bootDb.settings.seo?.indexNowKey;
+    const normalizedSeo = sanitizeSeoSuiteConfig(bootDb.settings.seo);
+    if (!existingSeoKey || !/^[a-f0-9]{16,64}$/i.test(existingSeoKey)) {
+      normalizedSeo.indexNowKey = generateIndexNowKey();
+      bootDb.settings.seo = normalizedSeo;
+      saveDatabase(bootDb);
+    }
+    const seoBase = (bootDb.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    writeSeoStaticFiles(DATA_DIR, bootDb, seoBase);
+  } catch (err) {
+    console.warn('SEO file boot notice:', err instanceof Error ? err.message : err);
+  }
+
+  // Automatic 24-hour Broken Link Scanner, Auto-Repair & Auto-Removal Scheduler
+  const runScheduledSeoCleanup = async () => {
+    try {
+      const latestDb = loadDatabase();
+      const seoCfg = sanitizeSeoSuiteConfig(latestDb.settings.seo);
+      if (seoCfg.autoRemoveBrokenLinks24h === false && seoCfg.autoRepairBrokenLinks === false) {
+        return;
+      }
+      const seoDirs = {
+        dataDir: DATA_DIR,
+        uploadsDir: UPLOADS_DIR,
+        mediaVaultDir: MEDIA_VAULT_DIR,
+        legacyUploadsDir: LEGACY_UPLOADS_DIR,
+        assetsImagesDir: ASSETS_IMAGES_DIR,
+      };
+      const base = (latestDb.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      await scanBrokenLinks(latestDb, seoDirs, base);
+      let mutated = false;
+      if (seoCfg.autoRepairBrokenLinks !== false) {
+        const rep = repairBrokenLinks(DATA_DIR, latestDb, seoDirs);
+        if (rep.repairedCount > 0) mutated = true;
+      }
+      if (seoCfg.autoRemoveBrokenLinks24h !== false) {
+        const rem = removeBrokenLinks(DATA_DIR, latestDb, undefined, true);
+        if (rem.removedCount > 0) mutated = true;
+      }
+      if (mutated) {
+        saveDatabase(latestDb);
+      }
+      writeSeoStaticFiles(DATA_DIR, latestDb, base);
+    } catch (err) {
+      console.warn('24h SEO cleanup notice:', err instanceof Error ? err.message : err);
+    }
+  };
+  const seoAutoCleanTimer = setInterval(() => {
+    void runScheduledSeoCleanup();
+  }, 24 * 60 * 60 * 1000);
+  seoAutoCleanTimer.unref?.();
   app.get(
     '/api/img',
     createImageOptimizerHandler({
@@ -5887,44 +5966,42 @@ async function startServer() {
     res.send(rec.buffer);
   });
 
-  // Dynamic XML Sitemap for Google Search & Search Console (supports custom permalinks)
+  // Dynamic XML Sitemap for Google, Bing, Yahoo & Yandex Search (includes images, hreflang, custom permalinks)
   app.get('/sitemap.xml', (_req, res) => {
     const db = loadDatabase();
     const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
-    const urls: Array<{loc: string; lastmod?: string; priority: string}> = [
-      {loc: `${baseUrl}/`, lastmod: new Date().toISOString().slice(0, 10), priority: '1.0'},
-    ];
-    for (const cat of db.settings.homepage.categories || []) {
-      const p = cat.customPermalink ? cat.customPermalink.replace(/^\/+/, '') : `category/${cat.slug}`;
-      urls.push({loc: `${baseUrl}/${p}`, priority: '0.8'});
+    const {xml} = generateSitemapXml(db, baseUrl);
+    try {
+      writeSeoStaticFiles(DATA_DIR, db, baseUrl);
+    } catch {
+      // still serve generated XML dynamically
     }
-    for (const prod of db.products.filter((p) => p.status === 'published')) {
-      const p = prod.customPermalink ? prod.customPermalink.replace(/^\/+/, '') : `product/${prod.slug}`;
-      urls.push({
-        loc: `${baseUrl}/${p}`,
-        lastmod: (prod.updatedAt || prod.createdAt || new Date().toISOString()).slice(0, 10),
-        priority: '0.9',
-      });
-    }
-    for (const pg of db.pages.filter((p) => p.status === 'published')) {
-      const p = pg.customPermalink ? pg.customPermalink.replace(/^\/+/, '') : pg.slug;
-      urls.push({
-        loc: `${baseUrl}/${p}`,
-        lastmod: (pg.updatedAt || pg.createdAt || new Date().toISOString()).slice(0, 10),
-        priority: '0.7',
-      });
-    }
-    for (const v of (db.vendors || []).filter((vn) => vn.status === 'active')) {
-      urls.push({loc: `${baseUrl}/seller/${v.slug}`, priority: '0.7'});
-    }
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-      .map(
-        (u) =>
-          `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${escapeHtml(u.lastmod)}</lastmod>` : ''}\n    <priority>${u.priority}</priority>\n  </url>`,
-      )
-      .join('\n')}\n</urlset>`;
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(xml);
+  });
+
+  // Dynamic robots.txt tailored for Googlebot, Bingbot, Yahoo Slurp & Yandex
+  app.get('/robots.txt', (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const robots = generateRobotsTxt(db, baseUrl);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(robots);
+  });
+
+  // IndexNow key verification endpoint (/:key.txt) for Bing, Yahoo & Yandex instant indexing
+  app.get(/^\/([a-f0-9]{16,64})\.txt$/i, (req, res, next) => {
+    const requestedKey = String(req.params[0] || '').toLowerCase();
+    const db = loadDatabase();
+    const activeKey = sanitizeSeoSuiteConfig(db.settings.seo).indexNowKey || '';
+    if (activeKey && requestedKey === activeKey.toLowerCase()) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.send(activeKey);
+      return;
+    }
+    next();
   });
 
   // Public Storefront Config (Website Name, Currency, Gateways, Homepage CMS, Categories, Menu, Tax/Shipping/Reviews)
@@ -5936,6 +6013,7 @@ async function startServer() {
     );
     res.json({
       siteUrl: db.settings.siteUrl || '',
+      seo: sanitizeSeoSuiteConfig(db.settings.seo),
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
       headerPreset: db.settings.headerPreset || 'sanctum_classic',
@@ -9572,6 +9650,13 @@ async function startServer() {
     db.products.unshift(newProduct);
     saveDatabase(db);
     void triggerWebhooks(db, 'product.updated', newProduct);
+    if (newProduct.status === 'published' && db.settings.seo?.autoSubmitNewLinks !== false) {
+      const base = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const urlPath = newProduct.customPermalink
+        ? `/${newProduct.customPermalink.replace(/^\/+/, '')}`
+        : `/product/${newProduct.slug}`;
+      void submitUrlsToSearchEngines(DATA_DIR, db, [urlPath], 'new', base).catch(() => {});
+    }
     res.status(201).json({
       product: newProduct,
       slugAdjusted: slug !== normalizedRequested,
@@ -9805,6 +9890,13 @@ async function startServer() {
     db.products[index] = updated;
     saveDatabase(db);
     void triggerWebhooks(db, 'product.updated', updated);
+    if (updated.status === 'published' && db.settings.seo?.autoSubmitNewLinks !== false) {
+      const base = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const urlPath = updated.customPermalink
+        ? `/${updated.customPermalink.replace(/^\/+/, '')}`
+        : `/product/${updated.slug}`;
+      void submitUrlsToSearchEngines(DATA_DIR, db, [urlPath], 'update', base).catch(() => {});
+    }
     res.json({
       product: updated,
       slugAdjusted: finalSlug !== normalizedRequested,
@@ -10309,6 +10401,13 @@ async function startServer() {
 
     db.settings.homepage.categories.push(newCat);
     saveDatabase(db);
+    if (db.settings.seo?.autoSubmitNewLinks !== false) {
+      const base = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const urlPath = newCat.customPermalink
+        ? `/${newCat.customPermalink.replace(/^\/+/, '')}`
+        : `/category/${newCat.slug}`;
+      void submitUrlsToSearchEngines(DATA_DIR, db, [urlPath], 'new', base).catch(() => {});
+    }
     res.status(201).json({category: newCat, categories: db.settings.homepage.categories});
   });
 
@@ -10384,6 +10483,13 @@ async function startServer() {
 
     db.settings.homepage.categories[idx] = updated;
     saveDatabase(db);
+    if (db.settings.seo?.autoSubmitNewLinks !== false) {
+      const base = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const urlPath = updated.customPermalink
+        ? `/${updated.customPermalink.replace(/^\/+/, '')}`
+        : `/category/${updated.slug}`;
+      void submitUrlsToSearchEngines(DATA_DIR, db, [urlPath], 'update', base).catch(() => {});
+    }
     res.json({category: updated, categories: db.settings.homepage.categories});
   });
 
@@ -10930,6 +11036,10 @@ async function startServer() {
 
     db.settings = mergeSettings({
       siteUrl: body.siteUrl !== undefined ? String(body.siteUrl).trim() : db.settings.siteUrl,
+      seo:
+        body.seo !== undefined
+          ? sanitizeSeoSuiteConfig(body.seo as Partial<SeoSuiteConfig>, db.settings.seo)
+          : db.settings.seo,
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
       headerPreset: body.headerPreset ?? db.settings.headerPreset,
@@ -11508,6 +11618,218 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Could not clear cache.',
       });
     }
+  });
+
+  // === SEO, Search Engines (Google / Bing / Yahoo / Yandex), IndexNow, Broken Link Scanner & Reports ===
+  const getSeoDirs = () => ({
+    dataDir: DATA_DIR,
+    uploadsDir: UPLOADS_DIR,
+    mediaVaultDir: MEDIA_VAULT_DIR,
+    legacyUploadsDir: LEGACY_UPLOADS_DIR,
+    assetsImagesDir: ASSETS_IMAGES_DIR,
+  });
+
+  app.get('/api/admin/seo/overview', requireRoles('super_admin', 'catalog_manager'), (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const seo = sanitizeSeoSuiteConfig(db.settings.seo);
+    const {xml: sitemapPreview} = generateSitemapXml(db, baseUrl);
+    const robotsPreview = generateRobotsTxt(db, baseUrl);
+    const report = buildSeoAuditReport(DATA_DIR, db, baseUrl);
+    const broken = readBrokenLinksState(DATA_DIR);
+    const submissions = readSeoSubmissionLogs(DATA_DIR);
+    res.json({
+      ok: true,
+      siteUrl: db.settings.siteUrl || '',
+      baseUrl,
+      seo,
+      report,
+      brokenIssues: broken.issues,
+      brokenHistory: broken.history,
+      submissions,
+      sitemapPreview,
+      robotsPreview,
+    });
+  });
+
+  app.put('/api/admin/seo/config', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const body = req.body as {siteUrl?: string; seo?: Partial<SeoSuiteConfig>};
+    if (body.siteUrl !== undefined) {
+      db.settings.siteUrl = String(body.siteUrl).trim().slice(0, 200);
+    }
+    db.settings.seo = sanitizeSeoSuiteConfig(body.seo, db.settings.seo);
+    if (!db.settings.seo.indexNowKey) {
+      db.settings.seo.indexNowKey = generateIndexNowKey();
+    }
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const gen = writeSeoStaticFiles(DATA_DIR, db, baseUrl);
+    db.settings.seo.lastSitemapGeneratedAt = gen.generatedAt;
+    db.settings.seo.lastRobotsGeneratedAt = gen.generatedAt;
+    saveDatabase(db);
+    const report = buildSeoAuditReport(DATA_DIR, db, baseUrl);
+    res.json({
+      ok: true,
+      siteUrl: db.settings.siteUrl || '',
+      seo: db.settings.seo,
+      report,
+      sitemapPreview: generateSitemapXml(db, baseUrl).xml,
+      robotsPreview: generateRobotsTxt(db, baseUrl),
+      message: 'SEO settings saved and sitemap.xml + robots.txt regenerated.',
+    });
+  });
+
+  app.post('/api/admin/seo/generate-files', requireRoles('super_admin', 'catalog_manager'), (_req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const gen = writeSeoStaticFiles(DATA_DIR, db, baseUrl);
+    const currentSeo = sanitizeSeoSuiteConfig(db.settings.seo);
+    if (!currentSeo.indexNowKey) {
+      currentSeo.indexNowKey = generateIndexNowKey();
+    }
+    db.settings.seo = {
+      ...currentSeo,
+      lastSitemapGeneratedAt: gen.generatedAt,
+      lastRobotsGeneratedAt: gen.generatedAt,
+    };
+    saveDatabase(db);
+    res.json({
+      ok: true,
+      sitemapUrlCount: gen.sitemapUrlCount,
+      generatedAt: gen.generatedAt,
+      sitemapPreview: generateSitemapXml(db, baseUrl).xml,
+      robotsPreview: generateRobotsTxt(db, baseUrl),
+      report: buildSeoAuditReport(DATA_DIR, db, baseUrl),
+      message: `Generated sitemap.xml (${gen.sitemapUrlCount} URLs) and robots.txt for Google, Bing, Yahoo & Yandex.`,
+    });
+  });
+
+  app.post('/api/admin/seo/submit-urls', requireRoles('super_admin', 'catalog_manager'), async (req, res) => {
+    try {
+      const db = loadDatabase();
+      const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const requested = Array.isArray((req.body as {urls?: unknown[]})?.urls)
+        ? (req.body as {urls: unknown[]}).urls.map(String).filter(Boolean)
+        : [];
+      const urlsToSubmit =
+        requested.length > 0
+          ? requested
+          : collectSitemapEntries(db, baseUrl).map((e) => e.loc);
+      const logEntry = await submitUrlsToSearchEngines(
+        DATA_DIR,
+        db,
+        urlsToSubmit,
+        requested.length === 1 ? 'update' : 'manual_batch',
+        baseUrl,
+      );
+      res.json({
+        ok: true,
+        log: logEntry,
+        submissions: readSeoSubmissionLogs(DATA_DIR),
+        report: buildSeoAuditReport(DATA_DIR, db, baseUrl),
+        message: `Processed ${logEntry.urlCount} URL(s) across Google sitemap, Bing, Yahoo & Yandex IndexNow.`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to submit URLs to search engines.',
+      });
+    }
+  });
+
+  app.post('/api/admin/seo/scan-broken-links', requireRoles('super_admin', 'catalog_manager'), async (_req, res) => {
+    try {
+      const db = loadDatabase();
+      const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+      const result = await scanBrokenLinks(db, getSeoDirs(), baseUrl);
+      saveDatabase(db);
+      res.json({
+        ok: true,
+        scannedCount: result.scannedCount,
+        scannedAt: result.scannedAt,
+        brokenIssues: result.issues,
+        brokenHistory: readBrokenLinksState(DATA_DIR).history,
+        report: buildSeoAuditReport(DATA_DIR, db, baseUrl),
+        message:
+          result.issues.length === 0
+            ? `Scanned ${result.scannedCount} link(s) & images — no broken links found!`
+            : `Scanned ${result.scannedCount} link(s) & images — found ${result.issues.length} broken link(s).`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Broken link scan failed.',
+      });
+    }
+  });
+
+  app.post('/api/admin/seo/repair-broken-links', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const selectedIds = Array.isArray((req.body as {ids?: unknown[]})?.ids)
+      ? (req.body as {ids: unknown[]}).ids.map(String)
+      : undefined;
+    const result = repairBrokenLinks(DATA_DIR, db, getSeoDirs(), selectedIds);
+    if (result.repairedCount > 0) {
+      saveDatabase(db);
+      writeSeoStaticFiles(DATA_DIR, db, baseUrl);
+    }
+    res.json({
+      ok: true,
+      repairedCount: result.repairedCount,
+      brokenIssues: result.remainingIssues,
+      brokenHistory: readBrokenLinksState(DATA_DIR).history,
+      report: buildSeoAuditReport(DATA_DIR, db, baseUrl),
+      message:
+        result.repairedCount > 0
+          ? `Auto-repaired ${result.repairedCount} broken link(s). ${result.remainingIssues.length} remain.`
+          : 'No automatic repair match found for the remaining broken link(s). You can remove them safely.',
+    });
+  });
+
+  app.post('/api/admin/seo/remove-broken-links', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const selectedIds = Array.isArray((req.body as {ids?: unknown[]})?.ids)
+      ? (req.body as {ids: unknown[]}).ids.map(String)
+      : undefined;
+    const result = removeBrokenLinks(DATA_DIR, db, selectedIds, false);
+    if (result.removedCount > 0) {
+      saveDatabase(db);
+      writeSeoStaticFiles(DATA_DIR, db, baseUrl);
+    }
+    res.json({
+      ok: true,
+      removedCount: result.removedCount,
+      brokenIssues: result.remainingIssues,
+      brokenHistory: readBrokenLinksState(DATA_DIR).history,
+      report: buildSeoAuditReport(DATA_DIR, db, baseUrl),
+      message: `Removed ${result.removedCount} broken link(s) and updated sitemap.xml.`,
+    });
+  });
+
+  app.get('/api/admin/seo/report/download', requireRoles('super_admin', 'catalog_manager'), (req, res) => {
+    const db = loadDatabase();
+    const baseUrl = (db.settings.siteUrl || getBaseAppUrl()).replace(/\/+$/, '');
+    const report = buildSeoAuditReport(DATA_DIR, db, baseUrl);
+    const brokenState = readBrokenLinksState(DATA_DIR);
+    const allBroken = [...brokenState.issues, ...brokenState.history];
+    const fmt = String(req.query.format || 'html').toLowerCase();
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    if (fmt === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="seo-report-${stamp}.json"`);
+      res.send(JSON.stringify({report, brokenIssues: allBroken, submissions: readSeoSubmissionLogs(DATA_DIR)}, null, 2));
+      return;
+    }
+    if (fmt === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="seo-report-${stamp}.csv"`);
+      res.send(formatSeoReportCsv(report, allBroken));
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="seo-report-${stamp}.html"`);
+    res.send(formatSeoReportHtml(report, allBroken, db.settings.websiteName));
   });
 
   app.get('/api/admin/backup/download', requireAdmin, (req, res) => {

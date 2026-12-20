@@ -150,7 +150,6 @@ import {
   OFFWHITE_EMERALD_GOLD_PDP_COLORS,
   OFFWHITE_EMERALD_GOLD_THEME_PRESET,
   THEME_COLOR_OVERRIDE_KEYS,
-  THEME_FONT_OPTIONS,
   buildEffectiveHomepageSections,
   createDefaultBannerCardForCategory,
   createDefaultElementorSection,
@@ -159,6 +158,7 @@ import {
   getEffectiveCategoryBannerRows,
   isThemeFieldOverridden,
 } from '../lib/themeAndBuilder.ts';
+import {FontPickerWithPreview} from './admin/FontPickerWithPreview.tsx';
 import {
   MENU_ARCHETYPES_10,
   MENU_STYLES_100,
@@ -202,6 +202,7 @@ import {ProductImageFrame} from './ProductImageFrame.tsx';
 import {ResilientImage} from './ResilientImage.tsx';
 import {FloatingIconsPicker} from './admin/FloatingIconsPicker.tsx';
 import {AdminQuickSearch, type AdminSearchEntry} from './admin/AdminQuickSearch.tsx';
+import {SeoSearchConsoleTab} from './admin/SeoSearchConsoleTab.tsx';
 import {BrandLockup, BrandLogoMark, MenuIconGraphic} from './SacredArt.tsx';
 import {ThemeColorsAdminEditor} from './ThemeColorsAdminEditor.tsx';
 import {
@@ -276,6 +277,7 @@ type AdminTab =
   | 'payments'
   | 'invoice'
   | 'cms'
+  | 'seo'
   | 'analytics'
   | 'multi_seller'
   | 'notifications'
@@ -308,6 +310,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'payments',
     'invoice',
     'cms',
+    'seo',
     'analytics',
     'multi_seller',
     'notifications',
@@ -336,6 +339,7 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'coupons',
     'promo_campaigns',
     'cms',
+    'seo',
   ],
   order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'sms', 'analytics'],
   support: ['overview', 'orders', 'reviews', 'notifications', 'sms', 'promo_campaigns', 'cms', 'shortcodes'],
@@ -3129,6 +3133,7 @@ export function AdminPanel({
       {id: 'payments', label: 'Payment Name', icon: CreditCard},
       {id: 'invoice', label: 'Invoice PDF Setup', icon: Receipt},
       {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
+      {id: 'seo', label: 'SEO & Search Engines', icon: Globe},
       {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
       {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
       {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
@@ -7208,18 +7213,27 @@ export function AdminPanel({
                                 placeholder={`Default: ${settings.websiteName} (or type custom logo text)`}
                                 className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                               />
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                <select
+                              <div className="space-y-2">
+                                <FontPickerWithPreview
                                   value={activeLogoStyle.titleFont || 'Cormorant Garamond'}
-                                  onChange={(e) => patchLogoStyle({titleFont: e.target.value})}
-                                  className="px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                                >
-                                  {THEME_FONT_OPTIONS.map((f) => (
-                                    <option key={f.name} value={f.name}>
-                                      {f.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                  onChange={(nextFont) => patchLogoStyle({titleFont: nextFont})}
+                                  bold={activeLogoStyle.titleBold !== false}
+                                  onToggleBold={(nextBold) => patchLogoStyle({titleBold: nextBold})}
+                                  italic={Boolean(activeLogoStyle.titleItalic)}
+                                  onToggleItalic={(nextItalic) => patchLogoStyle({titleItalic: nextItalic})}
+                                  previewColor={
+                                    activeLogoStyle.titleColor ||
+                                    settings.theme?.headerTextColor ||
+                                    '#1F1A16'
+                                  }
+                                  previewSizePx={activeLogoStyle.titleSizePx ?? 24}
+                                  defaultSampleText={
+                                    activeLogoStyle.titleTextOverride || settings.websiteName || ''
+                                  }
+                                  compact
+                                  ariaLabel="Primary logo title font family"
+                                />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <label className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
                                   <span>Size</span>
                                   <input
@@ -7262,6 +7276,7 @@ export function AdminPanel({
                                       </button>
                                     )}
                                   </div>
+                                </div>
                                 </div>
                               </div>
                             </div>
@@ -7347,18 +7362,27 @@ export function AdminPanel({
                                   placeholder={`Default: ${settings.websiteTagline} (or type custom subtext)`}
                                   className="w-full px-2.5 py-1.5 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
                                 />
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                  <select
+                                <div className="space-y-2">
+                                  <FontPickerWithPreview
                                     value={activeLogoStyle.subtextFont || 'Plus Jakarta Sans'}
-                                    onChange={(e) => patchLogoStyle({subtextFont: e.target.value})}
-                                    className="px-2 py-1 text-xs border border-[#E4D9C8] rounded bg-[#FAF7F2]"
-                                  >
-                                    {THEME_FONT_OPTIONS.map((f) => (
-                                      <option key={f.name} value={f.name}>
-                                        {f.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    onChange={(nextFont) => patchLogoStyle({subtextFont: nextFont})}
+                                    bold={activeLogoStyle.subtextBold !== false}
+                                    onToggleBold={(nextBold) => patchLogoStyle({subtextBold: nextBold})}
+                                    italic={Boolean(activeLogoStyle.subtextItalic)}
+                                    onToggleItalic={(nextItalic) => patchLogoStyle({subtextItalic: nextItalic})}
+                                    previewColor={
+                                      activeLogoStyle.subtextColor ||
+                                      settings.theme?.headerAccentColor ||
+                                      '#7A241D'
+                                    }
+                                    previewSizePx={activeLogoStyle.subtextSizePx ?? 12}
+                                    defaultSampleText={
+                                      activeLogoStyle.subtitleTextOverride || settings.websiteTagline || ''
+                                    }
+                                    compact
+                                    ariaLabel="Logo subtext font family"
+                                  />
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <label className="flex items-center justify-between gap-1 px-2 py-1 rounded border border-[#E4D9C8] bg-[#FAF7F2]">
                                     <span>Size</span>
                                     <input
@@ -7404,6 +7428,7 @@ export function AdminPanel({
                                       )}
                                     </div>
                                   </div>
+                                </div>
                                 </div>
                               </div>
                             )}
@@ -15176,6 +15201,14 @@ export function AdminPanel({
             onSaveSettings={handleSaveSettings}
             uploadImage={uploadServerImage}
             onRefreshPages={() => fetchAdminData(token)}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {activeTab === 'seo' && (
+          <SeoSearchConsoleTab
+            token={token}
             onFeedback={setFeedbackMsg}
             onError={setErrorMsg}
           />

@@ -21,9 +21,9 @@ import {
   DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   isThemeFieldOverridden,
   OFFWHITE_EMERALD_GOLD_THEME_PRESET,
-  THEME_FONT_OPTIONS,
   type ThemeStringField,
 } from '../lib/themeAndBuilder.ts';
+import {FontPickerWithPreview} from './admin/FontPickerWithPreview.tsx';
 
 interface ThemeColorsAdminEditorProps {
   activeTheme: ThemeTypographyAndColorConfig;
@@ -1399,20 +1399,20 @@ export function ThemeColorsAdminEditor({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
             <p className="font-semibold text-[#7A241D]">H1 Main Hero &amp; Product Detail Headings</p>
-            <select
+            <FontPickerWithPreview
               value={activeTheme.h1Font}
-              onChange={(e) => onUpdateTheme({...activeTheme, h1Font: e.target.value})}
-              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-            >
-              {THEME_FONT_OPTIONS.map((f) => (
-                <option key={f.name} value={f.name}>
-                  {f.name} ({f.category})
-                </option>
-              ))}
-            </select>
+              onChange={(nextFont) => onUpdateTheme({...activeTheme, h1Font: nextFont})}
+              bold={Boolean(activeTheme.h1Bold)}
+              onToggleBold={(nextBold) => onUpdateTheme({...activeTheme, h1Bold: nextBold})}
+              italic={Boolean(activeTheme.h1Italic)}
+              onToggleItalic={(nextItalic) => onUpdateTheme({...activeTheme, h1Italic: nextItalic})}
+              previewColor={activeTheme.h1Color}
+              previewSizePx={activeTheme.h1SizePx}
+              ariaLabel="H1 font family"
+            />
             <div className="flex items-center gap-2">
               <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
                 <span>Color</span>
@@ -1439,19 +1439,19 @@ export function ThemeColorsAdminEditor({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
             <p className="font-semibold text-[#7A241D]">H2 Section &amp; Category Banner Headings</p>
-            <select
+            <FontPickerWithPreview
               value={activeTheme.h2Font}
-              onChange={(e) => onUpdateTheme({...activeTheme, h2Font: e.target.value})}
-              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-            >
-              {THEME_FONT_OPTIONS.map((f) => (
-                <option key={f.name} value={f.name}>
-                  {f.name} ({f.category})
-                </option>
-              ))}
-            </select>
+              onChange={(nextFont) => onUpdateTheme({...activeTheme, h2Font: nextFont})}
+              bold={Boolean(activeTheme.h2Bold)}
+              onToggleBold={(nextBold) => onUpdateTheme({...activeTheme, h2Bold: nextBold})}
+              italic={Boolean(activeTheme.h2Italic)}
+              onToggleItalic={(nextItalic) => onUpdateTheme({...activeTheme, h2Italic: nextItalic})}
+              previewColor={activeTheme.h2Color}
+              previewSizePx={activeTheme.h2SizePx}
+              ariaLabel="H2 font family"
+            />
             <div className="flex items-center gap-2">
               <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
                 <span>Color</span>
@@ -1478,19 +1478,19 @@ export function ThemeColorsAdminEditor({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#E4D9C8] space-y-2.5">
             <p className="font-semibold text-[#7A241D]">Paragraph &amp; Body Copy</p>
-            <select
+            <FontPickerWithPreview
               value={activeTheme.bodyFont}
-              onChange={(e) => onUpdateTheme({...activeTheme, bodyFont: e.target.value})}
-              className="w-full px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white"
-            >
-              {THEME_FONT_OPTIONS.map((f) => (
-                <option key={f.name} value={f.name}>
-                  {f.name} ({f.category})
-                </option>
-              ))}
-            </select>
+              onChange={(nextFont) => onUpdateTheme({...activeTheme, bodyFont: nextFont})}
+              bold={Boolean(activeTheme.bodyBold)}
+              onToggleBold={(nextBold) => onUpdateTheme({...activeTheme, bodyBold: nextBold})}
+              italic={Boolean(activeTheme.bodyItalic)}
+              onToggleItalic={(nextItalic) => onUpdateTheme({...activeTheme, bodyItalic: nextItalic})}
+              previewColor={activeTheme.bodyColor}
+              previewSizePx={activeTheme.bodySizePx}
+              ariaLabel="Body font family"
+            />
             <div className="flex items-center gap-2">
               <label className="flex-1 flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E4D9C8]">
                 <span>Color</span>

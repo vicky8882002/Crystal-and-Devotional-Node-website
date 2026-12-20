@@ -993,12 +993,18 @@ export interface ThemeTypographyAndColorConfig {
   h1Font: string;
   h1Color: string;
   h1SizePx: number;
+  h1Bold?: boolean;
+  h1Italic?: boolean;
   h2Font: string;
   h2Color: string;
   h2SizePx: number;
+  h2Bold?: boolean;
+  h2Italic?: boolean;
   bodyFont: string;
   bodyColor: string;
   bodySizePx: number;
+  bodyBold?: boolean;
+  bodyItalic?: boolean;
   // Override Controls
   overrideAllColors?: boolean;
   lockOverridesOnThemeShift?: boolean;
@@ -2145,6 +2151,7 @@ export interface StoreSettings {
   websiteName: string;
   websiteTagline: string;
   siteUrl?: string;
+  seo?: SeoSuiteConfig;
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number; // 1..100
   sideMenuStyleId?: number; // 1..100
@@ -2689,3 +2696,117 @@ export function slugify(input: string): string {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-');
 }
+
+export interface SeoSuiteConfig {
+  defaultMetaTitle?: string;
+  defaultMetaDescription?: string;
+  defaultKeywords?: string;
+  ogImageUrl?: string;
+  twitterHandle?: string;
+  organizationName?: string;
+  organizationLogoUrl?: string;
+  googleVerification?: string;
+  bingVerification?: string;
+  yahooVerification?: string;
+  yandexVerification?: string;
+  autoSubmitNewLinks?: boolean;
+  indexNowKey?: string;
+  indexNowEndpoints?: {
+    bing: boolean;
+    yandex: boolean;
+    indexNowOrg: boolean;
+  };
+  autoRepairBrokenLinks?: boolean;
+  autoRemoveBrokenLinks24h?: boolean;
+  robotsCustomRules?: string;
+  robotsAllowAiCrawlers?: boolean;
+  enableStructuredData?: boolean;
+  enableHreflang?: boolean;
+  lastSitemapGeneratedAt?: string;
+  lastRobotsGeneratedAt?: string;
+  lastBrokenLinkScanAt?: string;
+  lastAutoCleanAt?: string;
+}
+
+export interface SeoSubmissionEngineResult {
+  engine: string;
+  status: number | null;
+  ok: boolean;
+  detail: string;
+}
+
+export interface SeoSubmissionLog {
+  id: string;
+  url: string;
+  urlCount: number;
+  action: 'new' | 'update' | 'delete' | 'manual_batch' | 'sitemap_ping';
+  engines: SeoSubmissionEngineResult[];
+  createdAt: string;
+}
+
+export interface BrokenLinkIssue {
+  id: string;
+  url: string;
+  sourceType:
+    | 'menu'
+    | 'submenu'
+    | 'category'
+    | 'product_image'
+    | 'product_gallery'
+    | 'product_desc_link'
+    | 'page_content_link'
+    | 'product_external'
+    | 'cms_image';
+  sourceId: string;
+  sourceLabel: string;
+  reason: string;
+  statusCode: number | null;
+  severity: 'critical' | 'warning';
+  suggestedRepair?: string | null;
+  firstDetectedAt: string;
+  lastCheckedAt: string;
+  status: 'broken' | 'repaired' | 'removed';
+}
+
+export interface SeoAuditChecklistItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  severity: 'high' | 'medium' | 'low';
+  recommendation: string;
+  engines: Array<'Google' | 'Bing' | 'Yahoo' | 'Yandex'>;
+}
+
+export interface SeoAuditReport {
+  generatedAt: string;
+  baseUrl: string;
+  overallScore: number;
+  engineScores: {
+    google: number;
+    bing: number;
+    yahoo: number;
+    yandex: number;
+  };
+  counts: {
+    sitemapUrls: number;
+    publishedProducts: number;
+    publishedPages: number;
+    activeBrokenLinks: number;
+    repairedLinksTotal: number;
+    removedLinksTotal: number;
+    totalSubmissions: number;
+  };
+  checklist: SeoAuditChecklistItem[];
+  productIssues: Array<{
+    productId: string;
+    name: string;
+    slug: string;
+    score: number;
+    issues: string[];
+  }>;
+  lastSitemapGeneratedAt: string | null;
+  lastRobotsGeneratedAt: string | null;
+  lastBrokenLinkScanAt: string | null;
+  lastAutoCleanAt: string | null;
+}
+

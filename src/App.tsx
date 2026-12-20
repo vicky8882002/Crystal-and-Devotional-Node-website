@@ -79,6 +79,7 @@ import {
   type ProductPageColorOverrideConfig,
   type ReviewsSettingsConfig,
   type SavedSizeChartEntry,
+  type SeoSuiteConfig,
   type ShippingMethodOption,
   type ShiprocketConfig,
   type StorefrontFeaturesConfig,
@@ -98,6 +99,7 @@ import {
   DEFAULT_TYPOGRAPHY_SIZES_CONFIG,
   DEFAULT_UPI_DIRECT_CONFIG,
   ensureContrastText,
+  ensureGoogleFontsLoaded,
   isHexColorDark,
   isThemeFieldOverridden,
   resolveEffectiveColor,
@@ -444,6 +446,8 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeTypographyAndColorConfig>(DEFAULT_THEME_CONFIG);
   const [products, setProducts] = useState<Product[]>([]);
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
+  const [seoConfig, setSeoConfig] = useState<SeoSuiteConfig>({});
+  const [siteUrl, setSiteUrl] = useState<string>('');
   const [menuItems, setMenuItems] = useState<MenuItemConfig[]>(FALLBACK_MENU_ITEMS);
   const [supportEmail, setSupportEmail] = useState<string>('orders@advityasanatani.in');
   const [supportPhone, setSupportPhone] = useState<string>('');
@@ -543,6 +547,22 @@ export default function App() {
     if (ogTitle) ogTitle.setAttribute('content', titleStr);
   }, [websiteName, websiteTagline]);
 
+  useEffect(() => {
+    ensureGoogleFontsLoaded([
+      theme.h1Font,
+      theme.h2Font,
+      theme.bodyFont,
+      homepage.brandLogoStyle?.titleFont,
+      homepage.brandLogoStyle?.subtextFont,
+    ]);
+  }, [
+    theme.h1Font,
+    theme.h2Font,
+    theme.bodyFont,
+    homepage.brandLogoStyle?.titleFont,
+    homepage.brandLogoStyle?.subtextFont,
+  ]);
+
   const loadStoreData = useCallback(async () => {
     try {
       const cb = Date.now();
@@ -556,6 +576,8 @@ export default function App() {
       }
       if (cfgRes.ok) {
         const cfg = (await cfgRes.json()) as {
+          siteUrl?: string;
+          seo?: SeoSuiteConfig;
           websiteName?: string;
           websiteTagline?: string;
           headerPreset?: EcommerceMenuPresetId;
@@ -614,6 +636,12 @@ export default function App() {
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
         };
+        if (typeof cfg.siteUrl === 'string') {
+          setSiteUrl(cfg.siteUrl);
+        }
+        if (cfg.seo && typeof cfg.seo === 'object') {
+          setSeoConfig(cfg.seo);
+        }
         if (typeof cfg.websiteName === 'string' && cfg.websiteName.trim()) {
           setWebsiteName(cfg.websiteName);
         }
@@ -1105,6 +1133,180 @@ export default function App() {
     ? products.filter((p) => p.id !== selectedProduct.id)
     : [];
 
+  // Dynamic SEO, Verification Meta Tags (Google/Bing/Yahoo/Yandex), Canonical, Hreflang & JSON-LD
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const setMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!content) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+    const setLink = (rel: string, href: string, hreflang?: string) => {
+      const sel = hreflang
+        ? `link[rel="${rel}"][hreflang="${hreflang}"]`
+        : `link[rel="${rel}"]:not([hreflang])`;
+      let el = document.querySelector(sel) as HTMLLinkElement | null;
+      if (!href) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('link');
+        el.rel = rel;
+        if (hreflang) el.hreflang = hreflang;
+        document.head.appendChild(el);
+      }
+      el.href = href;
+    };
+
+    const origin = (siteUrl || window.location.origin).replace(/\/+$/, '');
+    const canonicalUrl = `${origin}${window.location.pathname}`;
+    const defaultTitle =
+      seoConfig.defaultMetaTitle?.trim() ||
+      (websiteTagline.trim() ? `${websiteName} — ${websiteTagline.trim()}` : websiteName);
+    const defaultDesc =
+      seoConfig.defaultMetaDescription?.trim() ||
+      'Handcrafted spiritual brass idols, lab-certified Nepali Rudraksha beads, and sacred temple artifacts.';
+
+    let pageTitle = defaultTitle;
+    let pageDesc = defaultDesc;
+    let ogImg = seoConfig.ogImageUrl?.trim() || '';
+
+    if (activePage === 'product' && selectedProduct) {
+      pageTitle = selectedProduct.seoMetaTitle?.trim() || `${selectedProduct.name} | ${websiteName}`;
+      pageDesc =
+        selectedProduct.seoMetaDescription?.trim() ||
+        selectedProduct.shortDescription?.trim() ||
+        defaultDesc;
+      ogImg = selectedProduct.imageUrl || ogImg;
+    } else if (activePage === 'category') {
+      const catObj = homepage.categories.find((c) => c.slug === activeCategorySlug);
+      if (catObj) {
+        pageTitle = `${catObj.name} | ${websiteName}`;
+        pageDesc = catObj.subtitle?.trim() || defaultDesc;
+        ogImg = catObj.imageUrl || ogImg;
+      }
+    }
+
+    const absImg =
+      ogImg && /^https?:\/\//i.test(ogImg)
+        ? ogImg
+        : ogImg
+          ? `${origin}${ogImg.startsWith('/') ? '' : '/'}${ogImg}`
+          : '';
+
+    document.title = pageTitle;
+    setMeta('name', 'description', pageDesc);
+    setMeta('name', 'keywords', seoConfig.defaultKeywords || '');
+    setMeta('property', 'og:title', pageTitle);
+    setMeta('property', 'og:description', pageDesc);
+    setMeta('property', 'og:url', canonicalUrl);
+    setMeta('property', 'og:site_name', seoConfig.organizationName || websiteName);
+    setMeta('property', 'og:type', activePage === 'product' ? 'product' : 'website');
+    setMeta('property', 'og:image', absImg);
+    setMeta('name', 'twitter:title', pageTitle);
+    setMeta('name', 'twitter:description', pageDesc);
+    setMeta('name', 'twitter:image', absImg);
+    setMeta('name', 'twitter:site', seoConfig.twitterHandle || '');
+
+    // Search Engine Ownership Verification Meta Tags
+    setMeta('name', 'google-site-verification', seoConfig.googleVerification || '');
+    setMeta('name', 'msvalidate.01', seoConfig.bingVerification || '');
+    setMeta('name', 'y_key', seoConfig.yahooVerification || '');
+    setMeta('name', 'yandex-verification', seoConfig.yandexVerification || '');
+
+    setLink('canonical', canonicalUrl);
+    if (seoConfig.enableHreflang !== false) {
+      setLink('alternate', canonicalUrl, 'en');
+      setLink('alternate', canonicalUrl, 'hi');
+      setLink('alternate', canonicalUrl, 'x-default');
+    }
+
+    // Dynamic Schema.org JSON-LD Structured Data
+    const existingScript = document.getElementById('dynamic-seo-jsonld');
+    if (seoConfig.enableStructuredData === false) {
+      if (existingScript) existingScript.remove();
+      return;
+    }
+
+    const graphs: Record<string, unknown>[] = [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: seoConfig.organizationName || websiteName,
+        url: origin,
+        ...(seoConfig.organizationLogoUrl || absImg
+          ? {logo: seoConfig.organizationLogoUrl || absImg}
+          : {}),
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: websiteName,
+        url: origin,
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${origin}/category/all?search={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      },
+    ];
+
+    if (activePage === 'product' && selectedProduct) {
+      graphs.push({
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: selectedProduct.name,
+        description: pageDesc,
+        sku: selectedProduct.sku,
+        image: absImg ? [absImg] : undefined,
+        category: selectedProduct.category,
+        brand: {'@type': 'Brand', name: websiteName},
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'INR',
+          price: selectedProduct.salePrice || selectedProduct.regularPrice,
+          availability:
+            selectedProduct.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+        },
+      });
+      graphs.push({
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {'@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/`},
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: selectedProduct.category,
+            item: `${origin}/category/${selectedProduct.category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          },
+          {'@type': 'ListItem', position: 3, name: selectedProduct.name, item: canonicalUrl},
+        ],
+      });
+    }
+
+    let scriptEl = existingScript as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.type = 'application/ld+json';
+      scriptEl.id = 'dynamic-seo-jsonld';
+      document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = JSON.stringify(graphs);
+  }, [activePage, activeCategorySlug, selectedProduct, websiteName, websiteTagline, seoConfig, siteUrl, homepage.categories]);
+
   const navbarRoute: ActiveRoute =
     activePage === 'category'
       ? {page: 'category', slug: activeCategorySlug}
@@ -1193,12 +1395,18 @@ export default function App() {
           '--theme-h1-font': resolveFontStack(theme.h1Font, "'Cormorant Garamond', serif"),
           '--theme-h1-color': theme.h1Color,
           '--theme-h1-size': `${typographySizes.h1SizePx || theme.h1SizePx || 44}px`,
+          ...(theme.h1Bold !== undefined ? {'--theme-h1-weight': theme.h1Bold ? '700' : '400'} : {}),
+          ...(theme.h1Italic !== undefined ? {'--theme-h1-style': theme.h1Italic ? 'italic' : 'normal'} : {}),
           '--theme-h2-font': resolveFontStack(theme.h2Font, "'Cormorant Garamond', serif"),
           '--theme-h2-color': theme.h2Color,
           '--theme-h2-size': `${typographySizes.h2SizePx || theme.h2SizePx || 30}px`,
+          ...(theme.h2Bold !== undefined ? {'--theme-h2-weight': theme.h2Bold ? '700' : '400'} : {}),
+          ...(theme.h2Italic !== undefined ? {'--theme-h2-style': theme.h2Italic ? 'italic' : 'normal'} : {}),
           '--theme-body-font': resolveFontStack(theme.bodyFont, "'Plus Jakarta Sans', sans-serif"),
           '--theme-body-color': theme.bodyColor,
           '--theme-body-size': `${typographySizes.bodySizePx || theme.bodySizePx || 15}px`,
+          ...(theme.bodyBold !== undefined ? {'--theme-body-weight': theme.bodyBold ? '700' : '400'} : {}),
+          ...(theme.bodyItalic !== undefined ? {'--theme-body-style': theme.bodyItalic ? 'italic' : 'normal'} : {}),
           '--typo-category-title-size': `${typographySizes.categoryTitleSizePx || 22}px`,
           '--typo-category-subtitle-size': `${typographySizes.categorySubtitleSizePx || 13}px`,
           '--typo-product-title-size': `${typographySizes.productTitleSizePx || 18}px`,
