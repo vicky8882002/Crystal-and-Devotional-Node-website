@@ -7,6 +7,7 @@ import {
   Download,
   FileJson,
   FileSpreadsheet,
+  GitMerge,
   HardDrive,
   Layers,
   RefreshCw,
@@ -69,11 +70,66 @@ interface BackupInspectSummary {
   };
 }
 
+export type BackupRestoreStrategy = 'restore_missing' | 'merge' | 'replace_full';
+
+interface BackupDiffRecordEntry {
+  itemKey: string;
+  collection: string;
+  section: BackupRestoreSectionKey;
+  id: string;
+  label: string;
+  subtitle: string;
+  status: 'deleted_in_live' | 'modified' | 'unchanged';
+  changedFields?: string[];
+  liveSummary?: string;
+  backupSummary?: string;
+}
+
+interface BackupDiffSettingEntry {
+  itemKey: string;
+  section: BackupRestoreSectionKey;
+  settingKey: string;
+  label: string;
+  status: 'missing_in_live' | 'modified' | 'unchanged';
+  liveSummary?: string;
+  backupSummary?: string;
+}
+
+interface BackupDiffNestedEntry {
+  itemKey: string;
+  kind: 'category' | 'menu_item';
+  section: BackupRestoreSectionKey;
+  id: string;
+  label: string;
+  status: 'deleted_in_live' | 'modified' | 'unchanged';
+}
+
+interface BackupDiffSectionSummary {
+  section: BackupRestoreSectionKey;
+  deletedInLive: number;
+  modified: number;
+  liveOnly: number;
+  unchanged: number;
+}
+
+interface BackupDiffReport {
+  hasDifferences: boolean;
+  totalDeletedInLive: number;
+  totalModified: number;
+  totalLiveOnly: number;
+  totalUnchanged: number;
+  sections: BackupDiffSectionSummary[];
+  records: BackupDiffRecordEntry[];
+  settings: BackupDiffSettingEntry[];
+  nestedItems: BackupDiffNestedEntry[];
+}
+
 interface PendingRestoreSession {
   filename: string;
   format: 'json' | 'csv';
   content: string;
   summary: BackupInspectSummary;
+  diff?: BackupDiffReport;
 }
 
 export interface ReplicationTargetForm {
@@ -454,6 +510,9 @@ export function DatabaseSyncAndBackupPanel({
   const [inspecting, setInspecting] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<PendingRestoreSession | null>(null);
   const [selectedSections, setSelectedSections] = useState<BackupRestoreSectionKey[]>([]);
+  const [restoreStrategy, setRestoreStrategy] = useState<BackupRestoreStrategy>('restore_missing');
+  const [selectedDiffItemKeys, setSelectedDiffItemKeys] = useState<string[]>([]);
+  const [diffFilterTab, setDiffFilterTab] = useState<'all' | 'deleted' | 'modified'>('all');
   const [restoring, setRestoring] = useState(false);
 
   const [activeHostingTab, setActiveHostingTab] = useState<HostingGuideId>(() => {
@@ -781,9 +840,31 @@ export function DatabaseSyncAndBackupPanel({
         return;
       }
       const summary = data.summary as BackupInspectSummary;
-      setPendingRestore({filename, format, content, summary});
-      // Default to selecting all sections found in the uploaded file; user can uncheck any parts
+      const diff = data.diff as BackupDiffReport | undefined;
+      setPendingRestore({filename, format, content, summary, diff});
       setSelectedSections(summary.availableSections);
+      setDiffFilterTab('all');
+
+      if (diff) {
+        const missingKeys = [
+          ...diff.records.filter((r) => r.status === 'deleted_in_live').map((r) => r.itemKey),
+          ...diff.settings.filter((s) => s.status === 'missing_in_live').map((s) => s.itemKey),
+          ...diff.nestedItems.filter((n) => n.status === 'deleted_in_live').map((n) => n.itemKey),
+        ];
+        if (missingKeys.length > 0) {
+          setRestoreStrategy('restore_missing');
+          setSelectedDiffItemKeys(missingKeys);
+        } else if (diff.totalModified > 0) {
+          setRestoreStrategy('merge');
+          setSelectedDiffItemKeys([]);
+        } else {
+          setRestoreStrategy('restore_missing');
+          setSelectedDiffItemKeys([]);
+        }
+      } else {
+        setRestoreStrategy('replace_full');
+        setSelectedDiffItemKeys([]);
+      }
     } catch {
       onError('Failed to analyze backup file.');
     } finally {
@@ -831,8 +912,35 @@ export function DatabaseSyncAndBackupPanel({
     );
   }
 
+  function toggleDiffItemKey(key: string) {
+    setSelectedDiffItemKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  }
+
+  function getMissingDiffKeys(diff?: BackupDiffReport): string[] {
+    if (!diff) return [];
+    return [
+      ...diff.records.filter((r) => r.status === 'deleted_in_live').map((r) => r.itemKey),
+      ...diff.settings.filter((s) => s.status === 'missing_in_live').map((s) => s.itemKey),
+      ...diff.nestedItems.filter((n) => n.status === 'deleted_in_live').map((n) => n.itemKey),
+    ];
+  }
+
+  function getModifiedDiffKeys(diff?: BackupDiffReport): string[] {
+    if (!diff) return [];
+    return [
+      ...diff.records.filter((r) => r.status === 'modified').map((r) => r.itemKey),
+      ...diff.settings.filter((s) => s.status === 'modified').map((s) => s.itemKey),
+      ...diff.nestedItems.filter((n) => n.status === 'modified').map((n) => n.itemKey),
+    ];
+  }
+
   async function handleConfirmSelectiveRestore() {
-    if (!pendingRestore || selectedSections.length === 0) return;
+    if (!pendingRestore) return;
+    if (restoreStrategy === 'replace_full' && selectedSections.length === 0) return;
+    if (restoreStrategy !== 'replace_full' && selectedDiffItemKeys.length === 0) return;
+
     setRestoring(true);
     onError('');
     try {
@@ -845,7 +953,10 @@ export function DatabaseSyncAndBackupPanel({
         body: JSON.stringify({
           format: pendingRestore.format,
           content: pendingRestore.content,
+          restoreStrategy,
           sections: selectedSections,
+          selectedItemKeys:
+            restoreStrategy === 'replace_full' ? undefined : selectedDiffItemKeys,
         }),
       });
       const data = await res.json();
@@ -856,15 +967,27 @@ export function DatabaseSyncAndBackupPanel({
       if (data.status) setStatus(data.status as DatabaseStatusPayload);
       else await loadDbStatus();
 
-      const restoredNames = (data.appliedSections as string[] | undefined)?.join(', ') || 'selected sections';
-      onFeedback(
-        `Pre-restore safety backup (${data.safetyBackup?.jsonFile}) created! Restored [${restoredNames}] (${data.websiteName}).`,
-      );
+      if (restoreStrategy === 'restore_missing') {
+        onFeedback(
+          `Safety backup (${data.safetyBackup?.jsonFile}) created! Restored ${data.restoredMissingCount || 0} deleted/missing record(s) without modifying any existing live data (${data.preservedLiveOnlyCount || 0} newer live record(s) kept intact).`,
+        );
+      } else if (restoreStrategy === 'merge') {
+        onFeedback(
+          `Safety backup (${data.safetyBackup?.jsonFile}) created! Merged backup differences: restored ${data.restoredMissingCount || 0} deleted record(s), updated ${data.mergedModifiedCount || 0} modified item(s), and preserved ${data.preservedLiveOnlyCount || 0} live-only record(s).`,
+        );
+      } else {
+        const restoredNames =
+          (data.appliedSections as string[] | undefined)?.join(', ') || 'selected sections';
+        onFeedback(
+          `Pre-restore safety backup (${data.safetyBackup?.jsonFile}) created! Replaced [${restoredNames}] (${data.websiteName}).`,
+        );
+      }
       setPendingRestore(null);
       setSelectedSections([]);
+      setSelectedDiffItemKeys([]);
       onDataRestored?.();
     } catch {
-      onError('Selective restore request failed.');
+      onError('Restore request failed.');
     } finally {
       setRestoring(false);
     }
@@ -1540,178 +1663,519 @@ export function DatabaseSyncAndBackupPanel({
           </label>
         </div>
 
-        {/* Post-Import Selective Restore Picker */}
-        {pendingRestore && (
-          <div className="border-2 border-[#7A241D] rounded-xl bg-[#FDFBF7] p-5 space-y-4 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E4D9C8] pb-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#7A241D]" />
-                  <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
-                    Backup Loaded: Choose Which Parts to Restore
-                  </h3>
-                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-[#EFE6D8] text-[#7A241D] font-mono-tabular">
-                    {pendingRestore.format}
-                  </span>
+        {/* Post-Import Live Comparison, Merge & Selective Restore Picker */}
+        {pendingRestore && (() => {
+          const diff = pendingRestore.diff;
+          const missingKeys = getMissingDiffKeys(diff);
+          const modifiedKeys = getModifiedDiffKeys(diff);
+          const diffEntries = diff
+            ? [
+                ...diff.records
+                  .filter((r) => r.status !== 'unchanged')
+                  .map((r) => ({
+                    itemKey: r.itemKey,
+                    group: r.collection,
+                    section: r.section,
+                    label: r.label,
+                    subtitle: r.subtitle,
+                    isMissing: r.status === 'deleted_in_live',
+                    liveSummary: r.liveSummary,
+                    backupSummary: r.backupSummary,
+                  })),
+                ...diff.settings
+                  .filter((s) => s.status !== 'unchanged')
+                  .map((s) => ({
+                    itemKey: s.itemKey,
+                    group: 'setting',
+                    section: s.section,
+                    label: s.label,
+                    subtitle: s.settingKey,
+                    isMissing: s.status === 'missing_in_live',
+                    liveSummary: s.liveSummary,
+                    backupSummary: s.backupSummary,
+                  })),
+                ...diff.nestedItems
+                  .filter((n) => n.status !== 'unchanged')
+                  .map((n) => ({
+                    itemKey: n.itemKey,
+                    group: n.kind === 'category' ? 'category' : 'menu',
+                    section: n.section,
+                    label: n.label,
+                    subtitle: n.id,
+                    isMissing: n.status === 'deleted_in_live',
+                    liveSummary: n.status === 'deleted_in_live' ? '(Deleted / Not in live DB)' : 'Different in live DB',
+                    backupSummary: n.status === 'deleted_in_live' ? 'Available to restore' : 'Backup version available',
+                  })),
+              ]
+            : [];
+          const visibleDiffEntries = diffEntries.filter((e) => {
+            if (restoreStrategy === 'restore_missing' && !e.isMissing) return false;
+            if (diffFilterTab === 'deleted') return e.isMissing;
+            if (diffFilterTab === 'modified') return !e.isMissing;
+            return true;
+          });
+          const confirmDisabled =
+            restoring ||
+            (restoreStrategy === 'replace_full'
+              ? selectedSections.length === 0
+              : selectedDiffItemKeys.length === 0);
+
+          return (
+            <div className="border-2 border-[#7A241D] rounded-xl bg-[#FDFBF7] p-5 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E4D9C8] pb-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <GitMerge className="w-4 h-4 text-[#7A241D]" />
+                    <h3 className="font-display text-lg font-semibold text-[#1F1A16]">
+                      Live Database Comparison &amp; Restore Options
+                    </h3>
+                    <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-[#EFE6D8] text-[#7A241D] font-mono-tabular">
+                      {pendingRestore.format}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#6B5E52]">
+                    Backup: <strong className="text-[#1F1A16]">{pendingRestore.filename}</strong>
+                    {pendingRestore.summary.websiteName
+                      ? ` · Store: "${pendingRestore.summary.websiteName}"`
+                      : ''}
+                    {pendingRestore.summary.exportedAt
+                      ? ` · Exported: ${new Date(pendingRestore.summary.exportedAt).toLocaleString()}`
+                      : ''}
+                  </p>
                 </div>
-                <p className="text-xs text-[#6B5E52]">
-                  File: <strong className="text-[#1F1A16]">{pendingRestore.filename}</strong>
-                  {pendingRestore.summary.websiteName
-                    ? ` · Store: "${pendingRestore.summary.websiteName}"`
-                    : ''}
-                  {pendingRestore.summary.exportedAt
-                    ? ` · Exported: ${new Date(pendingRestore.summary.exportedAt).toLocaleString()}`
-                    : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingRestore(null);
-                  setSelectedSections([]);
-                }}
-                aria-label="Cancel restore inspection"
-                className="p-1.5 rounded border border-[#E4D9C8] bg-white hover:bg-[#FAF7F2] text-[#6B5E52] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Quick Presets */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setSelectedSections(pendingRestore.summary.availableSections)}
-                className="px-3 py-1.5 rounded border border-[#7A241D] bg-[#7A241D] text-white font-semibold cursor-pointer"
-              >
-                Restore Whole Website Together ({pendingRestore.summary.availableSections.length} Parts)
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSections(
-                    pendingRestore.summary.availableSections.filter((s) =>
-                      ['settings_core', 'theme_design', 'homepage_cms', 'navigation_menu'].includes(s),
-                    ),
-                  )
-                }
-                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
-              >
-                Settings + Theme + CMS Only
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSections(
-                    pendingRestore.summary.availableSections.filter((s) => s === 'theme_design'),
-                  )
-                }
-                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
-              >
-                Only Theme &amp; Colors
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSections(
-                    pendingRestore.summary.availableSections.filter((s) => s === 'products'),
-                  )
-                }
-                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
-              >
-                Only Products
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSections(
-                    pendingRestore.summary.availableSections.filter((s) => s === 'pages'),
-                  )
-                }
-                className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
-              >
-                Only Pages
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedSections([])}
-                className="px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer ml-auto"
-              >
-                Clear All
-              </button>
-            </div>
-
-            {/* Individual Granular Checkboxes */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {RESTORE_SECTION_META.map((sec) => {
-                const available = pendingRestore.summary.availableSections.includes(sec.key);
-                const checked = selectedSections.includes(sec.key);
-                return (
-                  <label
-                    key={sec.key}
-                    className={`flex items-start gap-3 p-3 rounded-lg border transition-colors ${
-                      !available
-                        ? 'opacity-45 bg-[#F7F4EF] border-[#E4D9C8] cursor-not-allowed'
-                        : checked
-                          ? 'bg-white border-[#7A241D] cursor-pointer shadow-2xs'
-                          : 'bg-white border-[#E4D9C8] hover:border-[#B58938] cursor-pointer'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={!available || restoring}
-                      checked={checked}
-                      onChange={() => toggleSectionSelection(sec.key)}
-                      className="mt-0.5 accent-[#7A241D]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#1F1A16]">{sec.title}</span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D] shrink-0 font-mono-tabular">
-                          {available
-                            ? sec.getCountLabel(pendingRestore.summary.counts)
-                            : 'Not in file'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#6B5E52] mt-0.5">{sec.description}</p>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]">
-              <p className="text-[11px] text-[#5D4B3B]">
-                An automatic <code className="font-mono-tabular">pre-restore</code> safety backup will be created before applying these {selectedSections.length} selected section(s).
-              </p>
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setPendingRestore(null);
                     setSelectedSections([]);
+                    setSelectedDiffItemKeys([]);
                   }}
-                  className="px-3.5 py-2 text-xs font-semibold rounded border border-[#CDBEAA] bg-white hover:bg-[#FAF7F2] text-[#1F1A16] cursor-pointer"
+                  aria-label="Cancel restore inspection"
+                  className="p-1.5 rounded border border-[#E4D9C8] bg-white hover:bg-[#FAF7F2] text-[#6B5E52] cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={restoring || selectedSections.length === 0}
-                  onClick={() => void handleConfirmSelectiveRestore()}
-                  className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded bg-[#2E6F40] hover:bg-[#235631] disabled:opacity-45 text-white cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>
-                    {restoring
-                      ? 'Restoring Selected Parts...'
-                      : `Confirm & Restore ${selectedSections.length} Selected Part(s)`}
-                  </span>
+                  <X className="w-4 h-4" />
                 </button>
               </div>
+
+              {/* Comparison Summary Counters */}
+              {diff && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+                  <div className="p-3 rounded-lg bg-[#EDF7F0] border border-[#A7D7B5]">
+                    <p className="text-[10px] font-bold uppercase text-[#2E6F40]">Deleted / Missing in Live</p>
+                    <p className="text-xl font-bold text-[#1F4E2D] font-mono-tabular mt-0.5">
+                      {diff.totalDeletedInLive}
+                    </p>
+                    <p className="text-[10px] text-[#2E6F40]">Safe to recover without overwrites</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#FFF9ED] border border-[#E7C686]">
+                    <p className="text-[10px] font-bold uppercase text-[#8A5A00]">Different / Modified</p>
+                    <p className="text-xl font-bold text-[#5E4313] font-mono-tabular mt-0.5">
+                      {diff.totalModified}
+                    </p>
+                    <p className="text-[10px] text-[#8A5A00]">Compare before merging</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#EEF5FC] border border-[#B8D4EE]">
+                    <p className="text-[10px] font-bold uppercase text-[#1E5485]">Newer in Live Only</p>
+                    <p className="text-xl font-bold text-[#153E63] font-mono-tabular mt-0.5">
+                      {diff.totalLiveOnly}
+                    </p>
+                    <p className="text-[10px] text-[#1E5485]">Preserved in Merge / Missing mode</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-white border border-[#E4D9C8]">
+                    <p className="text-[10px] font-bold uppercase text-[#6B5E52]">Unchanged</p>
+                    <p className="text-xl font-bold text-[#1F1A16] font-mono-tabular mt-0.5">
+                      {diff.totalUnchanged}
+                    </p>
+                    <p className="text-[10px] text-[#6B5E52]">Already identical in live DB</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Strategy Choice: Restore Missing Only vs Merge Differences vs Full Replace */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-[#1F1A16]">
+                  How would you like to restore this backup into your live website?
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRestoreStrategy('restore_missing');
+                      setSelectedDiffItemKeys(missingKeys);
+                      setDiffFilterTab('deleted');
+                    }}
+                    className={`text-left p-3.5 rounded-lg border-2 cursor-pointer transition-colors ${
+                      restoreStrategy === 'restore_missing'
+                        ? 'bg-[#EDF7F0] border-[#2E6F40]'
+                        : 'bg-white border-[#E4D9C8] hover:border-[#2E6F40]/50'
+                    }`}
+                  >
+                    <p className="font-bold text-[#1F1A16] flex items-center justify-between gap-2">
+                      <span>Restore Deleted / Missing Only</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#2E6F40] text-white">
+                        Safest
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#4A3F35] mt-1">
+                      Only inserts records missing from your live website ({missingKeys.length} found). Existing live records and queries stay untouched.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRestoreStrategy('merge');
+                      setSelectedDiffItemKeys([...missingKeys]);
+                      setDiffFilterTab('all');
+                    }}
+                    className={`text-left p-3.5 rounded-lg border-2 cursor-pointer transition-colors ${
+                      restoreStrategy === 'merge'
+                        ? 'bg-[#FFF9ED] border-[#B58938]'
+                        : 'bg-white border-[#E4D9C8] hover:border-[#B58938]/50'
+                    }`}
+                  >
+                    <p className="font-bold text-[#1F1A16] flex items-center justify-between gap-2">
+                      <span>Compare &amp; Merge Differences</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#B58938] text-white">
+                        Smart Merge
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#4A3F35] mt-1">
+                      Keeps all newer live records, restores selected deleted items, and merges only the modified items/settings you check below.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRestoreStrategy('replace_full')}
+                    className={`text-left p-3.5 rounded-lg border-2 cursor-pointer transition-colors ${
+                      restoreStrategy === 'replace_full'
+                        ? 'bg-[#FDF2F2] border-[#7A241D]'
+                        : 'bg-white border-[#E4D9C8] hover:border-[#7A241D]/50'
+                    }`}
+                  >
+                    <p className="font-bold text-[#1F1A16] flex items-center justify-between gap-2">
+                      <span>Restore Complete Database</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[#7A241D] text-white">
+                        Overwrite
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#4A3F35] mt-1">
+                      Replaces the entire selected section(s) from this backup file. Use only if you want a full rollback.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Diff Record & Setting Picker for Restore Deleted / Merge Modes */}
+              {restoreStrategy !== 'replace_full' ? (
+                <div className="bg-white border border-[#E4D9C8] rounded-lg overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-[#FAF7F2] border-b border-[#E4D9C8] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {restoreStrategy === 'merge' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setDiffFilterTab('all')}
+                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                              diffFilterTab === 'all'
+                                ? 'bg-[#1F1A16] text-white'
+                                : 'bg-white border border-[#E4D9C8] text-[#4A3F35]'
+                            }`}
+                          >
+                            All Differences ({diffEntries.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiffFilterTab('deleted')}
+                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                              diffFilterTab === 'deleted'
+                                ? 'bg-[#2E6F40] text-white'
+                                : 'bg-white border border-[#E4D9C8] text-[#2E6F40]'
+                            }`}
+                          >
+                            Deleted / Missing ({missingKeys.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiffFilterTab('modified')}
+                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                              diffFilterTab === 'modified'
+                                ? 'bg-[#B58938] text-white'
+                                : 'bg-white border border-[#E4D9C8] text-[#8A5A00]'
+                            }`}
+                          >
+                            Modified ({modifiedKeys.length})
+                          </button>
+                        </>
+                      )}
+                      {restoreStrategy === 'restore_missing' && (
+                        <span className="font-semibold text-[#2E6F40]">
+                          Deleted / Missing records ready to recover ({missingKeys.length})
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {missingKeys.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedDiffItemKeys((prev) =>
+                              Array.from(new Set([...prev, ...missingKeys])),
+                            )
+                          }
+                          className="px-2 py-1 text-[11px] font-semibold rounded border border-[#A7D7B5] bg-[#EDF7F0] text-[#1F4E2D] cursor-pointer"
+                        >
+                          Select All Deleted ({missingKeys.length})
+                        </button>
+                      )}
+                      {restoreStrategy === 'merge' && modifiedKeys.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedDiffItemKeys((prev) =>
+                              Array.from(new Set([...prev, ...modifiedKeys])),
+                            )
+                          }
+                          className="px-2 py-1 text-[11px] font-semibold rounded border border-[#E7C686] bg-[#FFF9ED] text-[#5E4313] cursor-pointer"
+                        >
+                          Select All Modified ({modifiedKeys.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDiffItemKeys([])}
+                        className="px-2 py-1 text-[11px] font-semibold rounded border border-[#E4D9C8] bg-white text-[#6B5E52] cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  {visibleDiffEntries.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[#6B5E52]">
+                      {diff && !diff.hasDifferences
+                        ? 'Your live database is already completely up to date with this backup — no deleted or modified records found.'
+                        : restoreStrategy === 'restore_missing'
+                          ? 'No deleted/missing records found compared to this backup. Switch to "Compare & Merge Differences" to inspect modified items.'
+                          : 'No items match the selected filter.'}
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto divide-y divide-[#F3ECE1]">
+                      {visibleDiffEntries.map((entry) => {
+                        const checked = selectedDiffItemKeys.includes(entry.itemKey);
+                        return (
+                          <label
+                            key={entry.itemKey}
+                            className={`flex items-start gap-3 px-3.5 py-2.5 text-xs cursor-pointer hover:bg-[#FAF7F2] ${
+                              checked ? 'bg-[#FDFBF7]' : 'bg-white'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={restoring}
+                              onChange={() => toggleDiffItemKey(entry.itemKey)}
+                              className="mt-1 accent-[#7A241D] shrink-0"
+                            />
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 text-[9px] font-bold uppercase rounded ${
+                                    entry.isMissing
+                                      ? 'bg-[#EDF7F0] text-[#2E6F40] border border-[#A7D7B5]'
+                                      : 'bg-[#FFF9ED] text-[#8A5A00] border border-[#E7C686]'
+                                  }`}
+                                >
+                                  {entry.isMissing ? 'Deleted / Missing' : 'Modified'}
+                                </span>
+                                <span className="px-1.5 py-0.5 text-[9px] font-semibold uppercase rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#5D4B3B]">
+                                  {entry.group}
+                                </span>
+                                <span className="font-bold text-[#1F1A16] truncate">
+                                  {entry.label}
+                                </span>
+                                {entry.subtitle && (
+                                  <span className="text-[11px] text-[#6B5E52] truncate">
+                                    ({entry.subtitle})
+                                  </span>
+                                )}
+                              </div>
+                              {!entry.isMissing && (entry.liveSummary || entry.backupSummary) && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 pt-1 text-[10px] font-mono-tabular">
+                                  <div className="px-2 py-1 rounded bg-[#EEF5FC] text-[#153E63] truncate" title={entry.liveSummary}>
+                                    <strong>Live:</strong> {entry.liveSummary || '—'}
+                                  </div>
+                                  <div className="px-2 py-1 rounded bg-[#FFF9ED] text-[#5E4313] truncate" title={entry.backupSummary}>
+                                    <strong>Backup:</strong> {entry.backupSummary || '—'}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Quick Presets for Complete Section Replace */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSections(pendingRestore.summary.availableSections)}
+                      className="px-3 py-1.5 rounded border border-[#7A241D] bg-[#7A241D] text-white font-semibold cursor-pointer"
+                    >
+                      Restore Whole Website Together ({pendingRestore.summary.availableSections.length} Parts)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSections(
+                          pendingRestore.summary.availableSections.filter((s) =>
+                            ['settings_core', 'theme_design', 'homepage_cms', 'navigation_menu'].includes(s),
+                          ),
+                        )
+                      }
+                      className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+                    >
+                      Settings + Theme + CMS Only
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSections(
+                          pendingRestore.summary.availableSections.filter((s) => s === 'theme_design'),
+                        )
+                      }
+                      className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+                    >
+                      Only Theme &amp; Colors
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSections(
+                          pendingRestore.summary.availableSections.filter((s) => s === 'products'),
+                        )
+                      }
+                      className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+                    >
+                      Only Products
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSections(
+                          pendingRestore.summary.availableSections.filter((s) => s === 'pages'),
+                        )
+                      }
+                      className="px-3 py-1.5 rounded border border-[#CDBEAA] bg-white hover:bg-[#F3ECE1] text-[#1F1A16] font-semibold cursor-pointer"
+                    >
+                      Only Pages
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSections([])}
+                      className="px-2.5 py-1.5 rounded border border-[#E4D9C8] bg-white text-[#6B5E52] hover:text-[#1F1A16] cursor-pointer ml-auto"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+
+                  {/* Individual Granular Section Checkboxes */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {RESTORE_SECTION_META.map((sec) => {
+                      const available = pendingRestore.summary.availableSections.includes(sec.key);
+                      const checked = selectedSections.includes(sec.key);
+                      return (
+                        <label
+                          key={sec.key}
+                          className={`flex items-start gap-3 p-3 rounded-lg border transition-colors ${
+                            !available
+                              ? 'opacity-45 bg-[#F7F4EF] border-[#E4D9C8] cursor-not-allowed'
+                              : checked
+                                ? 'bg-white border-[#7A241D] cursor-pointer shadow-2xs'
+                                : 'bg-white border-[#E4D9C8] hover:border-[#B58938] cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!available || restoring}
+                            checked={checked}
+                            onChange={() => toggleSectionSelection(sec.key)}
+                            className="mt-0.5 accent-[#7A241D]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#1F1A16]">{sec.title}</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4D9C8] text-[#7A241D] shrink-0 font-mono-tabular">
+                                {available
+                                  ? sec.getCountLabel(pendingRestore.summary.counts)
+                                  : 'Not in file'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#6B5E52] mt-0.5">{sec.description}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E4D9C8]">
+                <p className="text-[11px] text-[#5D4B3B]">
+                  An automatic <code className="font-mono-tabular">pre-restore</code> safety backup will be created first.{' '}
+                  {restoreStrategy === 'restore_missing'
+                    ? `Only ${selectedDiffItemKeys.length} deleted/missing item(s) will be added — zero existing live data modified.`
+                    : restoreStrategy === 'merge'
+                      ? `${selectedDiffItemKeys.length} selected item(s) will be merged — ${diff?.totalLiveOnly || 0} live-only record(s) stay untouched.`
+                      : `${selectedSections.length} selected section(s) will be completely overwritten by this backup.`}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingRestore(null);
+                      setSelectedSections([]);
+                      setSelectedDiffItemKeys([]);
+                    }}
+                    className="px-3.5 py-2 text-xs font-semibold rounded border border-[#CDBEAA] bg-white hover:bg-[#FAF7F2] text-[#1F1A16] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmDisabled}
+                    onClick={() => void handleConfirmSelectiveRestore()}
+                    className={`inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded disabled:opacity-45 text-white cursor-pointer ${
+                      restoreStrategy === 'replace_full'
+                        ? 'bg-[#7A241D] hover:bg-[#621B15]'
+                        : 'bg-[#2E6F40] hover:bg-[#235631]'
+                    }`}
+                  >
+                    {restoreStrategy === 'merge' ? (
+                      <GitMerge className="w-3.5 h-3.5" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {restoring
+                        ? 'Applying Changes...'
+                        : restoreStrategy === 'restore_missing'
+                          ? `Restore ${selectedDiffItemKeys.length} Deleted Item(s)`
+                          : restoreStrategy === 'merge'
+                            ? `Merge ${selectedDiffItemKeys.length} Selected Item(s)`
+                            : `Replace ${selectedSections.length} Complete Section(s)`}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Recent Backup History */}
         {status && status.backups.length > 0 && (
@@ -1747,7 +2211,7 @@ export function DatabaseSyncAndBackupPanel({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold border border-[#7A241D]/40 text-[#7A241D] rounded bg-white hover:bg-[#FDF2F2] cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>Select &amp; Restore</span>
+                      <span>Compare &amp; Restore</span>
                     </button>
                     <button
                       type="button"

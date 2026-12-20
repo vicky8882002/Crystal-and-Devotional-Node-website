@@ -173,7 +173,9 @@ import {
   ALL_BACKUP_RESTORE_SECTIONS,
   APP_SCHEMA_VERSION,
   applySelectiveBackupRestore,
+  applySmartBackupRestore,
   bootstrapLocalFromExternalDbIfMissing,
+  compareBackupWithLiveDatabase,
   createTimestampedBackupSnapshot,
   deleteUploadedFileFromExternalDbs,
   fetchSingleUploadedFileFromExternalDb,
@@ -197,6 +199,7 @@ import {
   testExternalDbConnection,
   writeLatestReadableBackups,
   type BackupRestoreSectionKey,
+  type BackupRestoreStrategy,
   type ExternalDbTargetConfig,
   type SupportedDbClient,
   type SyncEngineId,
@@ -11450,9 +11453,12 @@ async function startServer() {
 
     try {
       const parsed = parseReadableBackupPayload(resolvedFormat, content);
+      const db = loadDatabase();
+      const diff = compareBackupWithLiveDatabase(db, parsed);
       res.json({
         ok: true,
         summary: parsed.summary,
+        diff,
       });
     } catch (err) {
       res.status(400).json({
@@ -11462,11 +11468,22 @@ async function startServer() {
   });
 
   app.post('/api/admin/backup/restore', requireAdmin, async (req, res) => {
-    const {format, content, mode, sections} = req.body as {
+    const {
+      format,
+      content,
+      mode,
+      sections,
+      restoreStrategy,
+      selectedItemKeys,
+      overwriteModified,
+    } = req.body as {
       format?: 'json' | 'csv';
       content?: string;
       mode?: 'settings_only' | 'full';
       sections?: BackupRestoreSectionKey[];
+      restoreStrategy?: BackupRestoreStrategy;
+      selectedItemKeys?: string[];
+      overwriteModified?: boolean;
     };
     if (!content || typeof content !== 'string') {
       res.status(400).json({error: 'Backup file content is required.'});
@@ -11477,6 +11494,16 @@ async function startServer() {
         ? 'csv'
         : 'json';
 
+    const allowedStrategies = new Set<BackupRestoreStrategy>([
+      'restore_missing',
+      'merge',
+      'replace_full',
+    ]);
+    const strategy: BackupRestoreStrategy =
+      restoreStrategy && allowedStrategies.has(restoreStrategy)
+        ? restoreStrategy
+        : 'replace_full';
+
     try {
       const parsed = parseReadableBackupPayload(resolvedFormat, content);
       const db = loadDatabase();
@@ -11486,24 +11513,36 @@ async function startServer() {
       let targetSections: BackupRestoreSectionKey[] = [];
       if (Array.isArray(sections) && sections.length > 0) {
         targetSections = sections.filter((s): s is BackupRestoreSectionKey => allowSet.has(s));
-      } else if (mode === 'full') {
+      } else if (strategy !== 'replace_full' || mode === 'full') {
         targetSections = [...ALL_BACKUP_RESTORE_SECTIONS];
       } else {
         targetSections = ['settings_core', 'theme_design', 'homepage_cms', 'navigation_menu'];
       }
 
-      if (targetSections.length === 0) {
-        res.status(400).json({error: 'Select at least one valid backup section to restore.'});
+      const validatedItemKeys = Array.isArray(selectedItemKeys)
+        ? selectedItemKeys.filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+        : undefined;
+
+      if (
+        targetSections.length === 0 &&
+        (!validatedItemKeys || validatedItemKeys.length === 0)
+      ) {
+        res.status(400).json({
+          error: 'Select at least one backup section or item to restore.',
+        });
         return;
       }
 
-      // Always create an automatic safety snapshot BEFORE restoring
+      // Always create an automatic safety snapshot BEFORE restoring or merging
       const safetyBackup = createTimestampedBackupSnapshot(DATA_DIR, db, 'pre-restore');
 
-      const restoreStats = applySelectiveBackupRestore({
+      const restoreStats = applySmartBackupRestore({
         db,
         parsed,
+        strategy,
         selectedSections: targetSections,
+        selectedItemKeys: validatedItemKeys,
+        overwriteModified: overwriteModified === true,
         mergeSettingsFn: mergeSettings,
         hydrateProductsFn: hydrateProducts,
       });
@@ -11515,8 +11554,12 @@ async function startServer() {
       res.json({
         ok: true,
         format: resolvedFormat,
+        strategy: restoreStats.strategy,
         appliedSections: restoreStats.appliedSections,
         restoredKeysCount: restoreStats.restoredSettingKeysCount,
+        restoredMissingCount: restoreStats.restoredMissingCount,
+        mergedModifiedCount: restoreStats.mergedModifiedCount,
+        preservedLiveOnlyCount: restoreStats.preservedLiveOnlyCount,
         safetyBackup,
         externalSync,
         websiteName: db.settings.websiteName,

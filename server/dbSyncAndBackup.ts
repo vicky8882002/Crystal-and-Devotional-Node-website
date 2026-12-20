@@ -1202,6 +1202,727 @@ export function applySelectiveBackupRestore(params: {
   return {appliedSections: applied, restoredSettingKeysCount};
 }
 
+export type BackupRestoreStrategy = 'restore_missing' | 'merge' | 'replace_full';
+
+export type DiffCollectionKey =
+  | 'products'
+  | 'pages'
+  | 'coupons'
+  | 'reviews'
+  | 'orders'
+  | 'subscribers'
+  | 'inquiries';
+
+export interface BackupDiffRecordEntry {
+  itemKey: string;
+  collection: DiffCollectionKey;
+  section: BackupRestoreSectionKey;
+  id: string;
+  label: string;
+  subtitle: string;
+  status: 'deleted_in_live' | 'modified' | 'unchanged';
+  changedFields?: string[];
+  liveSummary?: string;
+  backupSummary?: string;
+}
+
+export interface BackupDiffSettingEntry {
+  itemKey: string;
+  section: BackupRestoreSectionKey;
+  settingKey: string;
+  label: string;
+  status: 'missing_in_live' | 'modified' | 'unchanged';
+  liveSummary?: string;
+  backupSummary?: string;
+}
+
+export interface BackupDiffNestedEntry {
+  itemKey: string;
+  kind: 'category' | 'menu_item';
+  section: BackupRestoreSectionKey;
+  id: string;
+  label: string;
+  status: 'deleted_in_live' | 'modified' | 'unchanged';
+}
+
+export interface BackupDiffSectionSummary {
+  section: BackupRestoreSectionKey;
+  deletedInLive: number;
+  modified: number;
+  liveOnly: number;
+  unchanged: number;
+}
+
+export interface BackupDiffReport {
+  hasDifferences: boolean;
+  totalDeletedInLive: number;
+  totalModified: number;
+  totalLiveOnly: number;
+  totalUnchanged: number;
+  sections: BackupDiffSectionSummary[];
+  records: BackupDiffRecordEntry[];
+  settings: BackupDiffSettingEntry[];
+  nestedItems: BackupDiffNestedEntry[];
+}
+
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stableStringify(val: unknown): string {
+  if (val === null || val === undefined) return String(val);
+  if (typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) {
+    return `[${val.map((item) => stableStringify(item)).join(',')}]`;
+  }
+  const obj = val as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => !UNSAFE_OBJECT_KEYS.has(k) && obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
+}
+
+function summarizeValueShort(val: unknown): string {
+  if (val === undefined) return '(missing)';
+  if (val === null) return '(empty)';
+  if (typeof val === 'boolean') return val ? 'Enabled (true)' : 'Disabled (false)';
+  if (typeof val === 'number') return String(val);
+  if (typeof val === 'string') {
+    const clean = val.replace(/\s+/g, ' ').trim();
+    if (!clean) return '(empty text)';
+    return clean.length > 72 ? `${clean.slice(0, 69)}...` : clean;
+  }
+  if (Array.isArray(val)) {
+    return `${val.length} item(s)`;
+  }
+  if (typeof val === 'object') {
+    const keys = Object.keys(val as Record<string, unknown>).filter((k) => !UNSAFE_OBJECT_KEYS.has(k));
+    return `${keys.length} field(s)`;
+  }
+  return String(val);
+}
+
+function isSettingValueEmpty(val: unknown): boolean {
+  if (val === undefined || val === null) return true;
+  if (typeof val === 'string') return val.trim() === '';
+  if (Array.isArray(val)) return val.length === 0;
+  return false;
+}
+
+function humanizeSettingKey(key: string): string {
+  return key
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+function getChangedObjectFields(liveObj: Record<string, unknown>, backupObj: Record<string, unknown>): string[] {
+  const keys = new Set([...Object.keys(liveObj), ...Object.keys(backupObj)]);
+  const changed: string[] = [];
+  for (const k of keys) {
+    if (UNSAFE_OBJECT_KEYS.has(k) || k === 'updatedAt') continue;
+    if (stableStringify(liveObj[k]) !== stableStringify(backupObj[k])) {
+      changed.push(k);
+    }
+  }
+  return changed.sort();
+}
+
+function describeRecordLabel(
+  collection: DiffCollectionKey,
+  rec: Record<string, unknown>,
+): {label: string; subtitle: string} {
+  if (collection === 'products') {
+    const name = String(rec.name || rec.id || 'Product');
+    const sku = rec.sku ? `SKU: ${String(rec.sku)}` : '';
+    const price = rec.priceInr !== undefined ? `₹${String(rec.priceInr)}` : '';
+    return {label: name, subtitle: [sku, price, rec.category ? String(rec.category) : ''].filter(Boolean).join(' · ')};
+  }
+  if (collection === 'pages') {
+    return {
+      label: String(rec.title || rec.slug || rec.id || 'Page'),
+      subtitle: rec.slug ? `/${String(rec.slug)}` : String(rec.status || 'page'),
+    };
+  }
+  if (collection === 'coupons') {
+    const discount =
+      rec.type === 'percent' ? `${String(rec.value || 0)}% off` : `₹${String(rec.value || 0)} off`;
+    return {label: String(rec.code || rec.id || 'Coupon'), subtitle: discount};
+  }
+  if (collection === 'reviews') {
+    return {
+      label: String(rec.authorName || rec.customerName || rec.id || 'Review'),
+      subtitle: `${String(rec.rating || 5)}★ · ${String(rec.comment || '').slice(0, 48)}`,
+    };
+  }
+  if (collection === 'orders') {
+    const total = rec.totalInr !== undefined ? `₹${String(rec.totalInr)}` : '';
+    return {
+      label: String(rec.orderNumber || rec.id || 'Order'),
+      subtitle: [rec.customerEmail ? String(rec.customerEmail) : '', total, rec.status ? String(rec.status) : '']
+        .filter(Boolean)
+        .join(' · '),
+    };
+  }
+  if (collection === 'subscribers') {
+    return {
+      label: String(rec.email || rec.id || 'Subscriber'),
+      subtitle: String(rec.productName || rec.productId || 'Restock alert'),
+    };
+  }
+  return {
+    label: String(rec.name || rec.email || rec.id || 'Inquiry'),
+    subtitle: [rec.email ? String(rec.email) : '', rec.subject ? String(rec.subject) : '']
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+const COLLECTION_TO_SECTION: Array<{
+  collection: DiffCollectionKey;
+  section: BackupRestoreSectionKey;
+}> = [
+  {collection: 'products', section: 'products'},
+  {collection: 'pages', section: 'pages'},
+  {collection: 'coupons', section: 'coupons'},
+  {collection: 'reviews', section: 'reviews'},
+  {collection: 'orders', section: 'orders'},
+  {collection: 'subscribers', section: 'subscribers_inquiries'},
+  {collection: 'inquiries', section: 'subscribers_inquiries'},
+];
+
+function getCollectionArray(
+  source: Partial<ExtendedStoreDatabase> | ParsedBackupRestorePayload,
+  collection: DiffCollectionKey,
+): Array<Record<string, unknown>> {
+  const arr = (source as Record<string, unknown>)[collection];
+  return Array.isArray(arr) ? (arr as Array<Record<string, unknown>>) : [];
+}
+
+function getRecordId(rec: Record<string, unknown>, fallbackCollection: DiffCollectionKey): string | null {
+  if (typeof rec.id === 'string' && rec.id.trim()) return rec.id.trim();
+  if (fallbackCollection === 'orders' && typeof rec.orderNumber === 'string' && rec.orderNumber.trim()) {
+    return rec.orderNumber.trim();
+  }
+  if (fallbackCollection === 'coupons' && typeof rec.code === 'string' && rec.code.trim()) {
+    return rec.code.trim().toUpperCase();
+  }
+  if (fallbackCollection === 'pages' && typeof rec.slug === 'string' && rec.slug.trim()) {
+    return rec.slug.trim();
+  }
+  return null;
+}
+
+export function compareBackupWithLiveDatabase(
+  db: ExtendedStoreDatabase,
+  parsed: ParsedBackupRestorePayload,
+): BackupDiffReport {
+  const sectionStats = new Map<BackupRestoreSectionKey, BackupDiffSectionSummary>();
+  const ensureSection = (section: BackupRestoreSectionKey): BackupDiffSectionSummary => {
+    let s = sectionStats.get(section);
+    if (!s) {
+      s = {section, deletedInLive: 0, modified: 0, liveOnly: 0, unchanged: 0};
+      sectionStats.set(section, s);
+    }
+    return s;
+  };
+
+  const records: BackupDiffRecordEntry[] = [];
+  const settings: BackupDiffSettingEntry[] = [];
+  const nestedItems: BackupDiffNestedEntry[] = [];
+
+  // 1) Compare all collection tables record-by-record
+  for (const {collection, section} of COLLECTION_TO_SECTION) {
+    const backupArr = getCollectionArray(parsed, collection);
+    if (backupArr.length === 0) continue;
+    const liveArr = getCollectionArray(db, collection);
+    const liveById = new Map<string, Record<string, unknown>>();
+    for (const r of liveArr) {
+      const id = getRecordId(r, collection);
+      if (id) liveById.set(id, r);
+    }
+    const backupIds = new Set<string>();
+    const st = ensureSection(section);
+
+    for (const bRec of backupArr) {
+      const id = getRecordId(bRec, collection);
+      if (!id) continue;
+      backupIds.add(id);
+      const {label, subtitle} = describeRecordLabel(collection, bRec);
+      const itemKey = `${collection}:${id}`;
+      const lRec = liveById.get(id);
+      if (!lRec) {
+        st.deletedInLive += 1;
+        records.push({
+          itemKey,
+          collection,
+          section,
+          id,
+          label,
+          subtitle,
+          status: 'deleted_in_live',
+          liveSummary: '(Deleted / Not in live DB)',
+          backupSummary: subtitle || label,
+        });
+      } else {
+        const changedFields = getChangedObjectFields(lRec, bRec);
+        if (changedFields.length === 0) {
+          st.unchanged += 1;
+          records.push({
+            itemKey,
+            collection,
+            section,
+            id,
+            label,
+            subtitle,
+            status: 'unchanged',
+          });
+        } else {
+          st.modified += 1;
+          const previewFields = changedFields.slice(0, 4);
+          records.push({
+            itemKey,
+            collection,
+            section,
+            id,
+            label,
+            subtitle,
+            status: 'modified',
+            changedFields,
+            liveSummary: previewFields.map((f) => `${f}: ${summarizeValueShort(lRec[f])}`).join(' | '),
+            backupSummary: previewFields.map((f) => `${f}: ${summarizeValueShort(bRec[f])}`).join(' | '),
+          });
+        }
+      }
+    }
+
+    for (const lId of liveById.keys()) {
+      if (!backupIds.has(lId)) {
+        st.liveOnly += 1;
+      }
+    }
+  }
+
+  // 2) Compare Settings keys (core + theme)
+  const incSettings = parsed.settings;
+  if (incSettings) {
+    const liveSettings = db.settings as unknown as Record<string, unknown>;
+    const backupSettings = incSettings as unknown as Record<string, unknown>;
+
+    const compareSettingKeys = (keys: Array<keyof StoreSettings>, section: BackupRestoreSectionKey) => {
+      for (const rawKey of keys) {
+        const key = String(rawKey);
+        if (UNSAFE_OBJECT_KEYS.has(key) || backupSettings[key] === undefined) continue;
+        const st = ensureSection(section);
+        const lVal = liveSettings[key];
+        const bVal = backupSettings[key];
+        const itemKey = `setting:${key}`;
+        if (isSettingValueEmpty(lVal) && !isSettingValueEmpty(bVal)) {
+          st.deletedInLive += 1;
+          settings.push({
+            itemKey,
+            section,
+            settingKey: key,
+            label: humanizeSettingKey(key),
+            status: 'missing_in_live',
+            liveSummary: summarizeValueShort(lVal),
+            backupSummary: summarizeValueShort(bVal),
+          });
+        } else if (stableStringify(lVal) !== stableStringify(bVal)) {
+          st.modified += 1;
+          settings.push({
+            itemKey,
+            section,
+            settingKey: key,
+            label: humanizeSettingKey(key),
+            status: 'modified',
+            liveSummary: summarizeValueShort(lVal),
+            backupSummary: summarizeValueShort(bVal),
+          });
+        } else {
+          st.unchanged += 1;
+        }
+      }
+    };
+
+    compareSettingKeys(CORE_SETTING_KEYS, 'settings_core');
+    compareSettingKeys(THEME_DESIGN_TOP_KEYS, 'theme_design');
+
+    // 3) Compare Homepage Categories & Menu Items so deleted categories/menus can be individually recovered
+    const backupCats = Array.isArray(incSettings.homepage?.categories)
+      ? (incSettings.homepage!.categories as unknown as Array<Record<string, unknown>>)
+      : [];
+    if (backupCats.length > 0) {
+      const liveCats = Array.isArray(db.settings.homepage?.categories)
+        ? (db.settings.homepage!.categories as unknown as Array<Record<string, unknown>>)
+        : [];
+      const liveCatById = new Map<string, Record<string, unknown>>();
+      for (const c of liveCats) {
+        const cid = String(c.id || c.name || '').trim();
+        if (cid) liveCatById.set(cid, c);
+      }
+      const backupCatIds = new Set<string>();
+      const st = ensureSection('homepage_cms');
+      for (const bc of backupCats) {
+        const cid = String(bc.id || bc.name || '').trim();
+        if (!cid) continue;
+        backupCatIds.add(cid);
+        const lc = liveCatById.get(cid);
+        const label = String(bc.name || cid);
+        if (!lc) {
+          st.deletedInLive += 1;
+          nestedItems.push({
+            itemKey: `category:${cid}`,
+            kind: 'category',
+            section: 'homepage_cms',
+            id: cid,
+            label,
+            status: 'deleted_in_live',
+          });
+        } else if (stableStringify(lc) !== stableStringify(bc)) {
+          st.modified += 1;
+          nestedItems.push({
+            itemKey: `category:${cid}`,
+            kind: 'category',
+            section: 'homepage_cms',
+            id: cid,
+            label,
+            status: 'modified',
+          });
+        } else {
+          st.unchanged += 1;
+        }
+      }
+      for (const lcid of liveCatById.keys()) {
+        if (!backupCatIds.has(lcid)) st.liveOnly += 1;
+      }
+    }
+
+    const backupMenu = Array.isArray(incSettings.menu)
+      ? (incSettings.menu as unknown as Array<Record<string, unknown>>)
+      : [];
+    if (backupMenu.length > 0) {
+      const liveMenu = Array.isArray(db.settings.menu)
+        ? (db.settings.menu as unknown as Array<Record<string, unknown>>)
+        : [];
+      const liveMenuById = new Map<string, Record<string, unknown>>();
+      for (const m of liveMenu) {
+        const mid = String(m.id || m.label || '').trim();
+        if (mid) liveMenuById.set(mid, m);
+      }
+      const backupMenuIds = new Set<string>();
+      const st = ensureSection('navigation_menu');
+      for (const bm of backupMenu) {
+        const mid = String(bm.id || bm.label || '').trim();
+        if (!mid) continue;
+        backupMenuIds.add(mid);
+        const lm = liveMenuById.get(mid);
+        const label = String(bm.label || mid);
+        if (!lm) {
+          st.deletedInLive += 1;
+          nestedItems.push({
+            itemKey: `menu_item:${mid}`,
+            kind: 'menu_item',
+            section: 'navigation_menu',
+            id: mid,
+            label,
+            status: 'deleted_in_live',
+          });
+        } else if (stableStringify(lm) !== stableStringify(bm)) {
+          st.modified += 1;
+          nestedItems.push({
+            itemKey: `menu_item:${mid}`,
+            kind: 'menu_item',
+            section: 'navigation_menu',
+            id: mid,
+            label,
+            status: 'modified',
+          });
+        } else {
+          st.unchanged += 1;
+        }
+      }
+      for (const lmid of liveMenuById.keys()) {
+        if (!backupMenuIds.has(lmid)) st.liveOnly += 1;
+      }
+    }
+  }
+
+  const sections = ALL_BACKUP_RESTORE_SECTIONS.map((s) => sectionStats.get(s)).filter(
+    (x): x is BackupDiffSectionSummary => Boolean(x),
+  );
+  const totalDeletedInLive = sections.reduce((acc, s) => acc + s.deletedInLive, 0);
+  const totalModified = sections.reduce((acc, s) => acc + s.modified, 0);
+  const totalLiveOnly = sections.reduce((acc, s) => acc + s.liveOnly, 0);
+  const totalUnchanged = sections.reduce((acc, s) => acc + s.unchanged, 0);
+
+  return {
+    hasDifferences: totalDeletedInLive > 0 || totalModified > 0,
+    totalDeletedInLive,
+    totalModified,
+    totalLiveOnly,
+    totalUnchanged,
+    sections,
+    records,
+    settings,
+    nestedItems,
+  };
+}
+
+export function applySmartBackupRestore(params: {
+  db: ExtendedStoreDatabase;
+  parsed: ParsedBackupRestorePayload;
+  strategy: BackupRestoreStrategy;
+  selectedSections: BackupRestoreSectionKey[];
+  selectedItemKeys?: string[];
+  overwriteModified?: boolean;
+  mergeSettingsFn: (saved?: Partial<StoreSettings>) => StoreSettings;
+  hydrateProductsFn: (saved?: Product[]) => Product[];
+}): {
+  strategy: BackupRestoreStrategy;
+  appliedSections: BackupRestoreSectionKey[];
+  restoredSettingKeysCount: number;
+  restoredMissingCount: number;
+  mergedModifiedCount: number;
+  preservedLiveOnlyCount: number;
+} {
+  const {
+    db,
+    parsed,
+    strategy,
+    selectedSections,
+    selectedItemKeys,
+    overwriteModified = false,
+    mergeSettingsFn,
+    hydrateProductsFn,
+  } = params;
+
+  if (strategy === 'replace_full') {
+    const legacy = applySelectiveBackupRestore({
+      db,
+      parsed,
+      selectedSections,
+      mergeSettingsFn,
+      hydrateProductsFn,
+    });
+    return {
+      strategy,
+      appliedSections: legacy.appliedSections,
+      restoredSettingKeysCount: legacy.restoredSettingKeysCount,
+      restoredMissingCount: 0,
+      mergedModifiedCount: 0,
+      preservedLiveOnlyCount: 0,
+    };
+  }
+
+  const diff = compareBackupWithLiveDatabase(db, parsed);
+  const wantSections = new Set<BackupRestoreSectionKey>(selectedSections);
+  const explicitKeySet =
+    Array.isArray(selectedItemKeys) && selectedItemKeys.length > 0
+      ? new Set(selectedItemKeys.filter((k) => typeof k === 'string'))
+      : null;
+
+  const shouldApplyMissing = (itemKey: string, section: BackupRestoreSectionKey): boolean => {
+    if (explicitKeySet) return explicitKeySet.has(itemKey);
+    return wantSections.has(section);
+  };
+  const shouldApplyModified = (itemKey: string, section: BackupRestoreSectionKey): boolean => {
+    if (strategy !== 'merge') return false;
+    if (explicitKeySet) return explicitKeySet.has(itemKey);
+    return overwriteModified && wantSections.has(section);
+  };
+
+  const appliedSet = new Set<BackupRestoreSectionKey>();
+  let restoredSettingKeysCount = 0;
+  let restoredMissingCount = 0;
+  let mergedModifiedCount = 0;
+
+  // 1) Restore deleted / merge modified collection records WITHOUT removing any live-only rows
+  for (const {collection, section} of COLLECTION_TO_SECTION) {
+    const backupArr = getCollectionArray(parsed, collection);
+    if (backupArr.length === 0) continue;
+
+    const liveArr = [...getCollectionArray(db, collection)];
+    const liveIdxById = new Map<string, number>();
+    for (let i = 0; i < liveArr.length; i++) {
+      const id = getRecordId(liveArr[i], collection);
+      if (id) liveIdxById.set(id, i);
+    }
+
+    let changedCollection = false;
+    for (const bRec of backupArr) {
+      const id = getRecordId(bRec, collection);
+      if (!id) continue;
+      const itemKey = `${collection}:${id}`;
+      const existingIdx = liveIdxById.get(id);
+
+      if (existingIdx === undefined) {
+        if (shouldApplyMissing(itemKey, section)) {
+          liveArr.push(bRec);
+          liveIdxById.set(id, liveArr.length - 1);
+          restoredMissingCount += 1;
+          changedCollection = true;
+        }
+      } else {
+        if (
+          shouldApplyModified(itemKey, section) &&
+          stableStringify(liveArr[existingIdx]) !== stableStringify(bRec)
+        ) {
+          liveArr[existingIdx] = bRec;
+          mergedModifiedCount += 1;
+          changedCollection = true;
+        }
+      }
+    }
+
+    if (changedCollection) {
+      if (collection === 'products') {
+        db.products = hydrateProductsFn(liveArr as unknown as Product[]);
+      } else {
+        (db as unknown as Record<string, unknown>)[collection] = liveArr;
+      }
+      appliedSet.add(section);
+    }
+  }
+
+  // 2) Settings & nested homepage categories / menu items
+  const incSettings = parsed.settings;
+  if (incSettings) {
+    const liveSettings = db.settings as unknown as Record<string, unknown>;
+    const backupSettings = incSettings as unknown as Record<string, unknown>;
+    const patchedSettings: Record<string, unknown> = {...liveSettings};
+    let settingsChanged = false;
+
+    const patchSettingKeys = (keys: Array<keyof StoreSettings>, section: BackupRestoreSectionKey) => {
+      for (const rawKey of keys) {
+        const key = String(rawKey);
+        if (UNSAFE_OBJECT_KEYS.has(key) || backupSettings[key] === undefined) continue;
+        const itemKey = `setting:${key}`;
+        const lVal = liveSettings[key];
+        const bVal = backupSettings[key];
+        if (isSettingValueEmpty(lVal) && !isSettingValueEmpty(bVal)) {
+          if (shouldApplyMissing(itemKey, section)) {
+            patchedSettings[key] = bVal;
+            restoredSettingKeysCount += 1;
+            restoredMissingCount += 1;
+            settingsChanged = true;
+            appliedSet.add(section);
+          }
+        } else if (stableStringify(lVal) !== stableStringify(bVal)) {
+          if (shouldApplyModified(itemKey, section)) {
+            patchedSettings[key] = bVal;
+            restoredSettingKeysCount += 1;
+            mergedModifiedCount += 1;
+            settingsChanged = true;
+            appliedSet.add(section);
+          }
+        }
+      }
+    };
+
+    patchSettingKeys(CORE_SETTING_KEYS, 'settings_core');
+    patchSettingKeys(THEME_DESIGN_TOP_KEYS, 'theme_design');
+
+    // Merge deleted / selected modified homepage categories
+    const backupCats = Array.isArray(incSettings.homepage?.categories)
+      ? (incSettings.homepage!.categories as unknown as Array<Record<string, unknown>>)
+      : [];
+    if (backupCats.length > 0) {
+      const curHome = (patchedSettings.homepage as StoreSettings['homepage']) || db.settings.homepage;
+      const liveCats = Array.isArray(curHome?.categories)
+        ? [...(curHome.categories as unknown as Array<Record<string, unknown>>)]
+        : [];
+      const catIdxById = new Map<string, number>();
+      for (let i = 0; i < liveCats.length; i++) {
+        const cid = String(liveCats[i].id || liveCats[i].name || '').trim();
+        if (cid) catIdxById.set(cid, i);
+      }
+      let catsChanged = false;
+      for (const bc of backupCats) {
+        const cid = String(bc.id || bc.name || '').trim();
+        if (!cid) continue;
+        const itemKey = `category:${cid}`;
+        const idx = catIdxById.get(cid);
+        if (idx === undefined) {
+          if (shouldApplyMissing(itemKey, 'homepage_cms')) {
+            liveCats.push(bc);
+            catIdxById.set(cid, liveCats.length - 1);
+            restoredMissingCount += 1;
+            catsChanged = true;
+          }
+        } else if (
+          shouldApplyModified(itemKey, 'homepage_cms') &&
+          stableStringify(liveCats[idx]) !== stableStringify(bc)
+        ) {
+          liveCats[idx] = bc;
+          mergedModifiedCount += 1;
+          catsChanged = true;
+        }
+      }
+      if (catsChanged) {
+        patchedSettings.homepage = {...curHome, categories: liveCats};
+        settingsChanged = true;
+        appliedSet.add('homepage_cms');
+      }
+    }
+
+    // Merge deleted / selected modified menu items
+    const backupMenu = Array.isArray(incSettings.menu)
+      ? (incSettings.menu as unknown as Array<Record<string, unknown>>)
+      : [];
+    if (backupMenu.length > 0) {
+      const liveMenu = Array.isArray(patchedSettings.menu)
+        ? [...(patchedSettings.menu as Array<Record<string, unknown>>)]
+        : [];
+      const menuIdxById = new Map<string, number>();
+      for (let i = 0; i < liveMenu.length; i++) {
+        const mid = String(liveMenu[i].id || liveMenu[i].label || '').trim();
+        if (mid) menuIdxById.set(mid, i);
+      }
+      let menuChanged = false;
+      for (const bm of backupMenu) {
+        const mid = String(bm.id || bm.label || '').trim();
+        if (!mid) continue;
+        const itemKey = `menu_item:${mid}`;
+        const idx = menuIdxById.get(mid);
+        if (idx === undefined) {
+          if (shouldApplyMissing(itemKey, 'navigation_menu')) {
+            liveMenu.push(bm);
+            menuIdxById.set(mid, liveMenu.length - 1);
+            restoredMissingCount += 1;
+            menuChanged = true;
+          }
+        } else if (
+          shouldApplyModified(itemKey, 'navigation_menu') &&
+          stableStringify(liveMenu[idx]) !== stableStringify(bm)
+        ) {
+          liveMenu[idx] = bm;
+          mergedModifiedCount += 1;
+          menuChanged = true;
+        }
+      }
+      if (menuChanged) {
+        patchedSettings.menu = liveMenu;
+        settingsChanged = true;
+        appliedSet.add('navigation_menu');
+      }
+    }
+
+    if (settingsChanged) {
+      db.settings = mergeSettingsFn(patchedSettings as Partial<StoreSettings>);
+    }
+  }
+
+  return {
+    strategy,
+    appliedSections: Array.from(appliedSet),
+    restoredSettingKeysCount,
+    restoredMissingCount,
+    mergedModifiedCount,
+    preservedLiveOnlyCount: diff.totalLiveOnly,
+  };
+}
+
 function writeFileAtomic(targetFile: string, content: string): void {
   const tmpFile = `${targetFile}.tmp`;
   fs.writeFileSync(tmpFile, content, 'utf8');
