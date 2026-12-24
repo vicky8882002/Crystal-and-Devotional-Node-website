@@ -22,6 +22,8 @@ export const ADMIN_SEARCH_ENTRIES: AdminSearchEntry[] = [
   {id: 'tab-homepage', label: 'Home Page Edit & Product Page Studio', group: 'Design', tabId: 'homepage', keywords: 'hero banner story testimonial section builder drag drop button styles product page studio'},
   {id: 'tab-colors', label: 'Color & Size Studio', group: 'Design', tabId: 'colors', keywords: 'colors palette hex font size pixel override background text accent'},
   {id: 'tab-footer', label: 'Footer Studio (100 Styles & Builder)', group: 'Design', tabId: 'footer_studio', keywords: 'footer links newsletter copyright colors columns'},
+  {id: 'tab-cart-studio', label: 'Cart Page & Themes (100)', group: 'Design', tabId: 'cart_studio', keywords: 'cart bag 100 themes colors coupon cross sell separate cart page'},
+  {id: 'tab-checkout-studio', label: 'Checkout & Address Fields (100)', group: 'Design', tabId: 'checkout_studio', keywords: 'checkout 100 themes billing shipping same separate address fields add delete'},
   {id: 'tab-media', label: 'Media Library', group: 'Content', tabId: 'media', keywords: 'upload image photo video gallery file name'},
   {id: 'tab-size-charts', label: 'Size Charts', group: 'Catalog', tabId: 'size_charts', keywords: 'size guide measurement table preset'},
   {id: 'tab-spec-templates', label: 'Specification & Tab Templates', group: 'Catalog', tabId: 'spec_templates', keywords: 'custom specs tabs product attributes table'},

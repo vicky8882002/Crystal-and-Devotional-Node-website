@@ -189,6 +189,12 @@ import {
   type LoginPanelsConfig,
 } from './src/lib/loginPanelDesigns.ts';
 import {
+  sanitizeCartPageConfig,
+  sanitizeCheckoutPageConfig,
+  type CartPageConfig,
+  type CheckoutPageConfig,
+} from './src/lib/cartCheckoutThemes.ts';
+import {
   deleteUploadedFileFromSqlite,
   getSqliteMeta,
   getUploadedFileFromSqlite,
@@ -2236,6 +2242,8 @@ function mergeSettings(saved?: Partial<StoreSettings>): StoreSettings {
     siteUrl: typeof saved?.siteUrl === 'string' ? saved.siteUrl.trim().slice(0, 200) : DEFAULT_SETTINGS.siteUrl,
     seo: sanitizeSeoSuiteConfig(saved?.seo),
     loginPanels: sanitizeLoginPanelsConfig(saved?.loginPanels),
+    cartPageConfig: sanitizeCartPageConfig(saved?.cartPageConfig),
+    checkoutPageConfig: sanitizeCheckoutPageConfig(saved?.checkoutPageConfig),
     websiteName: (saved?.websiteName || DEFAULT_SETTINGS.websiteName).trim(),
     websiteTagline: (saved?.websiteTagline ?? DEFAULT_SETTINGS.websiteTagline).trim(),
     headerPreset: saved?.headerPreset || DEFAULT_SETTINGS.headerPreset,
@@ -6027,6 +6035,8 @@ async function startServer() {
       siteUrl: db.settings.siteUrl || '',
       seo: sanitizeSeoSuiteConfig(db.settings.seo),
       loginPanels: sanitizeLoginPanelsConfig(db.settings.loginPanels),
+      cartPageConfig: sanitizeCartPageConfig(db.settings.cartPageConfig),
+      checkoutPageConfig: sanitizeCheckoutPageConfig(db.settings.checkoutPageConfig),
       websiteName: db.settings.websiteName,
       websiteTagline: db.settings.websiteTagline,
       headerPreset: db.settings.headerPreset || 'sanctum_classic',
@@ -7785,6 +7795,22 @@ async function startServer() {
       return;
     }
 
+    const billingSameAsShipping =
+      typeof body.billingSameAsShipping === 'boolean' ? body.billingSameAsShipping : true;
+    const sanitizeRecord = (raw: unknown): Record<string, string> | undefined => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 40)) {
+        const cleanKey = String(k || '').trim().replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 48);
+        if (!cleanKey) continue;
+        const cleanVal = String(v ?? '').trim().slice(0, 300);
+        if (cleanVal) out[cleanKey] = cleanVal;
+      }
+      return Object.keys(out).length > 0 ? out : undefined;
+    };
+    const billingAddress = billingSameAsShipping ? undefined : sanitizeRecord(body.billingAddress);
+    const customShippingFields = sanitizeRecord(body.customShippingFields);
+
     const phoneCheck = validateAntiSpamPhone(phoneRaw, country);
     if (!phoneCheck.valid) {
       res.status(400).json({error: phoneCheck.error || 'Enter a valid 10-digit mobile number.'});
@@ -7984,6 +8010,9 @@ async function startServer() {
       country,
       pinCode,
       gotraNote,
+      billingSameAsShipping,
+      ...(billingAddress ? {billingAddress} : {}),
+      ...(customShippingFields ? {customShippingFields} : {}),
       paymentMethod,
       paymentGatewayId: gatewayObj.id,
       paymentGatewayName: gatewayObj.name,
@@ -11222,6 +11251,17 @@ async function startServer() {
         body.loginPanels !== undefined
           ? sanitizeLoginPanelsConfig(body.loginPanels as Partial<LoginPanelsConfig>, db.settings.loginPanels)
           : db.settings.loginPanels,
+      cartPageConfig:
+        body.cartPageConfig !== undefined
+          ? sanitizeCartPageConfig(body.cartPageConfig as Partial<CartPageConfig>, db.settings.cartPageConfig)
+          : db.settings.cartPageConfig,
+      checkoutPageConfig:
+        body.checkoutPageConfig !== undefined
+          ? sanitizeCheckoutPageConfig(
+              body.checkoutPageConfig as Partial<CheckoutPageConfig>,
+              db.settings.checkoutPageConfig,
+            )
+          : db.settings.checkoutPageConfig,
       websiteName: body.websiteName ?? db.settings.websiteName,
       websiteTagline: body.websiteTagline ?? db.settings.websiteTagline,
       headerPreset: body.headerPreset ?? db.settings.headerPreset,

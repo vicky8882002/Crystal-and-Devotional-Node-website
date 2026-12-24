@@ -41,6 +41,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
   Smartphone,
@@ -204,6 +205,8 @@ import {FloatingIconsPicker} from './admin/FloatingIconsPicker.tsx';
 import {AdminQuickSearch, type AdminSearchEntry} from './admin/AdminQuickSearch.tsx';
 import {SeoSearchConsoleTab} from './admin/SeoSearchConsoleTab.tsx';
 import {LoginPanelStudioTab} from './admin/LoginPanelStudioTab.tsx';
+import {CartStudioTab} from './admin/CartStudioTab.tsx';
+import {CheckoutStudioTab} from './admin/CheckoutStudioTab.tsx';
 import {ImageMotionControl} from './admin/ImageMotionControl.tsx';
 import {LoginPanelThemedShell} from './LoginPanelThemedShell.tsx';
 import {DEFAULT_IMAGE_MOTION, type ImageMotionConfig} from '../lib/imageMotion.ts';
@@ -289,6 +292,8 @@ type AdminTab =
   | 'cms'
   | 'seo'
   | 'login_studio'
+  | 'cart_studio'
+  | 'checkout_studio'
   | 'analytics'
   | 'multi_seller'
   | 'notifications'
@@ -323,6 +328,8 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'cms',
     'seo',
     'login_studio',
+    'cart_studio',
+    'checkout_studio',
     'analytics',
     'multi_seller',
     'notifications',
@@ -353,6 +360,8 @@ const ROLE_TAB_MAP: Record<AdminRole, AdminTab[]> = {
     'cms',
     'seo',
     'login_studio',
+    'cart_studio',
+    'checkout_studio',
   ],
   order_fulfillment: ['overview', 'orders', 'shipping_tax', 'invoice', 'sms', 'analytics'],
   support: ['overview', 'orders', 'reviews', 'notifications', 'sms', 'promo_campaigns', 'cms', 'shortcodes'],
@@ -3161,6 +3170,8 @@ export function AdminPanel({
       {id: 'cms', label: `CMS Posts/Pages (${cmsPages.length})`, icon: BookOpen},
       {id: 'seo', label: 'SEO & Search Engines', icon: Globe},
       {id: 'login_studio', label: 'Login Panel Studio (100)', icon: Lock},
+      {id: 'cart_studio', label: 'Cart Page & Themes (100)', icon: ShoppingBag},
+      {id: 'checkout_studio', label: 'Checkout & Address Fields (100)', icon: CreditCard},
       {id: 'analytics', label: 'Analytics & Feeds', icon: BarChart3},
       {id: 'multi_seller', label: 'Multi-Seller & Commission', icon: Store},
       {id: 'notifications', label: `Email & Alerts (${subscribers.length})`, icon: Bell},
@@ -15269,6 +15280,28 @@ export function AdminPanel({
             settings={settings}
             mediaItems={settings.mediaLibrary || []}
             onMediaUpdated={handleMediaLibraryUpdated}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {activeTab === 'cart_studio' && settings && (
+          <CartStudioTab
+            settings={settings}
+            setSettings={setSettings}
+            saving={savingSettings}
+            onSaveSettings={handleSaveSettings}
+            onFeedback={setFeedbackMsg}
+            onError={setErrorMsg}
+          />
+        )}
+
+        {activeTab === 'checkout_studio' && settings && (
+          <CheckoutStudioTab
+            settings={settings}
+            setSettings={setSettings}
             saving={savingSettings}
             onSaveSettings={handleSaveSettings}
             onFeedback={setFeedbackMsg}

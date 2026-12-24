@@ -2,6 +2,7 @@ import type {SmsConfig} from './smsProviders.ts';
 import type {ProductFloatingIconsConfig} from './floatingIcons.ts';
 import type {ImageMotionConfig} from './imageMotion.ts';
 import type {LoginPanelsConfig} from './loginPanelDesigns.ts';
+import type {CartPageConfig, CheckoutPageConfig} from './cartCheckoutThemes.ts';
 
 export type ProductStatus = 'published' | 'draft';
 export type ProductType = 'simple' | 'grouped' | 'variable' | 'external' | 'virtual' | 'downloadable';
@@ -2163,6 +2164,8 @@ export interface StoreSettings {
   siteUrl?: string;
   seo?: SeoSuiteConfig;
   loginPanels?: LoginPanelsConfig;
+  cartPageConfig?: CartPageConfig;
+  checkoutPageConfig?: CheckoutPageConfig;
   headerPreset?: EcommerceMenuPresetId;
   menuStyleId?: number; // 1..100
   sideMenuStyleId?: number; // 1..100
@@ -2452,6 +2455,9 @@ export interface Order {
   country?: string;
   pinCode: string;
   gotraNote: string;
+  billingSameAsShipping?: boolean;
+  billingAddress?: Record<string, string>;
+  customShippingFields?: Record<string, string>;
   paymentMethod: PaymentMethod;
   paymentGatewayId: IndianGatewayId;
   paymentGatewayName: string;

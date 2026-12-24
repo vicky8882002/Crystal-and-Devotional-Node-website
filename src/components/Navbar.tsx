@@ -58,6 +58,7 @@ export type ActiveRoute =
   | {page: 'vendors'}
   | {page: 'vendor_store'; slug: string}
   | {page: 'cart'}
+  | {page: 'checkout'}
   | {page: 'track'}
   | {page: 'about'}
   | {page: 'contact'}

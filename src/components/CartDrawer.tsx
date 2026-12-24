@@ -36,6 +36,7 @@ interface CartDrawerProps {
   onRemoveItem: (productId: string, variantId: string, customVariantLabel?: string) => void;
   onQuickAddProduct?: (product: Product) => void;
   onGoToCartPage: () => void;
+  onGoToCheckoutPage?: () => void;
 }
 
 export function CartDrawer({
@@ -54,6 +55,7 @@ export function CartDrawer({
   onRemoveItem,
   onQuickAddProduct,
   onGoToCartPage,
+  onGoToCheckoutPage,
 }: CartDrawerProps) {
   if (!open || typeof document === 'undefined') return null;
 
@@ -499,22 +501,43 @@ export function CartDrawer({
                 {formatCurrency(subtotal, currency, rates)}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onGoToCartPage();
-              }}
-              style={
-                cartColors?.customColorsEnabled
-                  ? {backgroundColor: pal.btnBg, color: pal.btnFg, borderColor: pal.btnBg}
-                  : undefined
-              }
-              className="store-btn-primary store-btn-checkout store-cart-btn w-full h-12 inline-flex items-center justify-center gap-2 text-sm transition-all cursor-pointer"
-            >
-              <span>Proceed to Cart &amp; Checkout</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onGoToCheckoutPage) {
+                    onGoToCheckoutPage();
+                  } else {
+                    onGoToCartPage();
+                  }
+                }}
+                style={
+                  cartColors?.customColorsEnabled
+                    ? {backgroundColor: pal.btnBg, color: pal.btnFg, borderColor: pal.btnBg}
+                    : undefined
+                }
+                className="store-btn-primary store-btn-checkout store-cart-btn w-full h-11 inline-flex items-center justify-center gap-2 text-sm whitespace-nowrap transition-all cursor-pointer"
+              >
+                <span>Proceed to Checkout</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onGoToCartPage();
+                }}
+                style={{
+                  backgroundColor: pal.bg,
+                  color: pal.text,
+                  borderColor: pal.border,
+                }}
+                className="w-full h-10 inline-flex items-center justify-center text-xs font-semibold border rounded-md whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                View Full Cart
+              </button>
+            </div>
           </div>
         )}
       </div>

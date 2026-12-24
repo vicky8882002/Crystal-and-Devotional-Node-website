@@ -14,6 +14,12 @@ import {
   DEFAULT_LOGIN_PANELS_CONFIG,
   type LoginPanelsConfig,
 } from './lib/loginPanelDesigns.ts';
+import {
+  DEFAULT_CART_PAGE_CONFIG,
+  DEFAULT_CHECKOUT_PAGE_CONFIG,
+  type CartPageConfig,
+  type CheckoutPageConfig,
+} from './lib/cartCheckoutThemes.ts';
 
 const AboutUsPage = lazy(() =>
   import('./components/AboutUsPage.tsx').then((m) => ({default: m.AboutUsPage})),
@@ -331,42 +337,68 @@ function normalizePathSegment(pathname: string): string {
   return pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
 }
 
-function resolveInitialUrlState(): {
+function resolveUrlStateFromLocation(
+  pathname: string,
+  search: string,
+): {
   page: ActiveRoute['page'];
   slug: string;
   accountMode: 'customer' | 'seller';
   reviewToken: string;
   orderNumber: string;
+  matchedExact: boolean;
 } {
-  if (typeof window === 'undefined') {
-    return {page: 'home', slug: '', accountMode: 'customer', reviewToken: '', orderNumber: ''};
-  }
-  const path = window.location.pathname.toLowerCase();
+  const path = pathname.toLowerCase();
   const seg = normalizePathSegment(path);
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(search);
   const reviewToken = params.get('reviewToken') || '';
   const orderNumber = params.get('order') || '';
 
+  if (!seg) {
+    if (reviewToken) {
+      return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+    }
+    return {page: 'home', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
   if (seg === 'admin' || seg === 'wp-admin' || seg === 'login-admin') {
-    return {page: 'admin', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+    return {page: 'admin', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
   }
   if (seg === 'seller-portal') {
-    return {page: 'account', slug: '', accountMode: 'seller', reviewToken, orderNumber};
+    return {page: 'account', slug: '', accountMode: 'seller', reviewToken, orderNumber, matchedExact: true};
   }
   if (seg === 'vendors' || seg === 'sellers') {
-    return {page: 'vendors', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+    return {page: 'vendors', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'cart' || seg === 'bag' || seg === 'basket') {
+    return {page: 'cart', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'checkout' || seg === 'pay') {
+    return {page: 'checkout', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'track' || seg === 'track-order' || seg === 'order-tracking') {
+    return {page: 'track', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'about' || seg === 'about-us') {
+    return {page: 'about', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'contact' || seg === 'contact-us') {
+    return {page: 'contact', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
+  }
+  if (seg === 'policies' || seg === 'policy' || seg === 'privacy-policy' || seg === 'terms' || seg === 'refund-policy') {
+    return {page: 'policies', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
   }
   if (path.startsWith('/vendor/') || path.startsWith('/store/')) {
     return {
       page: 'vendor_store',
-      slug: path.replace(/^\/(?:vendor|store)\//, ''),
+      slug: path.replace(/^\/(?:vendor|store)\//, '').replace(/\/+$/, ''),
       accountMode: 'customer',
       reviewToken,
       orderNumber,
+      matchedExact: true,
     };
   }
   if (seg === 'account') {
-    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
   }
   if (path.startsWith('/product/')) {
     return {
@@ -375,6 +407,7 @@ function resolveInitialUrlState(): {
       accountMode: 'customer',
       reviewToken,
       orderNumber,
+      matchedExact: true,
     };
   }
   if (path.startsWith('/category/')) {
@@ -384,6 +417,7 @@ function resolveInitialUrlState(): {
       accountMode: 'customer',
       reviewToken,
       orderNumber,
+      matchedExact: true,
     };
   }
   if (path.startsWith('/page/')) {
@@ -393,12 +427,27 @@ function resolveInitialUrlState(): {
       accountMode: 'customer',
       reviewToken,
       orderNumber,
+      matchedExact: true,
     };
   }
   if (reviewToken) {
-    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+    return {page: 'account', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: true};
   }
-  return {page: 'home', slug: '', accountMode: 'customer', reviewToken, orderNumber};
+  return {page: 'home', slug: '', accountMode: 'customer', reviewToken, orderNumber, matchedExact: false};
+}
+
+function resolveInitialUrlState() {
+  if (typeof window === 'undefined') {
+    return {
+      page: 'home' as ActiveRoute['page'],
+      slug: '',
+      accountMode: 'customer' as 'customer' | 'seller',
+      reviewToken: '',
+      orderNumber: '',
+      matchedExact: true,
+    };
+  }
+  return resolveUrlStateFromLocation(window.location.pathname, window.location.search);
 }
 
 export default function App() {
@@ -452,6 +501,10 @@ export default function App() {
   const [homepage, setHomepage] = useState<HomepageContent>(FALLBACK_HOMEPAGE_CONTENT);
   const [seoConfig, setSeoConfig] = useState<SeoSuiteConfig>({});
   const [loginPanels, setLoginPanels] = useState<LoginPanelsConfig>(DEFAULT_LOGIN_PANELS_CONFIG);
+  const [cartPageConfig, setCartPageConfig] = useState<CartPageConfig>(DEFAULT_CART_PAGE_CONFIG);
+  const [checkoutPageConfig, setCheckoutPageConfig] = useState<CheckoutPageConfig>(
+    DEFAULT_CHECKOUT_PAGE_CONFIG,
+  );
   const [siteUrl, setSiteUrl] = useState<string>('');
   const [menuItems, setMenuItems] = useState<MenuItemConfig[]>(FALLBACK_MENU_ITEMS);
   const [supportEmail, setSupportEmail] = useState<string>('orders@advityasanatani.in');
@@ -533,13 +586,34 @@ export default function App() {
 
   const [customerToken, setCustomerToken] = useState<string>('');
   const [customerUser, setCustomerUser] = useState<CustomerProfile | null>(null);
-  const [cartItems, setCartItems] = useState<CartItem[]>([
-    {
-      productId: 'prod-nirakar-zero-mukhi',
-      variantId: 'var-unenergized',
-      quantity: 1,
-    },
-  ]);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('advitya_cart_items_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed as CartItem[];
+        }
+      } catch {
+        // Ignore storage read issues
+      }
+    }
+    return [
+      {
+        productId: 'prod-nirakar-zero-mukhi',
+        variantId: 'var-unenergized',
+        quantity: 1,
+      },
+    ];
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('advitya_cart_items_v1', JSON.stringify(cartItems));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [cartItems]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cartToast, setCartToast] = useState('');
 
@@ -641,6 +715,8 @@ export default function App() {
           supportPhone?: string;
           festival?: FestivalRuntimeInfo;
           loginPanels?: LoginPanelsConfig;
+          cartPageConfig?: CartPageConfig;
+          checkoutPageConfig?: CheckoutPageConfig;
         };
         if (typeof cfg.siteUrl === 'string') {
           setSiteUrl(cfg.siteUrl);
@@ -650,6 +726,12 @@ export default function App() {
         }
         if (cfg.loginPanels && typeof cfg.loginPanels === 'object') {
           setLoginPanels(cfg.loginPanels);
+        }
+        if (cfg.cartPageConfig && typeof cfg.cartPageConfig === 'object') {
+          setCartPageConfig(cfg.cartPageConfig);
+        }
+        if (cfg.checkoutPageConfig && typeof cfg.checkoutPageConfig === 'object') {
+          setCheckoutPageConfig(cfg.checkoutPageConfig);
         }
         if (typeof cfg.websiteName === 'string' && cfg.websiteName.trim()) {
           setWebsiteName(cfg.websiteName);
@@ -858,10 +940,32 @@ export default function App() {
       .catch(() => {});
   }, [geolocationEnabled, enabledCurrencies]);
 
-  // Resolve custom permalinks for products, categories & CMS pages on load
+  // Resolve custom permalinks & custom portal slugs for products, categories & CMS pages on load
   useEffect(() => {
     if (typeof window === 'undefined' || permalinkMatchedOnce || products.length === 0) return;
     const currentSeg = normalizePathSegment(window.location.pathname);
+    const adminSlug = (portalPaths.adminLoginPath || 'login-admin').toLowerCase();
+    const vendorSlug = (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase();
+    const customerSlug = (portalPaths.customerLoginPath || 'account').toLowerCase();
+
+    if (currentSeg === adminSlug) {
+      setActivePage('admin');
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+    if (currentSeg === vendorSlug) {
+      setAccountPortalMode('seller');
+      setActivePage('account');
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+    if (currentSeg === customerSlug) {
+      setAccountPortalMode('customer');
+      setActivePage('account');
+      setPermalinkMatchedOnce(true);
+      return;
+    }
+
     if (
       !currentSeg ||
       currentSeg === 'admin' ||
@@ -871,14 +975,28 @@ export default function App() {
       currentSeg === 'seller-portal' ||
       currentSeg === 'vendors' ||
       currentSeg === 'sellers' ||
+      currentSeg === 'cart' ||
+      currentSeg === 'bag' ||
+      currentSeg === 'basket' ||
+      currentSeg === 'checkout' ||
+      currentSeg === 'pay' ||
+      currentSeg === 'track' ||
+      currentSeg === 'track-order' ||
+      currentSeg === 'order-tracking' ||
+      currentSeg === 'about' ||
+      currentSeg === 'about-us' ||
+      currentSeg === 'contact' ||
+      currentSeg === 'contact-us' ||
+      currentSeg === 'policies' ||
+      currentSeg === 'policy' ||
+      currentSeg === 'privacy-policy' ||
+      currentSeg === 'terms' ||
+      currentSeg === 'refund-policy' ||
       currentSeg.startsWith('vendor/') ||
       currentSeg.startsWith('store/') ||
       currentSeg.startsWith('product/') ||
       currentSeg.startsWith('category/') ||
-      currentSeg.startsWith('page/') ||
-      currentSeg === (portalPaths.adminLoginPath || 'login-admin').toLowerCase() ||
-      currentSeg === (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase() ||
-      currentSeg === (portalPaths.customerLoginPath || 'account').toLowerCase()
+      currentSeg.startsWith('page/')
     ) {
       setPermalinkMatchedOnce(true);
       return;
@@ -925,7 +1043,41 @@ export default function App() {
       .finally(() => setPermalinkMatchedOnce(true));
   }, [products, homepage.categories, portalPaths, permalinkMatchedOnce]);
 
-  // Keep browser URL synced for custom Admin, Vendor, Customer, and custom permalink routes
+  // Handle browser Back / Forward navigation cleanly across all pages
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const next = resolveUrlStateFromLocation(window.location.pathname, window.location.search);
+      const seg = normalizePathSegment(window.location.pathname);
+      const adminSlug = (portalPaths.adminLoginPath || 'login-admin').toLowerCase();
+      const vendorSlug = (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase();
+      const customerSlug = (portalPaths.customerLoginPath || 'account').toLowerCase();
+      if (seg === adminSlug) {
+        setActivePage('admin');
+        return;
+      }
+      if (seg === vendorSlug) {
+        setAccountPortalMode('seller');
+        setActivePage('account');
+        return;
+      }
+      if (seg === customerSlug) {
+        setAccountPortalMode('customer');
+        setActivePage('account');
+        return;
+      }
+      if (next.page === 'category') setActiveCategorySlug(next.slug || 'all');
+      if (next.page === 'product') setActiveProductSlug(next.slug);
+      if (next.page === 'page') setActiveCmsSlug(next.slug || 'journal');
+      if (next.page === 'vendor_store') setActiveVendorSlug(next.slug || '');
+      if (next.page === 'account') setAccountPortalMode(next.accountMode);
+      setActivePage(next.page);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [portalPaths]);
+
+  // Keep browser URL synced for EVERY page so refreshing never redirects away
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const currentSeg = normalizePathSegment(window.location.pathname);
@@ -933,17 +1085,26 @@ export default function App() {
     const vendorSlug = (portalPaths.vendorPortalPath || 'seller-portal').toLowerCase();
     const customerSlug = (portalPaths.customerLoginPath || 'account').toLowerCase();
 
-    if (activePage === 'admin') {
-      if (currentSeg !== adminSlug) {
-        window.history.pushState({}, '', `/${adminSlug}${window.location.search}`);
+    const syncPath = (targetPath: string, preserveSearch = false) => {
+      const normalizedTarget = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+      const nextUrl = preserveSearch ? `${normalizedTarget}${window.location.search}` : normalizedTarget;
+      const curFull = preserveSearch
+        ? `${window.location.pathname}${window.location.search}`
+        : window.location.pathname;
+      if (curFull.toLowerCase() !== nextUrl.toLowerCase()) {
+        window.history.pushState({}, '', nextUrl);
       }
+    };
+
+    if (activePage === 'admin') {
+      if (currentSeg !== adminSlug) syncPath(`/${adminSlug}`, true);
       return;
     }
 
     if (activePage === 'account') {
       const targetSlug = accountPortalMode === 'seller' ? vendorSlug : customerSlug;
       if (currentSeg !== targetSlug && !window.location.search.includes('reviewToken=')) {
-        window.history.pushState({}, '', `/${targetSlug}`);
+        syncPath(`/${targetSlug}`);
       }
       return;
     }
@@ -958,9 +1119,7 @@ export default function App() {
         const targetPath = prodObj.customPermalink?.trim()
           ? `/${normalizePathSegment(prodObj.customPermalink)}`
           : `/product/${prodObj.slug}`;
-        if (window.location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
-          window.history.pushState({}, '', targetPath);
-        }
+        syncPath(targetPath);
       }
       return;
     }
@@ -974,29 +1133,75 @@ export default function App() {
       const targetPath = catObj?.customPermalink?.trim()
         ? `/${normalizePathSegment(catObj.customPermalink)}`
         : `/category/${activeCategorySlug || 'all'}`;
-      if (window.location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
-        window.history.pushState({}, '', targetPath);
-      }
+      syncPath(targetPath);
       return;
     }
 
+    if (activePage === 'cart') {
+      syncPath('/cart');
+      return;
+    }
+
+    if (activePage === 'checkout') {
+      syncPath('/checkout');
+      return;
+    }
+
+    if (activePage === 'track') {
+      syncPath('/track');
+      return;
+    }
+
+    if (activePage === 'about') {
+      syncPath('/about');
+      return;
+    }
+
+    if (activePage === 'contact') {
+      syncPath('/contact');
+      return;
+    }
+
+    if (activePage === 'policies') {
+      syncPath('/policies');
+      return;
+    }
+
+    if (activePage === 'vendors') {
+      syncPath('/vendors');
+      return;
+    }
+
+    if (activePage === 'vendor_store') {
+      syncPath(`/vendor/${activeVendorSlug}`);
+      return;
+    }
+
+    if (activePage === 'page') {
+      syncPath(`/page/${activeCmsSlug || 'journal'}`);
+      return;
+    }
+
+    // Do not wipe an unrecognized custom permalink path until permalink resolution finishes
     if (activePage === 'home') {
+      if (!permalinkMatchedOnce && !initialUrl.matchedExact) return;
       if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
         window.history.pushState({}, '', '/');
       }
-      return;
     }
-
-    if (
-      currentSeg === adminSlug ||
-      currentSeg === vendorSlug ||
-      currentSeg === customerSlug ||
-      currentSeg === 'login-admin' ||
-      currentSeg === 'admin'
-    ) {
-      window.history.pushState({}, '', '/');
-    }
-  }, [activePage, accountPortalMode, portalPaths, activeProductSlug, activeCategorySlug, products, homepage.categories]);
+  }, [
+    activePage,
+    accountPortalMode,
+    portalPaths,
+    activeProductSlug,
+    activeCategorySlug,
+    activeVendorSlug,
+    activeCmsSlug,
+    products,
+    homepage.categories,
+    permalinkMatchedOnce,
+    initialUrl.matchedExact,
+  ]);
 
   function handleNavigateRoute(next: ActiveRoute) {
     if (next.page === 'category') {
@@ -1073,7 +1278,7 @@ export default function App() {
 
     if (openCheckout) {
       setDrawerOpen(false);
-      setActivePage('cart');
+      setActivePage('checkout');
       window.scrollTo({top: 0, behavior: 'smooth'});
     } else {
       setCartToast(`Added "${product.name}" to your bag`);
@@ -1971,8 +2176,9 @@ export default function App() {
           />
         )}
 
-        {activePage === 'cart' && (
+        {(activePage === 'cart' || activePage === 'checkout') && (
           <CartCheckoutPage
+            mode={activePage === 'checkout' ? 'checkout' : 'cart'}
             websiteName={websiteName}
             items={cartItems}
             products={products}
@@ -1982,6 +2188,8 @@ export default function App() {
             gateways={gateways}
             upiDirectConfig={upiDirectConfig}
             cartColors={cartColors}
+            cartPageConfig={cartPageConfig}
+            checkoutPageConfig={checkoutPageConfig}
             customerToken={customerToken}
             customerUser={customerUser}
             geolocationEnabled={geolocationEnabled}
@@ -1992,6 +2200,8 @@ export default function App() {
             storefrontShipping={storefrontShipping}
             onChangeCurrency={setCurrency}
             onBackHome={() => handleNavigateRoute({page: 'home'})}
+            onGoToCart={() => handleNavigateRoute({page: 'cart'})}
+            onGoToCheckout={() => handleNavigateRoute({page: 'checkout'})}
             onUpdateQty={handleUpdateQty}
             onRemoveItem={handleRemoveItem}
             onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
@@ -2084,6 +2294,7 @@ export default function App() {
         onRemoveItem={handleRemoveItem}
         onQuickAddProduct={(prod) => handleAddToCart(prod, undefined, 1, false)}
         onGoToCartPage={() => handleNavigateRoute({page: 'cart'})}
+        onGoToCheckoutPage={() => handleNavigateRoute({page: 'checkout'})}
       />
 
       <WishlistDrawer
