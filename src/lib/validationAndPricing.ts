@@ -22,9 +22,62 @@ export interface PhoneValidationResult {
 }
 
 /**
+ * Keeps only digits (0-9) and an optional single '+' strictly at the start for country code.
+ */
+export function sanitizePhoneInput(raw: string): string {
+  const str = String(raw || '');
+  const hasLeadingPlus = str.trimStart().startsWith('+');
+  const digitsOnly = str.replace(/\D/g, '').slice(0, 15);
+  return hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
+}
+
+export interface EmailValidationResult {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+}
+
+/**
+ * Validates that an email address contains '@' and follows a valid domain format.
+ */
+export function validateEmailFormat(raw: string, required = true): EmailValidationResult {
+  const normalized = String(raw || '').trim().toLowerCase();
+  if (!normalized) {
+    return required
+      ? {valid: false, normalized: '', error: 'Email address is required (e.g. name@example.com).'}
+      : {valid: true, normalized: ''};
+  }
+  if (!normalized.includes('@')) {
+    return {
+      valid: false,
+      normalized,
+      error: "Email address must include '@' (e.g. name@example.com).",
+    };
+  }
+  const parts = normalized.split('@');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return {
+      valid: false,
+      normalized,
+      error: 'Please enter a valid email address (e.g. name@example.com).',
+    };
+  }
+  if (
+    normalized.includes('..') ||
+    !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(normalized)
+  ) {
+    return {
+      valid: false,
+      normalized,
+      error: 'Invalid email format. Enter a complete email like name@example.com.',
+    };
+  }
+  return {valid: true, normalized};
+}
+
+/**
  * Validates customer mobile numbers against spam, fake, sequential, or repetitive cheat inputs.
- * Rejects <10 digits, repeated digits (9999999999), ascending/descending sequences (1234567890, 9876543210),
- * repeating pairs/blocks (1212121212, 1234512345), low-entropy digits, and invalid Indian prefixes.
+ * Only digits are allowed, with an optional '+' strictly at the start for country code.
  */
 export function validateAntiSpamPhone(rawInput: string, country = 'India'): PhoneValidationResult {
   const trimmed = String(rawInput || '').trim();
@@ -32,7 +85,15 @@ export function validateAntiSpamPhone(rawInput: string, country = 'India'): Phon
     return {valid: false, normalized: '', error: 'Mobile number is required.'};
   }
 
-  let digits = trimmed.replace(/[\s\-().+]/g, '');
+  if (!/^\+?\d+$/.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: sanitizePhoneInput(trimmed),
+      error: "Only numbers are allowed, with optional '+' only at the start for country code.",
+    };
+  }
+
+  let digits = trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
   const isIndia = !country || country.trim().toLowerCase() === 'india' || country.trim().toUpperCase() === 'IN';
 
   // Normalize leading country code for India (+91 / 91 / 0)

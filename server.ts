@@ -129,6 +129,7 @@ import {registerPromoRoutes} from './server/promoRoutes.ts';
 import {
   calculateCartTotals,
   validateAntiSpamPhone,
+  validateEmailFormat,
 } from './src/lib/validationAndPricing.ts';
 import {
   DEFAULT_BRAND_LOGO_STYLE,
@@ -7770,10 +7771,18 @@ async function startServer() {
   // Public Order Creation (Anti-spam phone validation, Coupons, Shipping Zones, 6 Tax Modes, Guest Auto-Account, Digital Grants & Admin Alert)
   app.post('/api/orders', async (req, res) => {
     const body = req.body as Record<string, unknown>;
-    const customerName = String(body.customerName || '').trim();
+    const firstName = String(body.firstName || '').trim();
+    const lastName = String(body.lastName || '').trim();
+    const customerName =
+      String(body.customerName || '').trim() || `${firstName} ${lastName}`.trim();
     const phoneRaw = String(body.phone || '').trim();
-    const email = String(body.email || '').trim().toLowerCase();
-    const address = String(body.address || '').trim();
+    const emailRaw = String(body.email || '').trim().toLowerCase();
+    const streetAddress = String(body.streetAddress || body.address || '').trim();
+    const landmark = String(body.landmark || '').trim();
+    const address =
+      landmark && !streetAddress.toLowerCase().includes(landmark.toLowerCase())
+        ? `${streetAddress}, Landmark: ${landmark}`
+        : streetAddress;
     const city = String(body.city || '').trim();
     const state = String(body.state || '').trim();
     const country = String(body.country || 'India').trim();
@@ -7794,6 +7803,15 @@ async function startServer() {
       res.status(400).json({error: 'Please fill in all required shipping details.'});
       return;
     }
+
+    const emailCheck = validateEmailFormat(emailRaw, false);
+    if (!emailCheck.valid) {
+      res.status(400).json({
+        error: emailCheck.error || "Please enter a valid email address containing '@'.",
+      });
+      return;
+    }
+    const email = emailCheck.normalized;
 
     const billingSameAsShipping =
       typeof body.billingSameAsShipping === 'boolean' ? body.billingSameAsShipping : true;

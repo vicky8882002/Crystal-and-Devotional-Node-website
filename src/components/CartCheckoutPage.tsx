@@ -53,7 +53,11 @@ import {
   type StorefrontShippingDisplayConfig,
   type UpiDirectConfig,
 } from '../lib/storeTypes.ts';
-import {validateAntiSpamPhone} from '../lib/validationAndPricing.ts';
+import {
+  sanitizePhoneInput,
+  validateAntiSpamPhone,
+  validateEmailFormat,
+} from '../lib/validationAndPricing.ts';
 import {ResilientImage} from './ResilientImage.tsx';
 
 export interface PublicGatewayOption {
@@ -217,6 +221,9 @@ function renderDynamicField(
     inputStyle === 'underline' ? '' : radiusClass
   }`;
 
+  const isPhoneField = field.type === 'tel' || field.key === 'phone';
+  const isEmailField = field.type === 'email' || field.key === 'email';
+
   return (
     <div
       key={field.id}
@@ -254,6 +261,74 @@ function renderDynamicField(
             </option>
           ))}
         </select>
+      ) : isPhoneField ? (
+        <input
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          maxLength={16}
+          required={field.required}
+          value={value}
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const navKeys = [
+              'Backspace',
+              'Delete',
+              'Tab',
+              'Escape',
+              'Enter',
+              'ArrowLeft',
+              'ArrowRight',
+              'ArrowUp',
+              'ArrowDown',
+              'Home',
+              'End',
+            ];
+            if (navKeys.includes(e.key)) return;
+            if (e.key === '+') {
+              const target = e.currentTarget;
+              const atStart = (target.selectionStart ?? 0) === 0;
+              const hasSelectionReplacingStart =
+                atStart && (target.selectionEnd ?? 0) > 0 && target.value.startsWith('+');
+              if (atStart && (!target.value.startsWith('+') || hasSelectionReplacingStart)) {
+                return;
+              }
+              e.preventDefault();
+              return;
+            }
+            if (!/^[0-9]$/.test(e.key)) {
+              e.preventDefault();
+            }
+          }}
+          onChange={(e) => onChange(sanitizePhoneInput(e.target.value))}
+          placeholder={field.placeholder || '+919876543210'}
+          style={inputBaseStyle}
+          className={`${sharedClass} tabular-nums`}
+        />
+      ) : isEmailField ? (
+        <div className="relative flex items-center">
+          <span
+            aria-hidden="true"
+            style={{color: palette.muted}}
+            className="absolute left-3 text-sm font-semibold pointer-events-none select-none"
+          >
+            @
+          </span>
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required={field.required}
+            value={value}
+            onChange={(e) => onChange(e.target.value.replace(/\s+/g, ''))}
+            placeholder={field.placeholder || 'name@example.com'}
+            style={{
+              ...inputBaseStyle,
+              borderColor: inlineError ? palette.accent : palette.border,
+            }}
+            className={`${sharedClass} pl-8`}
+          />
+        </div>
       ) : (
         <input
           type={field.type}
@@ -262,8 +337,13 @@ function renderDynamicField(
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder}
           style={inputBaseStyle}
-          className={`${sharedClass} ${field.key === 'pinCode' || field.key === 'phone' ? 'tabular-nums' : ''}`}
+          className={`${sharedClass} ${field.key === 'pinCode' ? 'tabular-nums' : ''}`}
         />
+      )}
+      {isPhoneField && !inlineError && (
+        <p style={{color: palette.muted}} className="text-[10px] mt-1">
+          Numbers only. Use &lsquo;+&rsquo; only at the start for country code.
+        </p>
       )}
       {inlineError && (
         <p style={{color: palette.accent}} className="text-[11px] mt-1 font-medium">
@@ -357,17 +437,24 @@ export function CartCheckoutPage({
   const [selectedGatewayId, setSelectedGatewayId] = useState<IndianGatewayId>(
     prepaidGateways[0]?.id || 'razorpay',
   );
-  const [shippingValues, setShippingValues] = useState<Record<string, string>>(() => ({
-    country: 'India',
-    ...(customerUser
-      ? {
-          fullName: customerUser.name || '',
-          phone: customerUser.phone || '',
-          email: customerUser.email || '',
-        }
-      : {}),
-    ...(initialDraft.shippingValues || {}),
-  }));
+  const [shippingValues, setShippingValues] = useState<Record<string, string>>(() => {
+    const parts = (customerUser?.name || '').trim().split(/\s+/).filter(Boolean);
+    const derivedFirst = parts[0] || '';
+    const derivedLast = parts.slice(1).join(' ');
+    return {
+      country: 'India',
+      ...(customerUser
+        ? {
+            firstName: derivedFirst,
+            lastName: derivedLast,
+            fullName: customerUser.name || '',
+            phone: sanitizePhoneInput(customerUser.phone || ''),
+            email: customerUser.email || '',
+          }
+        : {}),
+      ...(initialDraft.shippingValues || {}),
+    };
+  });
   const [billingValues, setBillingValues] = useState<Record<string, string>>(() => ({
     country: 'India',
     ...(initialDraft.billingValues || {}),
@@ -393,6 +480,9 @@ export function CartCheckoutPage({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [phoneInlineError, setPhoneInlineError] = useState('');
+  const [emailInlineError, setEmailInlineError] = useState('');
+  const [billingPhoneInlineError, setBillingPhoneInlineError] = useState('');
+  const [billingEmailInlineError, setBillingEmailInlineError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
   // BHIM UPI 2-Step QR Checkout State
@@ -407,10 +497,14 @@ export function CartCheckoutPage({
   const activeCurrencies: CurrencyCode[] =
     enabledCurrencies.length > 0 ? enabledCurrencies : ['INR'];
 
-  const customerName = shippingValues.fullName || '';
+  const firstName = (shippingValues.firstName || '').trim();
+  const lastName = (shippingValues.lastName || '').trim();
+  const customerName = `${firstName} ${lastName}`.trim() || (shippingValues.fullName || '').trim();
   const phone = shippingValues.phone || '';
   const email = shippingValues.email || '';
-  const address = shippingValues.address || '';
+  const streetAddress = (shippingValues.address || '').trim();
+  const landmark = (shippingValues.landmark || '').trim();
+  const address = landmark ? `${streetAddress}, Landmark: ${landmark}` : streetAddress;
   const city = shippingValues.city || '';
   const stateName = shippingValues.state || '';
   const country = shippingValues.country || 'India';
@@ -441,11 +535,14 @@ export function CartCheckoutPage({
 
   useEffect(() => {
     if (customerUser) {
+      const parts = (customerUser.name || '').trim().split(/\s+/).filter(Boolean);
       setShippingValues((prev) => ({
         ...prev,
+        firstName: prev.firstName || parts[0] || '',
+        lastName: prev.lastName || parts.slice(1).join(' ') || '',
         fullName: prev.fullName || customerUser.name || '',
         email: prev.email || customerUser.email || '',
-        phone: prev.phone || customerUser.phone || '',
+        phone: prev.phone || sanitizePhoneInput(customerUser.phone || ''),
       }));
     }
   }, [customerUser]);
@@ -738,22 +835,57 @@ export function CartCheckoutPage({
   );
 
   function setShippingField(key: string, val: string) {
-    setShippingValues((prev) => ({...prev, [key]: val}));
+    const nextVal = key === 'phone' ? sanitizePhoneInput(val) : val;
+    setShippingValues((prev) => ({...prev, [key]: nextVal}));
     if (key === 'phone') {
-      if (val.trim().length >= 5) {
-        const check = validateAntiSpamPhone(val, country);
+      if (nextVal.trim().length >= 5) {
+        const check = validateAntiSpamPhone(nextVal, country);
         setPhoneInlineError(check.valid ? '' : check.error || 'Invalid mobile number.');
       } else {
         setPhoneInlineError('');
       }
     }
+    if (key === 'email') {
+      if (nextVal.trim().length > 0) {
+        const emailCheck = validateEmailFormat(nextVal, false);
+        setEmailInlineError(emailCheck.valid ? '' : emailCheck.error || 'Invalid email format.');
+      } else {
+        setEmailInlineError('');
+      }
+    }
+  }
+
+  function setBillingField(key: string, val: string) {
+    const nextVal = key === 'phone' ? sanitizePhoneInput(val) : val;
+    setBillingValues((prev) => ({...prev, [key]: nextVal}));
+    if (key === 'phone') {
+      if (nextVal.trim().length >= 5) {
+        const check = validateAntiSpamPhone(nextVal, billingValues.country || country);
+        setBillingPhoneInlineError(check.valid ? '' : check.error || 'Invalid billing phone number.');
+      } else {
+        setBillingPhoneInlineError('');
+      }
+    }
+    if (key === 'email') {
+      if (nextVal.trim().length > 0) {
+        const emailCheck = validateEmailFormat(nextVal, false);
+        setBillingEmailInlineError(
+          emailCheck.valid ? '' : emailCheck.error || 'Invalid billing email format.',
+        );
+      } else {
+        setBillingEmailInlineError('');
+      }
+    }
   }
 
   function applySavedAddress(addr: CustomerAddress) {
+    const parts = (addr.fullName || '').trim().split(/\s+/).filter(Boolean);
     setShippingValues((prev) => ({
       ...prev,
+      firstName: parts[0] || '',
+      lastName: parts.slice(1).join(' ') || '',
       fullName: addr.fullName,
-      phone: addr.phone,
+      phone: sanitizePhoneInput(addr.phone || ''),
       address: addr.address,
       city: addr.city,
       state: addr.state,
@@ -799,6 +931,17 @@ export function CartCheckoutPage({
       return;
     }
 
+    const firstNameField = enabledShippingFields.find((f) => f.key === 'firstName');
+    const lastNameField = enabledShippingFields.find((f) => f.key === 'lastName');
+    if (firstNameField?.required && !firstName) {
+      setErrorMsg('Please enter your First Name.');
+      return;
+    }
+    if (lastNameField?.required && !lastName) {
+      setErrorMsg('Please enter your Last Name.');
+      return;
+    }
+
     const phoneCheck = validateAntiSpamPhone(phone, country);
     if (!phoneCheck.valid) {
       const msg = phoneCheck.error || 'Please enter a valid 10-digit mobile number.';
@@ -807,8 +950,33 @@ export function CartCheckoutPage({
       return;
     }
 
-    const coreKeys = new Set(['fullName', 'phone', 'email', 'address', 'city', 'state', 'country', 'pinCode']);
+    const emailField = enabledShippingFields.find((f) => f.key === 'email' || f.type === 'email');
+    const emailCheck = validateEmailFormat(email, Boolean(emailField?.required));
+    if (!emailCheck.valid) {
+      const msg = emailCheck.error || "Please enter a valid email address containing '@'.";
+      setEmailInlineError(msg);
+      setErrorMsg(msg);
+      return;
+    }
+    setEmailInlineError('');
+
+    const coreKeys = new Set([
+      'firstName',
+      'lastName',
+      'fullName',
+      'phone',
+      'email',
+      'address',
+      'landmark',
+      'city',
+      'state',
+      'country',
+      'pinCode',
+    ]);
     const customShippingFields: Record<string, string> = {};
+    if (landmark) customShippingFields.landmark = landmark;
+    if (firstName) customShippingFields.firstName = firstName;
+    if (lastName) customShippingFields.lastName = lastName;
     for (const f of enabledShippingFields) {
       if (!coreKeys.has(f.key) && shippingValues[f.key]?.trim()) {
         customShippingFields[f.key] = shippingValues[f.key].trim();
@@ -821,6 +989,29 @@ export function CartCheckoutPage({
 
     const billingAddressPayload: Record<string, string> = {};
     if (shouldSendSeparateBilling) {
+      const billPhoneVal = (billingValues.phone || '').trim();
+      if (billPhoneVal) {
+        const bpCheck = validateAntiSpamPhone(billPhoneVal, billingValues.country || country);
+        if (!bpCheck.valid) {
+          const msg = bpCheck.error || 'Please enter a valid billing phone number.';
+          setBillingPhoneInlineError(msg);
+          setErrorMsg(msg);
+          return;
+        }
+        setBillingPhoneInlineError('');
+      }
+      const billEmailVal = (billingValues.email || '').trim();
+      const billEmailField = enabledBillingFields.find((f) => f.key === 'email' || f.type === 'email');
+      if (billEmailVal || billEmailField?.required) {
+        const beCheck = validateEmailFormat(billEmailVal, Boolean(billEmailField?.required));
+        if (!beCheck.valid) {
+          const msg = beCheck.error || "Please enter a valid billing email address containing '@'.";
+          setBillingEmailInlineError(msg);
+          setErrorMsg(msg);
+          return;
+        }
+        setBillingEmailInlineError('');
+      }
       for (const f of enabledBillingFields) {
         if (billingValues[f.key]?.trim()) {
           billingAddressPayload[f.key] = billingValues[f.key].trim();
@@ -835,10 +1026,14 @@ export function CartCheckoutPage({
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
+          firstName,
+          lastName,
           customerName,
           phone: phoneCheck.normalized,
-          email,
+          email: emailCheck.normalized,
           address,
+          streetAddress,
+          landmark,
           city,
           state: stateName,
           country,
@@ -1783,7 +1978,11 @@ export function CartCheckoutPage({
               activePalette,
               checkoutTheme.inputStyle,
               activeRadius,
-              field.key === 'phone' ? phoneInlineError : undefined,
+              field.key === 'phone' || field.type === 'tel'
+                ? phoneInlineError
+                : field.key === 'email' || field.type === 'email'
+                  ? emailInlineError
+                  : undefined,
             ),
           )}
         </div>
@@ -1917,10 +2116,15 @@ export function CartCheckoutPage({
                 renderDynamicField(
                   field,
                   billingValues[field.key] || '',
-                  (val) => setBillingValues((prev) => ({...prev, [field.key]: val})),
+                  (val) => setBillingField(field.key, val),
                   activePalette,
                   checkoutTheme.inputStyle,
                   activeRadius,
+                  field.key === 'phone' || field.type === 'tel'
+                    ? billingPhoneInlineError
+                    : field.key === 'email' || field.type === 'email'
+                      ? billingEmailInlineError
+                      : undefined,
                 ),
               )}
             </div>
