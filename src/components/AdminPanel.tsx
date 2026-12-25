@@ -111,6 +111,8 @@ import {
   type ProductCtaOverride,
   type ProductCustomSpecItem,
   type ProductCustomTabItem,
+  type ProductTabLayoutMode,
+  type ProductTabsConfig,
   type ProductNotificationSubscriber,
   type ProductOfferConfig,
   type ProductQuestion,
@@ -537,6 +539,12 @@ const EMPTY_FORM = {
   specTemplateId: '',
   customSpecs: [] as ProductCustomSpecItem[],
   customTabs: [] as ProductCustomTabItem[],
+  productTabsConfig: {
+    layout: 'default' as ProductTabLayoutMode,
+    significance: {title: 'Sacred Significance', enabled: true, deleted: false},
+    specs: {title: 'Specifications & Tags', enabled: true, deleted: false},
+    vidhi: {title: 'Wearing Vidhi', enabled: true, deleted: false},
+  } as ProductTabsConfig,
   showAddToCartOverride: 'inherit' as ProductCtaOverride,
   showBuyNowOverride: 'inherit' as ProductCtaOverride,
   productPageStyleId: '',
@@ -1616,8 +1624,27 @@ export function AdminPanel({
       customSpecs: (product.customSpecs || []).map((s) => ({...s})),
       customTabs: (product.customTabs || []).map((t) => ({
         ...t,
+        enabled: t.enabled !== false,
         specs: (t.specs || []).map((s) => ({...s})),
       })),
+      productTabsConfig: {
+        layout: product.productTabsConfig?.layout || 'default',
+        significance: {
+          title: product.productTabsConfig?.significance?.title || 'Sacred Significance',
+          enabled: product.productTabsConfig?.significance?.enabled !== false,
+          deleted: Boolean(product.productTabsConfig?.significance?.deleted),
+        },
+        specs: {
+          title: product.productTabsConfig?.specs?.title || 'Specifications & Tags',
+          enabled: product.productTabsConfig?.specs?.enabled !== false,
+          deleted: Boolean(product.productTabsConfig?.specs?.deleted),
+        },
+        vidhi: {
+          title: product.productTabsConfig?.vidhi?.title || 'Wearing Vidhi',
+          enabled: product.productTabsConfig?.vidhi?.enabled !== false,
+          deleted: Boolean(product.productTabsConfig?.vidhi?.deleted),
+        },
+      },
       showAddToCartOverride: product.showAddToCartOverride || 'inherit',
       showBuyNowOverride: product.showBuyNowOverride || 'inherit',
       productPageStyleId: product.productPageStyleId ? String(product.productPageStyleId) : '',
@@ -1740,6 +1767,7 @@ export function AdminPanel({
             id: t.id,
             title: t.title.trim(),
             content: t.content.trim(),
+            enabled: t.enabled !== false,
             specs: (t.specs || [])
               .map((sp, spIdx) => ({
                 id: sp.id || `tspec-${Date.now().toString(36)}-${spIdx}`,
@@ -1749,6 +1777,7 @@ export function AdminPanel({
               .filter((sp) => sp.label),
           }))
           .filter((t) => t.title || t.content || t.specs.length > 0),
+        productTabsConfig: form.productTabsConfig,
         showAddToCartOverride: form.showAddToCartOverride,
         showBuyNowOverride: form.showBuyNowOverride,
         productPageStyleId: form.productPageStyleId ? Number(form.productPageStyleId) : undefined,
@@ -5621,6 +5650,135 @@ export function AdminPanel({
                         )}
                       </div>
 
+                      {/* Built-in Product Tab Names, Enable/Disable, Delete & Layout Style */}
+                      <div className="space-y-3 pt-2 border-t border-[#E4D9C8]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#1F1A16]">
+                            Product Tab Layout &amp; Built-in Tab Names
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                ['default', 'Theme Default'],
+                                ['horizontal', 'Horizontal'],
+                                ['vertical', 'Vertical'],
+                                ['zigzag', 'Zig-Zag'],
+                                ['circle', 'Circle'],
+                              ] as Array<[ProductTabLayoutMode, string]>
+                            ).map(([modeKey, modeLabel]) => {
+                              const active = (form.productTabsConfig?.layout || 'default') === modeKey;
+                              return (
+                                <button
+                                  key={modeKey}
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      productTabsConfig: {
+                                        ...prev.productTabsConfig,
+                                        layout: modeKey,
+                                      },
+                                    }))
+                                  }
+                                  className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer whitespace-nowrap ${
+                                    active
+                                      ? 'bg-[#7A241D] text-white border-[#7A241D]'
+                                      : 'bg-[#FAF7F2] text-[#4A3F35] border-[#E4D9C8] hover:border-[#9A6F26]'
+                                  }`}
+                                >
+                                  {modeLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(
+                            [
+                              ['significance', 'Sacred Significance'],
+                              ['specs', 'Specifications & Tags'],
+                              ['vidhi', 'Wearing Vidhi'],
+                            ] as const
+                          ).map(([tabKey, defaultTitle]) => {
+                            const cfg = form.productTabsConfig?.[tabKey] || {
+                              title: defaultTitle,
+                              enabled: true,
+                              deleted: false,
+                            };
+                            const patchTab = (patch: Partial<typeof cfg>) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                productTabsConfig: {
+                                  ...prev.productTabsConfig,
+                                  [tabKey]: {
+                                    ...(prev.productTabsConfig?.[tabKey] || {
+                                      title: defaultTitle,
+                                      enabled: true,
+                                      deleted: false,
+                                    }),
+                                    ...patch,
+                                  },
+                                },
+                              }));
+                            return (
+                              <div
+                                key={tabKey}
+                                className={`flex flex-wrap items-center gap-2 p-2.5 rounded-lg border ${
+                                  cfg.deleted
+                                    ? 'bg-[#F8F4F0] border-dashed border-[#D8CBB8] opacity-75'
+                                    : cfg.enabled === false
+                                      ? 'bg-[#F5F2EE] border-[#E4D9C8] opacity-75'
+                                      : 'bg-white border-[#E4D9C8]'
+                                }`}
+                              >
+                                <input
+                                  type="text"
+                                  disabled={Boolean(cfg.deleted)}
+                                  value={cfg.title}
+                                  onChange={(e) => patchTab({title: e.target.value})}
+                                  placeholder={defaultTitle}
+                                  className="flex-1 min-w-[180px] px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-semibold disabled:opacity-60"
+                                />
+                                {cfg.deleted ? (
+                                  <>
+                                    <span className="text-[11px] font-medium text-[#7A241D]">
+                                      Deleted from product
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => patchTab({deleted: false, enabled: true})}
+                                      className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#1F1A16] text-white rounded cursor-pointer whitespace-nowrap"
+                                    >
+                                      Restore Tab
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4A3F35] cursor-pointer whitespace-nowrap px-1">
+                                      <input
+                                        type="checkbox"
+                                        checked={cfg.enabled !== false}
+                                        onChange={(e) => patchTab({enabled: e.target.checked})}
+                                        className="w-3.5 h-3.5 accent-[#7A241D]"
+                                      />
+                                      <span>{cfg.enabled !== false ? 'Enabled' : 'Disabled'}</span>
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => patchTab({deleted: true, enabled: false})}
+                                      className="px-2.5 py-1.5 text-[11px] font-semibold border border-[#E4D9C8] rounded text-[#7A241D] hover:bg-[#FDF2F2] cursor-pointer whitespace-nowrap"
+                                    >
+                                      Delete Tab
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {/* Custom Product Tabs */}
                       <div className="space-y-2.5 pt-2 border-t border-[#E4D9C8]">
                         <div className="flex items-center justify-between gap-2">
@@ -5638,6 +5796,7 @@ export function AdminPanel({
                                     id: `ctab-${Date.now().toString(36)}`,
                                     title: '',
                                     content: '',
+                                    enabled: true,
                                     specs: [],
                                   },
                                 ],
@@ -5656,8 +5815,13 @@ export function AdminPanel({
                         ) : (
                           <div className="space-y-3">
                             {form.customTabs.map((tab, tIdx) => (
-                              <div key={tab.id} className="p-3 rounded-lg bg-white border border-[#E4D9C8] space-y-2.5">
-                                <div className="flex items-center gap-2">
+                              <div
+                                key={tab.id}
+                                className={`p-3 rounded-lg bg-white border border-[#E4D9C8] space-y-2.5 ${
+                                  tab.enabled === false ? 'opacity-70' : ''
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
                                   <input
                                     type="text"
                                     value={tab.title}
@@ -5667,8 +5831,21 @@ export function AdminPanel({
                                       setForm((prev) => ({...prev, customTabs: next}));
                                     }}
                                     placeholder="Tab Title (e.g. Material & Certification)"
-                                    className="flex-1 px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-semibold"
+                                    className="flex-1 min-w-[160px] px-2.5 py-1.5 border border-[#E4D9C8] rounded bg-[#FAF7F2] font-semibold"
                                   />
+                                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4A3F35] cursor-pointer whitespace-nowrap px-1">
+                                    <input
+                                      type="checkbox"
+                                      checked={tab.enabled !== false}
+                                      onChange={(e) => {
+                                        const next = [...form.customTabs];
+                                        next[tIdx] = {...tab, enabled: e.target.checked};
+                                        setForm((prev) => ({...prev, customTabs: next}));
+                                      }}
+                                      className="w-3.5 h-3.5 accent-[#7A241D]"
+                                    />
+                                    <span>{tab.enabled !== false ? 'On' : 'Off'}</span>
+                                  </label>
                                   <button
                                     type="button"
                                     onClick={() => {

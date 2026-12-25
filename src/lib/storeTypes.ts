@@ -1938,10 +1938,31 @@ export interface ProductCustomSpecItem {
   value: string;
 }
 
+export type ProductTabLayoutMode =
+  | 'default'
+  | 'horizontal'
+  | 'vertical'
+  | 'zigzag'
+  | 'circle';
+
+export interface ProductBuiltinTabConfig {
+  title: string;
+  enabled: boolean;
+  deleted?: boolean;
+}
+
+export interface ProductTabsConfig {
+  layout: ProductTabLayoutMode;
+  significance?: ProductBuiltinTabConfig;
+  specs?: ProductBuiltinTabConfig;
+  vidhi?: ProductBuiltinTabConfig;
+}
+
 export interface ProductCustomTabItem {
   id: string;
   title: string;
   content: string;
+  enabled?: boolean;
   specs?: ProductCustomSpecItem[];
 }
 
@@ -2332,6 +2353,7 @@ export interface Product {
   specTemplateId?: string;
   customSpecs?: ProductCustomSpecItem[];
   customTabs?: ProductCustomTabItem[];
+  productTabsConfig?: ProductTabsConfig;
   showAddToCartOverride?: ProductCtaOverride;
   showBuyNowOverride?: ProductCtaOverride;
   productPageStyleId?: number;

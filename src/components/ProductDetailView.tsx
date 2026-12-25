@@ -2758,7 +2758,25 @@ export function ProductDetailView({
               </div>
             );
 
+            const tabsCfg = product.productTabsConfig;
+            const tabLayoutMode = tabsCfg?.layout || 'default';
+            const sigCfg = tabsCfg?.significance;
+            const specCfg = tabsCfg?.specs;
+            const vidhiCfg = tabsCfg?.vidhi;
+
+            const showSignificance =
+              !sigCfg?.deleted && sigCfg?.enabled !== false && Boolean((product.description || '').trim());
+            const showSpecs =
+              !specCfg?.deleted && specCfg?.enabled !== false && hasAnySpecs;
+            const showVidhi =
+              !vidhiCfg?.deleted && vidhiCfg?.enabled !== false && Boolean((product.ritualNote || '').trim());
+
+            const significanceLabel = (sigCfg?.title || '').trim() || 'Sacred Significance';
+            const specsLabel = (specCfg?.title || '').trim() || 'Specifications & Tags';
+            const vidhiLabel = (vidhiCfg?.title || '').trim() || 'Wearing Vidhi';
+
             const cleanCustomTabs = (product.customTabs || [])
+              .filter((tab) => tab.enabled !== false)
               .map((tab) => ({
                 id: tab.id,
                 title: (tab.title || '').trim(),
@@ -2770,24 +2788,24 @@ export function ProductDetailView({
               .filter((tab) => Boolean(tab.title && (tab.content || tab.specs.length > 0)));
 
             const tabEntries: Array<{id: string; label: string; node: ReactNode}> = [];
-            if ((product.description || '').trim()) {
+            if (showSignificance) {
               tabEntries.push({
                 id: 'significance',
-                label: 'Sacred Significance',
+                label: significanceLabel,
                 node: <p className="whitespace-pre-line">{product.description}</p>,
               });
             }
-            if (hasAnySpecs) {
+            if (showSpecs) {
               tabEntries.push({
                 id: 'specs',
-                label: 'Specifications & Tags',
+                label: specsLabel,
                 node: specsGridNode,
               });
             }
-            if ((product.ritualNote || '').trim()) {
+            if (showVidhi) {
               tabEntries.push({
                 id: 'vidhi',
-                label: 'Wearing Vidhi',
+                label: vidhiLabel,
                 node: <p className="whitespace-pre-line">{product.ritualNote}</p>,
               });
             }
@@ -2826,6 +2844,200 @@ export function ProductDetailView({
               : tabEntries[0].id;
             const activeTabEntry =
               tabEntries.find((t) => t.id === resolvedActiveTab) || tabEntries[0];
+
+            // Explicit per-product Horizontal Tabs
+            if (tabLayoutMode === 'horizontal') {
+              return (
+                <div
+                  style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                  className="border rounded-xl overflow-hidden"
+                >
+                  <div
+                    style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                    className="flex flex-wrap border-b overflow-x-auto"
+                  >
+                    {tabEntries.map((entry) => {
+                      const active = resolvedActiveTab === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => setActiveTab(entry.id)}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: dPal.surface,
+                                  color: dPal.accent,
+                                  borderColor: dPal.accent,
+                                }
+                              : {color: dPal.muted, borderColor: 'transparent'}
+                          }
+                          className="px-4 py-3 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer"
+                        >
+                          {entry.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="p-5 text-sm leading-relaxed">{activeTabEntry.node}</div>
+                </div>
+              );
+            }
+
+            // Explicit per-product Vertical Tabs
+            if (tabLayoutMode === 'vertical') {
+              return (
+                <div
+                  style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                  className="border rounded-xl overflow-hidden grid grid-cols-1 md:grid-cols-12"
+                >
+                  <div
+                    style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                    className="md:col-span-4 border-b md:border-b-0 md:border-r flex flex-col divide-y"
+                  >
+                    {tabEntries.map((entry) => {
+                      const active = resolvedActiveTab === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => setActiveTab(entry.id)}
+                          style={{
+                            borderColor: dPal.border,
+                            backgroundColor: active ? dPal.surface : 'transparent',
+                            color: active ? dPal.accent : dPal.muted,
+                          }}
+                          className={`w-full px-4 py-3.5 text-left text-xs font-semibold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            active ? 'font-bold' : ''
+                          }`}
+                        >
+                          <span className="truncate">{entry.label}</span>
+                          {active && (
+                            <span
+                              style={{backgroundColor: dPal.accent}}
+                              className="w-2 h-2 rounded-full shrink-0"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="md:col-span-8 p-5 sm:p-6 text-sm leading-relaxed space-y-2">
+                    <h3
+                      style={{color: dPal.accent, borderColor: dPal.border}}
+                      className="text-xs font-bold uppercase tracking-wider pb-2 border-b"
+                    >
+                      {activeTabEntry.label}
+                    </h3>
+                    {activeTabEntry.node}
+                  </div>
+                </div>
+              );
+            }
+
+            // Explicit per-product Zig-Zag Layout
+            if (tabLayoutMode === 'zigzag') {
+              return (
+                <div className="space-y-4">
+                  {tabEntries.map((entry, idx) => {
+                    const flipped = idx % 2 === 1;
+                    return (
+                      <div
+                        key={entry.id}
+                        style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                        className={`border rounded-xl overflow-hidden flex flex-col ${
+                          flipped ? 'md:flex-row-reverse' : 'md:flex-row'
+                        }`}
+                      >
+                        <div
+                          style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                          className={`md:w-56 shrink-0 p-5 flex flex-col justify-center items-start gap-1.5 border-b md:border-b-0 ${
+                            flipped ? 'md:border-l' : 'md:border-r'
+                          }`}
+                        >
+                          <span
+                            style={{color: dPal.accent}}
+                            className="text-[11px] font-bold uppercase tracking-widest tabular-nums"
+                          >
+                            0{idx + 1}
+                          </span>
+                          <h3
+                            style={{color: dPal.text}}
+                            className="font-display text-lg font-semibold leading-snug"
+                          >
+                            {entry.label}
+                          </h3>
+                        </div>
+                        <div className="flex-1 p-5 text-sm leading-relaxed">{entry.node}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            // Explicit per-product Circle Tabs Layout
+            if (tabLayoutMode === 'circle') {
+              return (
+                <div
+                  style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
+                  className="border rounded-xl p-5 sm:p-6 space-y-5"
+                >
+                  <div className="relative flex flex-wrap items-start justify-center gap-4 sm:gap-7 pb-2">
+                    {tabEntries.map((entry, idx) => {
+                      const active = resolvedActiveTab === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => setActiveTab(entry.id)}
+                          className="flex flex-col items-center gap-2 max-w-[116px] text-center cursor-pointer group"
+                        >
+                          <span
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: dPal.accent,
+                                    color: dPal.accentText,
+                                    borderColor: dPal.accent,
+                                  }
+                                : {
+                                    backgroundColor: dPal.bg,
+                                    color: dPal.text,
+                                    borderColor: dPal.border,
+                                  }
+                            }
+                            className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-sm font-bold tabular-nums transition-transform duration-200 ${
+                              active ? 'scale-105 shadow-md' : 'group-hover:scale-105'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span
+                            style={{color: active ? dPal.accent : dPal.muted}}
+                            className={`text-[11px] leading-tight ${active ? 'font-bold' : 'font-medium'}`}
+                          >
+                            {entry.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    style={{backgroundColor: dPal.bg, borderColor: dPal.border}}
+                    className="p-5 rounded-xl border text-sm leading-relaxed space-y-2"
+                  >
+                    <h3
+                      style={{color: dPal.accent}}
+                      className="text-xs font-bold uppercase tracking-wider"
+                    >
+                      {activeTabEntry.label}
+                    </h3>
+                    {activeTabEntry.node}
+                  </div>
+                </div>
+              );
+            }
 
             if (dKey === 'accordion_cards') {
               return (
@@ -2895,25 +3107,24 @@ export function ProductDetailView({
               dKey === 'editorial_lead' ||
               dKey === 'boxed_spec_table'
             ) {
-              const storyTabs = tabEntries.filter((e) => e.id !== 'specs');
               return (
                 <div
                   style={{backgroundColor: dPal.surface, borderColor: dPal.border, color: dPal.text}}
                   className="border rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
                 >
-                  <div className={`${hasAnySpecs ? 'md:col-span-7' : 'md:col-span-12'} space-y-3`}>
+                  <div className={`${showSpecs ? 'md:col-span-7' : 'md:col-span-12'} space-y-3`}>
                     <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
-                      Product Story &amp; Details
+                      {showSignificance ? significanceLabel : 'Product Story & Details'}
                     </h3>
-                    {(product.description || '').trim() && (
+                    {showSignificance && (
                       <p className="text-sm leading-relaxed whitespace-pre-line">{product.description}</p>
                     )}
-                    {(product.ritualNote || '').trim() && (
+                    {showVidhi && (
                       <p
                         style={{backgroundColor: dPal.bg, borderColor: dPal.border, color: dPal.muted}}
                         className="text-xs p-3 rounded-lg border leading-relaxed whitespace-pre-line"
                       >
-                        <strong style={{color: dPal.text}}>Vidhi &amp; Care:</strong> {product.ritualNote}
+                        <strong style={{color: dPal.text}}>{vidhiLabel}:</strong> {product.ritualNote}
                       </p>
                     )}
                     {cleanCustomTabs.map((ct) => (
@@ -2940,15 +3151,14 @@ export function ProductDetailView({
                         )}
                       </div>
                     ))}
-                    {storyTabs.length === 0 && !hasAnySpecs && null}
                   </div>
-                  {hasAnySpecs && (
+                  {showSpecs && (
                     <div
                       style={{borderColor: dPal.border}}
                       className="md:col-span-5 md:border-l md:pl-4 space-y-2"
                     >
                       <h3 style={{color: dPal.accent}} className="text-xs font-bold uppercase tracking-wider">
-                        Specifications
+                        {specsLabel}
                       </h3>
                       {specsGridNode}
                     </div>

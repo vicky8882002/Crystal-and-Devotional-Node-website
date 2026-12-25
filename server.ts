@@ -4192,10 +4192,43 @@ function parseCustomTabs(raw: unknown): ProductCustomTabItem[] {
           : `ctab-${i + 1}-${crypto.randomUUID().slice(0, 6)}`,
       title,
       content,
+      enabled: item.enabled !== false,
       specs: specs.length > 0 ? specs : undefined,
     });
   }
   return out;
+}
+
+function parseProductTabsConfig(
+  raw: unknown,
+): Product['productTabsConfig'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const allowedLayouts = new Set(['default', 'horizontal', 'vertical', 'zigzag', 'circle']);
+  const layout =
+    typeof obj.layout === 'string' && allowedLayouts.has(obj.layout)
+      ? (obj.layout as NonNullable<Product['productTabsConfig']>['layout'])
+      : 'default';
+
+  const cleanBuiltin = (val: unknown, fallbackTitle: string) => {
+    if (!val || typeof val !== 'object') {
+      return {title: fallbackTitle, enabled: true, deleted: false};
+    }
+    const entry = val as Record<string, unknown>;
+    const rawTitle = typeof entry.title === 'string' ? entry.title.trim().slice(0, 80) : '';
+    return {
+      title: rawTitle || fallbackTitle,
+      enabled: entry.enabled !== false,
+      deleted: Boolean(entry.deleted),
+    };
+  };
+
+  return {
+    layout,
+    significance: cleanBuiltin(obj.significance, 'Sacred Significance'),
+    specs: cleanBuiltin(obj.specs, 'Specifications & Tags'),
+    vidhi: cleanBuiltin(obj.vidhi, 'Wearing Vidhi'),
+  };
 }
 
 const ALLOWED_FLOATING_ICON_IDS = new Set([
@@ -9840,6 +9873,7 @@ async function startServer() {
       specTemplateId: body.specTemplateId ? String(body.specTemplateId).trim().slice(0, 80) : undefined,
       customSpecs: parseCustomSpecs(body.customSpecs),
       customTabs: parseCustomTabs(body.customTabs),
+      productTabsConfig: parseProductTabsConfig(body.productTabsConfig),
       showAddToCartOverride:
         body.showAddToCartOverride === 'show' || body.showAddToCartOverride === 'hide'
           ? (body.showAddToCartOverride as ProductCtaOverride)
@@ -10056,6 +10090,10 @@ async function startServer() {
         body.customTabs !== undefined
           ? parseCustomTabs(body.customTabs)
           : existing.customTabs || [],
+      productTabsConfig:
+        body.productTabsConfig !== undefined
+          ? parseProductTabsConfig(body.productTabsConfig)
+          : existing.productTabsConfig,
       floatingIcons:
         body.floatingIcons !== undefined
           ? parseFloatingIcons(body.floatingIcons)
